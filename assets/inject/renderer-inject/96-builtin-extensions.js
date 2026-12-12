@@ -40,9 +40,7 @@
       { id: "history-turn-recovery", name: "历史轮次补全" },
       { id: "capacity-auto-retry", name: "容量不足自动重试", apply: codexPlusCapacityAutoRetryExtension },
       { id: "model-picker-groups", name: "模型分组", apply: codexPlusModelPickerGroupsExtension },
-      { id: "dream-skin", name: "皮肤主题", apply: codexPlusDreamSkinExtension },
       { id: "plugin-market-unlock", name: "插件市场解锁", apply: codexPlusPluginMarketUnlockExtension },
-      { id: "instance-identity", name: "多开身份提示", apply: codexPlusInstanceIdentityExtension },
       { id: "session-title-hook", name: "会话标题中间件", apply: codexPlusSessionTitleExtension },
       { id: "session-delete", name: "会话删除", apply: codexPlusSessionDeleteExtension },
       { id: "markdown-export", name: "Markdown 导出", apply: codexPlusMarkdownExportExtension },
@@ -57,7 +55,6 @@
       { id: "daily-ui", name: "界面与日常操作", apply: codexPlusDailyUiExtension },
       { id: "offline-auto-review", name: "拿不到远程开关时补开「替我审批」", apply: codexPlusOfflineAutoReviewExtension },
       { id: "statsig-overrides", name: "Statsig 界面增强", apply: codexPlusStatsigOverridesExtension },
-      { id: "weixin-desktop-sync", name: "微信会话同步", apply: codexPlusWeixinDesktopSyncExtension },
       // 悬浮球是独立运行时，自己按停用集合判断；这两项让它在装卸、改设置时重新算一次。
       { id: "stepwise", name: "下一步建议", apply: codexPlusStepwiseExtension },
       { id: "answer-outline", name: "回答大纲", apply: codexPlusStepwiseExtension },
@@ -187,12 +184,6 @@
   /** 模型分组：模型菜单的轮询随拓展装上开始；卸下时扫描一次清理分组、停下轮询。 */
   function codexPlusModelPickerGroupsExtension(ctx) {
     codexPlusAlignWith(ctx, () => window.__codexPlusModelPickerGroupsRuntime?.sync?.());
-  }
-
-  /** 梦皮主题：主界面重建时补皮肤，设置变了就重装或清理；Codex++ 设置页里的「皮肤」分区也由它登记。 */
-  function codexPlusDreamSkinExtension(ctx) {
-    codexPlusAlignWith(ctx, refreshDreamSkin, { settings: "heartbeat", scan: "deferred" });
-    ctx.registerSettingsSection({ id: "dream-skin", title: "皮肤", order: 40, render: codexPlusDreamSkinPageRender });
   }
 
   /** 插件市场解锁：补丁装上后撤不掉，停用后刷新页面才完全恢复。 */
@@ -354,16 +345,6 @@
     codexPlusAlignWith(ctx, () => globalThis.__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__?.(), { settings: "heartbeat" });
   }
 
-  /** 微信会话同步：微信写入的会话通知桌面目录，读到设置（含心跳）时按设置里的待同步清单跑一次。 */
-  function codexPlusWeixinDesktopSyncExtension(ctx) {
-    const sync = () => void syncWeixinDesktopThreads();
-    ctx.on("settings/loaded", sync);
-    ctx.effect(() => {
-      codexPlusWeixinSyncHeartbeat = sync;
-      return () => { codexPlusWeixinSyncHeartbeat = null; };
-    });
-  }
-
   /**
    * 下一步建议 / 回答大纲：悬浮球是独立运行时，这里在装卸、读到 / 改了设置时让它按当前设置重新算一次；
    * 开关写进后端后让它重读自己的设置。两个内置拓展共用这一份，各自只管自己的开关。
@@ -374,50 +355,6 @@
     ctx.on("settings/changed", (change) => {
       if (change?.key !== backendKey || change.persisted !== true) return;
       Promise.resolve(window.__codexStepwisePanel?.loadSettings?.()).then(() => syncStepwisePanel());
-    });
-  }
-
-  /**
-   * 多开身份提示：完全用公开拓展接口写的内置拓展（overlay 插槽），示范内置功能与第三方拓展同一种写法。
-   * 启动器在独立 Codex 实例注入前设置 window.__CODEX_PLUS_INSTANCE_LABEL__（或兼容的 __CODEX_PLUS_INSTANCE_ID__）；
-   * 普通主实例没有这些值，不注册任何东西。
-   */
-  function codexPlusInstanceIdentityExtension(ctx) {
-    const raw = window.__CODEX_PLUS_INSTANCE_LABEL__ || window.__CODEX_PLUS_INSTANCE_ID__;
-    const label = String(raw || "").replace(/\s+/g, " ").trim();
-    if (!label) return;
-    ctx.registerSlot({
-      slot: "overlay",
-      order: 0,
-      render: ({ container }) => {
-        const node = document.createElement("div");
-        node.id = "codex-plus-instance-identity";
-        node.setAttribute("role", "status");
-        node.setAttribute("aria-label", `当前 Codex++ 多开身份：${label}`);
-        node.style.cssText = [
-          "position:fixed",
-          "top:8px",
-          "left:50%",
-          "transform:translateX(-50%)",
-          "pointer-events:none",
-          "user-select:none",
-          "box-sizing:border-box",
-          "max-width:min(80vw,640px)",
-          "overflow:hidden",
-          "text-overflow:ellipsis",
-          "white-space:nowrap",
-          "padding:3px 10px",
-          "border:1px solid color-mix(in srgb,currentColor 22%,transparent)",
-          "border-radius:999px",
-          "background:color-mix(in srgb,var(--color-token-bg-primary,#202020) 88%,transparent)",
-          "color:var(--color-token-text-secondary,rgba(210,210,220,.9))",
-          "font:11px/16px ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace",
-          "letter-spacing:.02em",
-          "opacity:.86",
-        ].join(";");
-        node.textContent = `Codex++ 多开 · ${label}`;
-        container.appendChild(node);
-      },
     });
   }
 

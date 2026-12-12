@@ -35,10 +35,10 @@
     {
       "id": "appearance",
       "title": "外观与阅读",
-      "description": "界面语言、对话宽度、回答折叠、主题与多开标识。",
+      "description": "界面语言、对话宽度与回答折叠。",
       "managerTab": "general",
       "titleEn": "Appearance and reading",
-      "descriptionEn": "Interface language, conversation width, answer folding, themes and instance badge."
+      "descriptionEn": "Interface language, conversation width and answer folding."
     },
     {
       "id": "pet",
@@ -672,31 +672,6 @@
       "group": "plugins",
       "titleEn": "Model grouping",
       "descriptionEn": "Groups models by provider in the model picker, with collapsible groups"
-    },
-    {
-      "id": "dream-skin",
-      "title": "皮肤主题",
-      "description": "Codex 窗口的皮肤与壁纸",
-      "group": "appearance",
-      "setting": "codexAppDreamSkinEnabled",
-      "titleEn": "Skin theme",
-      "descriptionEn": "Skins and wallpapers for the Codex window"
-    },
-    {
-      "id": "instance-identity",
-      "title": "多开身份提示",
-      "description": "多开实例顶部显示实例名（用公开拓展接口写成）",
-      "group": "appearance",
-      "titleEn": "Instance identity badge",
-      "descriptionEn": "Shows the instance name at the top of extra Codex instances (written with the public extension API)"
-    },
-    {
-      "id": "weixin-desktop-sync",
-      "title": "微信会话同步",
-      "description": "微信里发起的会话及时出现在 Codex 桌面会话列表，并归到对应项目",
-      "group": "chat",
-      "titleEn": "WeChat session sync",
-      "descriptionEn": "Makes sessions started from WeChat show up in the Codex desktop session list under the right project"
     }
   ],
   "dataSettings": [

@@ -1,6 +1,6 @@
 // 拓展页（用户脚本、脚本市场、内置拓展）与启动急救页。
 import { invoke } from "@tauri-apps/api/core";
-import { Blocks, Check, Download, ExternalLink, Loader2, Palette, Plus, PowerOff, RefreshCw, RotateCcw, Settings, Sparkles, Trash2, AppWindow, Upload, Wand2 } from "lucide-react";
+import { Blocks, Check, Download, ExternalLink, Loader2, Plus, PowerOff, RefreshCw, RotateCcw, Settings, Sparkles, Trash2, AppWindow, Upload, Wand2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isGitHubRepositoryHomepage } from "./github-repository";
 import { appConfirm } from "./app-dialog";
@@ -42,15 +42,14 @@ const SCRIPT_MARKET_REPOSITORY_URL = "https://github.com/BigPizzaV3/CodexPlusPlu
 
 /// 「启动急救」页：把所有能让 Codex 恢复启动 / 恢复正常显示的开关放在一处——
 /// 增强总开关（关掉后 Codex 不再注入，没法在 Codex 里再打开）、总开关关掉后仍生效的独立模式补丁、
-/// 本地拓展总开关与「下次启动跳过拓展」、恢复默认皮肤。其余内置拓展的开关、语音输入与下一步建议的
-/// 服务配置都只在 Codex 里的 Codex++ 设置页里改。旧的 dreamSkin 路由也落到这一页。
+/// 本地拓展总开关与「下次启动跳过拓展」。其余内置拓展的开关、语音输入与下一步建议的
+/// 服务配置都只在 Codex 里的 Codex++ 设置页里改。
 export function EnhanceScreen({
   dirty,
   form,
   onFormChange: applyForm,
   settings,
   launchPending,
-  skinRestartPending,
   actions,
 }: {
   dirty: boolean;
@@ -58,8 +57,6 @@ export function EnhanceScreen({
   onFormChange: (value: BackendSettings) => void;
   settings: SettingsResult | null;
   launchPending: boolean;
-  /** 恢复默认皮肤（或网页一键换肤）已保存，重启 Codex 才完整生效。 */
-  skinRestartPending: boolean;
   actions: Actions;
 }) {
   const { CxBadge, CxBanner, CxCard, CxRow, CxSection, CxStatusIcon } = AgentCx;
@@ -71,7 +68,6 @@ export function EnhanceScreen({
     .filter((item) => RESTART_HINT.test(t(item.description))), [standaloneCards]);
   const restartOriginal = useRef(new Map<string, unknown>());
   const [restartBusy, setRestartBusy] = useState(false);
-  const [restoringSkin, setRestoringSkin] = useState(false);
   const [fullAccessLock, setFullAccessLock] = useState<{ locked: boolean; managed: boolean; path: string; hasBackup: boolean; template: string } | null>(null);
   const [fullAccessBusy, setFullAccessBusy] = useState(false);
   useEffect(() => {
@@ -98,30 +94,15 @@ export function EnhanceScreen({
   };
   const restartPending = restartItems.filter((item) => restartOriginal.current.has(item.key)
     && restartOriginal.current.get(item.key) !== builtinSettingValue(form, item.key));
-  // 皮肤的待重启状态在 App 里（重启后清掉）；「稍后」只在本页收起这一项。
-  const [skinDismissed, setSkinDismissed] = useState(false);
-  const skinPending = skinRestartPending && !skinDismissed;
-  const restartLabels = [
-    ...restartPending.map((item) => t(item.title).replace(EXPERIMENTAL_TITLE, "")),
-    ...(skinPending ? [t("恢复默认皮肤")] : []),
-  ];
+  const restartLabels = restartPending.map((item) => t(item.title).replace(EXPERIMENTAL_TITLE, ""));
   const [, setRestartDismissed] = useState(0);
-  const clearRestartPending = () => { restartOriginal.current.clear(); setSkinDismissed(true); setRestartDismissed((value) => value + 1); };
+  const clearRestartPending = () => { restartOriginal.current.clear(); setRestartDismissed((value) => value + 1); };
   const autoSave = useEnhanceAutoSave(dirty, form, actions.autoSaveSettings);
   const masterEnabled = form.enhancementsEnabled;
   const masterItem = enhancementItem("enhancementsEnabled");
   const inventory = settings?.user_scripts;
   const localEnabled = inventory?.enabled !== false;
   const skipNextStart = Boolean(inventory?.skip_next_start);
-  const skinActive = masterEnabled && form.codexAppDreamSkinEnabled && !form.codexAppDreamSkinPaused;
-  const skinState = !masterEnabled
-    ? t("内置拓展已关闭")
-    : !form.codexAppDreamSkinEnabled
-      ? t("皮肤未启用")
-      : form.codexAppDreamSkinPaused
-        ? t("已恢复原始外观")
-        : t("皮肤已启用");
-  const themeName = form.codexAppDreamSkinThemeConfig?.name?.trim() || t("未记录");
   return (
     <div className="settings-page enhance-page sectioned-page cx-enhance-page">
       <div
@@ -221,7 +202,7 @@ export function EnhanceScreen({
               void (async () => {
                 if (value) {
                   const ok = await appConfirm(
-                    t("开启后将写入机器级 requirements.toml，对本机所有 Codex 会话（含多开实例）强制锁定「完全访问权限」。关闭时会自动恢复备份。确认开启吗？"),
+                    t("开启后将写入机器级 requirements.toml，对本机所有 Codex 会话强制锁定「完全访问权限」。关闭时会自动恢复备份。确认开启吗？"),
                     { title: t("锁定完全访问权限"), confirmText: t("确认锁定"), danger: true },
                   );
                   if (!ok) return;
@@ -251,46 +232,6 @@ export function EnhanceScreen({
             title={t("锁定完全访问权限")}
           />
         </CxCard>
-      </CxSection>
-      {/* 皮肤的界面已移到 Codex 里（Codex++ → 设置 → 皮肤，见 96-dream-skin-page.js），这里只留恢复默认皮肤。 */}
-      <CxSection className="enhance-skin-section" id="enhance-group-skin" title={t("皮肤")}>
-        <CxCard>
-          <CxRow
-            badges={<CxBadge tone={skinActive ? "ok" : "neutral"}>{skinState}</CxBadge>}
-            detail={<span role="status">{tf("当前主题：{0}", [themeName])}</span>}
-            icon={<CxStatusIcon tone={skinActive ? "ok" : "off"}><Palette /></CxStatusIcon>}
-            title={t("当前皮肤")}
-            tooltip={t("皮肤已移到 Codex 里：打开 Codex 左侧的 Codex++ → 设置 → 皮肤，可以换主题、装社区和市场主题、编辑主题。")}
-          />
-          <CxRow
-            detail={t("皮肤让 Codex 显示异常或打不开时使用：关掉皮肤并清掉当前窗口里的皮肤，主题库不受影响；重启 Codex 后完整生效。")}
-            icon={<CxStatusIcon tone="warn"><RotateCcw /></CxStatusIcon>}
-            title={t("恢复默认皮肤")}
-          >
-            <button
-              className="cx-secondary"
-              disabled={restoringSkin}
-              onClick={() => void (async () => {
-                if (restoringSkin) return;
-                if (!(await appConfirm(t("确定恢复默认皮肤？会关闭当前皮肤并清掉当前窗口的皮肤样式，主题库不受影响。"), { title: t("恢复默认皮肤"), confirmText: t("恢复默认皮肤") }))) return;
-                setRestoringSkin(true);
-                setSkinDismissed(false);
-                try {
-                  await actions.restoreDreamSkin();
-                } finally {
-                  setRestoringSkin(false);
-                }
-              })()}
-              type="button"
-            >
-              {restoringSkin ? <Loader2 className="cx-dash-spin" /> : <RotateCcw />}
-              {restoringSkin ? t("恢复中…") : t("恢复默认皮肤")}
-            </button>
-          </CxRow>
-        </CxCard>
-        <p className="dream-skin-about">
-          {t("项目来源：Fei-Away/Codex-Dream-Skin · 原作者 Fei-Away · MIT License · 第三方图片需自行确认授权")}
-        </p>
       </CxSection>
       </div>
     </div>

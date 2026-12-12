@@ -15,7 +15,7 @@ test("the in-app toggle persists a backend update rather than a temporary local 
     loadBackendSettings: async () => {}, syncStepwisePanel: () => {},
   });
   const start = style.indexOf("  function defaultCodexPlusSettings()");
-  const end = style.indexOf("  // Dream skin runtime", start);
+  const end = style.indexOf("  function setCodexPlusSetting(", start);
   const setterStart = style.indexOf("  function setCodexPlusSetting(");
   const setterEnd = style.indexOf("  function syncStepwisePanel(", setterStart);
   vm.runInContext(`${style.slice(start, end)}\n${style.slice(setterStart, setterEnd)}`, context);
@@ -45,7 +45,7 @@ test("backend refresh notifies builtins and skips failed heartbeat reads", async
   await context.syncBackendSettingsFromHeartbeat(); assert.equal(toggleSyncs, 1);
   assert.equal(settingsEvents, 1);
   loaded = false; await context.syncBackendSettingsFromHeartbeat(); assert.equal(toggleSyncs, 1);
-  assert.equal(settingsEvents, 1, "failed reads do not notify builtins (Weixin sync, typing effects…)");
+  assert.equal(settingsEvents, 1, "failed reads do not notify builtins (typing effects…)");
 });
 
 test("heartbeat retries settings revisions after failed or overlapping reads", async () => {
@@ -95,23 +95,19 @@ test("heartbeat retries settings revisions after failed or overlapping reads", a
   await settle();
   await context.checkBackendStatus();
   assert.equal(reads, 3, "a successfully read revision should not trigger another read");
-  assert.equal(weixinHeartbeats, 1, "unchanged settings still let Weixin retry");
+  assert.equal(weixinHeartbeats, 0);
 
   weixinRevision = "weixin-turn";
   await context.checkBackendStatus();
-  assert.equal(reads, 4, "a Weixin turn refreshes the snapshot without a settings change");
-  pending.shift()!(true);
-  await settle();
-  await context.checkBackendStatus();
-  assert.equal(reads, 4);
-  assert.equal(weixinHeartbeats, 2);
+  assert.equal(reads, 3, "Lite ignores an old backend's Weixin revision");
+  assert.equal(weixinHeartbeats, 0);
 
   revision = "";
   await context.checkBackendStatus();
   pending.shift()!(true);
   await settle();
   await context.checkBackendStatus();
-  assert.equal(reads, 6, "old backends without a revision retain per-heartbeat reads");
+  assert.equal(reads, 5, "old backends without a revision retain per-heartbeat reads");
   pending.shift()!(true);
   await settle();
 });

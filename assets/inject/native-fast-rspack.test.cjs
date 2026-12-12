@@ -258,8 +258,11 @@ test("desktop reset uses the bound provider and native model/effort setter with 
   assert.deepEqual(reset(), ["default", [managed[1], "high"]]);
   state.codexPlusBackendSettings.codexMultiInstance = true;
   state.codexModelCatalog = { model_provider: profile.id, default_model: managed[0] };
-  assert.deepEqual(reset(), ["default", [managed[0], "high"]]);
-  state.codexPlusBackendSettings.codexMultiInstance = false;
+  assert.deepEqual(reset(), ["default", [managed[1], "high"]], "旧多开标记和缓存目录不能覆盖当前绑定");
+  state.codexPlusBackendSettings.activeRelayProfilePublic = { model: managed[0] };
+  assert.deepEqual(reset(), ["default", [managed[0], "high"]], "优先使用最新的供应商公开配置");
+  delete state.codexPlusBackendSettings.activeRelayProfilePublic;
+  delete state.codexPlusBackendSettings.codexMultiInstance;
   input.guard = () => false;
   assert.deepEqual(reset(), []);
   input.guard = () => true;

@@ -115,7 +115,7 @@ fn handle(action: &str, payload: Value) -> anyhow::Result<Value> {
             }
         }
         "connect_codex" => {
-            crate::agent_collaboration_commands::connect_codex(
+            crate::managed_mcp_commands::connect_codex(
                 &dsh_plugins::SPEC,
                 &SettingsStore::default(),
                 &home,

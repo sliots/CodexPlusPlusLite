@@ -14,7 +14,7 @@ test("manager and in-app toggles share the persisted setting and obey the master
   };
   const start = style.indexOf("  function defaultCodexPlusSettings()");
   const setter = style.indexOf("  function setCodexPlusSetting(");
-  vm.runInNewContext(style.slice(start, style.indexOf("  // Dream skin runtime", start))
+  vm.runInNewContext(style.slice(start, style.indexOf("  function setCodexPlusSetting(", start))
     + style.slice(setter, style.indexOf("  function syncStepwisePanel(", setter)), context);
   assert.equal(context.defaultCodexPlusSettings().sideChatSave, false);
   context.codexPlusBackendSettings = { codexAppSideChatSave: false };

@@ -2,6 +2,14 @@
 
 fn main() {
     let args: Vec<_> = std::env::args_os().collect();
+    // 上游安装留下的 MCP、worker、更新器和皮肤链接不能回落成一次 GUI 启动。
+    if args.iter().skip(1).filter_map(|arg| arg.to_str()).any(|arg| {
+        matches!(arg, "--codex-plus-agent-mcp" | "--codex-plus-jiajia-mcp"
+            | "--codex-plus-multi-worker" | "--apply-codex-plus-update" | "--show-update")
+            || arg.starts_with("dreamskin://")
+    }) {
+        return;
+    }
     // MCP 是独立 stdio 进程，必须在 GUI、单实例锁和启动日志之前处理。
     if args.get(1).is_some_and(|arg| arg == "--codex-plus-cu-mcp") {
         if let Err(error) = codex_plus_manager_lib::run_computer_use_mcp() {
@@ -13,14 +21,6 @@ fn main() {
     if args.get(1).is_some_and(|arg| arg == "--codex-plus-browser-mcp") {
         if let Err(error) = codex_plus_manager_lib::run_browser_use_mcp() {
             eprintln!("浏览器控制 MCP 退出：{error:#}");
-            std::process::exit(1);
-        }
-        return;
-    }
-    // 加加（远程控制里的聊天机器人）的工具：只做转发，由侧车 app-server 给加加的会话拉起。
-    if args.get(1).is_some_and(|arg| arg == codex_plus_core::remote_control::jiajia::MCP_FLAG) {
-        if let Err(error) = codex_plus_core::remote_control::jiajia::mcp::serve() {
-            eprintln!("加加 MCP 退出：{error:#}");
             std::process::exit(1);
         }
         return;
@@ -86,13 +86,6 @@ fn main() {
         );
         return;
     }
-    if args.get(1).is_some_and(|arg| arg == "--codex-plus-agent-mcp") {
-        if let Err(error) = codex_plus_manager_lib::run_agent_collaboration_mcp(&args[2..]) {
-            eprintln!("Agent 协作 MCP 启动失败：{error:#}");
-            std::process::exit(1);
-        }
-        return;
-    }
     if args
         .get(1)
         .is_some_and(|arg| arg == codex_plus_core::dsh_plugins::MCP_FLAG)
@@ -124,19 +117,6 @@ fn main() {
         }
         return;
     }
-    if let Some(options_path) = args
-        .windows(2)
-        .find(|window| window[0] == "--codex-plus-multi-worker")
-        .and_then(|window| window.get(1))
-    {
-        if let Err(error) = codex_plus_manager_lib::commands::run_codex_multi_worker(
-            std::path::Path::new(options_path),
-        ) {
-            eprintln!("Codex 多开 worker 失败：{error:#}");
-            std::process::exit(1);
-        }
-        return;
-    }
     #[cfg(target_os = "macos")]
     if launched_from_legacy_manager_compat_bundle() {
         // 旧版更新器要求 DMG 中有第二个 manager bundle，并会在替换后打开它。
@@ -150,45 +130,11 @@ fn main() {
     ) {
         return;
     }
-    #[cfg(target_os = "macos")]
-    {
-        let args: Vec<_> = std::env::args_os().collect();
-        if args
-            .get(1)
-            .is_some_and(|arg| arg == "--apply-codex-plus-update")
-        {
-            let result = if args.len() == 3 {
-                codex_plus_core::update::macos::run_update_helper(std::path::Path::new(&args[2]))
-            } else {
-                Err(anyhow::anyhow!(
-                    "更新 helper 需要且仅接受一个计划文件路径。"
-                ))
-            };
-            if let Err(error) = result {
-                eprintln!("更新 helper 失败：{error:#}");
-                let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                    "update.macos.helper_failed",
-                    serde_json::json!({ "message": error.to_string() }),
-                );
-                std::process::exit(1);
-            }
-            return;
-        }
-    }
     for arg in std::env::args() {
-        if arg.starts_with("dreamskin://") {
-            if codex_plus_manager_lib::handle_dream_skin_url(&arg) {
-                codex_plus_manager_lib::focus_existing_manager_window();
-            }
-        } else if codex_plus_manager_lib::handle_extension_install_url(&arg) {
+        if codex_plus_manager_lib::handle_extension_install_url(&arg) {
             codex_plus_manager_lib::focus_existing_manager_window();
         } else if codex_plus_manager_lib::handle_provider_import_url(&arg) {
             codex_plus_manager_lib::focus_existing_manager_window();
-        }
-    }
-    if std::env::args().any(|arg| arg == "--show-update") {
-        unsafe {
-            std::env::set_var("CODEX_PLUS_SHOW_UPDATE", "1");
         }
     }
     codex_plus_manager_lib::run();

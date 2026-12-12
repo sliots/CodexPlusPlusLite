@@ -1,163 +1,27 @@
-<p align="center">
-  <img src="docs/images/readme-preview/hero.svg" alt="Codex++ — 让 AI 编程 Agent 更顺手。Codex、Claude Code、Claude Desktop 与 Grok 统一管理。" width="100%">
-</p>
+# CodexPlusPlus Lite
 
-<p align="center">
-  <strong>给你的 AI 编程 Agent 加一点「++」。</strong><br>
-  万物皆拓展：在 Codex 对话里说一句，就能造一个拓展。内置本地服务，让 50 多个 Agent 共用一份供应商列表。
-</p>
+[English](README_EN.md) · [构建与同步上游](docs/LITE.md) · [上游项目](https://github.com/BigPizzaV3/CodexPlusPlus) · [许可证](LICENSE)
 
-<p align="center">
-  <a href="https://github.com/BigPizzaV3/CodexPlusPlus/releases"><img src="https://img.shields.io/github/v/release/BigPizzaV3/CodexPlusPlus?style=flat-square&amp;color=7387ff&amp;label=release" alt="最新版本"></a>
-  <a href="https://github.com/BigPizzaV3/CodexPlusPlus/stargazers"><img src="https://img.shields.io/github/stars/BigPizzaV3/CodexPlusPlus?style=flat-square&amp;color=e8b86d" alt="GitHub Stars"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-838da8?style=flat-square" alt="许可证 AGPL-3.0-only"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-838da8?style=flat-square" alt="支持 Windows 和 macOS">
-  <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-838da8?style=flat-square" alt="使用 Rust 与 Tauri 构建">
-</p>
+`codex/lite` 是单独维护的精简分支。供应商、模型窗口、本地网关、会话、MCP、Skills 和拓展继续可用。此分支移除了广告与赞助推荐、皮肤、Agent 协作、应用版本更新、Codex 多开、远程控制和微信连接。
 
-<p align="center">
-  <a href="https://github.com/BigPizzaV3/CodexPlusPlus/releases"><strong>下载最新版 ↗</strong></a> &nbsp; · &nbsp;
-  <a href="#快速上手">快速上手</a> &nbsp; · &nbsp;
-  <a href="#功能一览">功能一览</a> &nbsp; · &nbsp;
-  <a href="https://github.com/BigPizzaV3/CodexPlusPlus/issues">反馈问题</a> &nbsp; · &nbsp;
-  <a href="README_EN.md">English</a>
-</p>
-
-<p align="center">
-  <img src="docs/images/readme-preview/home.webp" alt="首页：Codex 与 Claude 的运行状态、连接方式和自动接管，下面是今日用量、本地服务、万物皆拓展与会话的入口" width="100%">
-  <br><sub>首页：Codex、Claude 现在怎么连、跑没跑，今日用量和常用入口一屏看全。</sub>
-</p>
+首次使用请按[本地构建说明](docs/LITE.md)生成 Lite 程序。上游 Release 提供的是完整版。应用运行时不会检查或安装 Codex++ 新版本，后续升级通过 Git 合并上游代码完成。
 
 Codex++ 是 AI 编程 Agent 的统一管理应用，构建于万物皆拓展的架构之上：界面、命令、模型能用的工具、agent 循环的钩子、发往模型的请求与回复，都能由拓展接管。不想写代码？在 Codex 对话里说一句「把发送按钮改成狗头」，agent 就会写出拓展、热重载并截图确认。Claude Desktop 也能装拓展。
 
 它还内置一个本地服务（本地网关）：Codex、Claude Code、Claude Desktop、Gemini CLI、OpenCode、Zed 等 50 多个 Agent 共用一份供应商列表，按模型名选供应商，Key 冷却或供应商熔断时自动换上游；ChatGPT、GitHub Copilot、Cursor 等订阅也能登录进来，一家供应商里可以放多个账号或多个 Key。每个 Agent 的供应商页顶部选「聚合」或「直连」：聚合时经本地服务、多家合在一起用；直连时照旧点「使用」，官方登录、官方 + API、纯 API 都还在。
 
-此外还有会话管理、Codex 界面增强、Claude Desktop 增强、跨 Agent 的 Computer Use 与子 Agent 协作。管理器的侧栏上半是首页、MCP 与 Skills、会话、用量、本地服务，下半是 Codex、Claude Code、Claude Desktop 三个 Agent，各自的页面列在 Agent 下面；齿轮进设置。双击打开管理界面，再从界面启动各个应用；它不修改任何官方应用的安装文件。
-
-## 交流与支持
-
-遇到问题请通过 [GitHub Issues](https://github.com/BigPizzaV3/CodexPlusPlus/issues) 提交，附上系统、Codex++ 版本、复现步骤与已脱敏的日志。欢迎分享拓展、主题和使用经验。
-
-<p align="center">
-  <a href="https://qm.qq.com/q/5h3pxpxg7S">QQ 交流 4 群 · 1127858981</a> &nbsp; · &nbsp;
-  <a href="https://t.me/CodexPlusPlus">Telegram 频道</a> &nbsp; · &nbsp;
-  <a href="https://linux.do">LINUX DO</a>
-</p>
-
-## 感谢赞助商
-
-感谢以下赞助商对项目的支持。服务范围、价格与活动以各平台官网说明为准。
-
-<p align="center">
-  <a href="https://jojocode.com/">
-    <img src="docs/images/readme-preview/jojo-banner-v3.png" alt="JOJO Code 赞助横幅" width="800">
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://jojocode.com/"><strong>JOJO Code</strong></a><br>
-  JOJO Code 提供稳定、价格合理的 API 中转服务，支持 GPT-6.1、GPT-6、Fable 5.1、Claude Opus 5.5 等模型与图像能力，适合日常开发、团队协作和长期项目工作流。
-</p>
-
-<table>
-  <tr>
-    <th width="180">🏆 赞助商 🏆</th>
-    <th>介绍</th>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="https://jojocode.com/">
-        <img src="docs/images/readme-preview/jojo-banner-v3.png" alt="JOJO Code" height="80">
-      </a>
-    </td>
-    <td><a href="https://jojocode.com/"><strong>JOJO Code</strong></a><br>JOJO Code 提供稳定、价格合理的 API 中转服务，支持 GPT-6.1、GPT-6、Fable 5.1、Claude Opus 5.5 等模型与图像能力，适合日常开发、团队协作和长期项目工作流。</td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="https://apikey.fan/register?aff=CODEX">
-        <img src="docs/images/sponsor-apikey-fun.png" alt="APIKEY.FUN" height="80">
-      </a>
-    </td>
-    <td><a href="https://apikey.fan/register?aff=CODEX"><strong>APIKEY.FUN</strong></a><br>感谢 APIKEY.FUN 赞助了本项目！APIKEY.FUN 是一家致力于提供开放、稳定、高性价比的全球主流大模型的 AI 中转站。平台支持 Claude、OpenAI、Gemini 等热门模型的 API 中转服务，价格低至官方原价的 7%。通过专属链接<a href="https://apikey.fan/register?aff=CODEX">注册 APIKEY</a>，可享受最高充值永久 95 折优惠。</td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="https://runapi.site/register?aff=AWJq">
-        <img src="docs/images/sponsor-runapi.png" alt="RunAPI" width="150">
-      </a>
-    </td>
-    <td><a href="https://runapi.site/register?aff=AWJq"><strong>RunAPI</strong></a><br>RunAPI 是高效稳定的 API 聚合平台，一个 API Key 即可访问 OpenAI、Claude、Gemini、DeepSeek、Grok 等 150+ 主流模型，低至 1 折，兼容 Claude Code、OpenClaw 等工具。</td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="https://cn.hb-api.online/register?aff=8KA2ZKWNHND8">
-        <img src="docs/images/sponsor-baikewei-ai.jpg" alt="百可为AI" height="80">
-      </a>
-    </td>
-    <td><a href="https://cn.hb-api.online/register?aff=8KA2ZKWNHND8"><strong>百可为AI</strong></a><br>百可为AI 是面向开发者、团队和 AI 工具用户的一站式大模型 API 服务平台，支持 Claude、OpenAI、Gemini、Codex 等主流模型能力接入。平台提供稳定中转、灵活计费、用量统计、余额管理和多场景 API 调用能力，适合 Claude Code、Codex、AI 生图、自动化脚本和各类智能应用长期使用。新用户注册可领取免费额度，开发者可快速接入、即开即用，让 AI 能力更稳定、更高效、更省心。</td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="https://agent.tokenmy.ai/portal/register.html?ref=HUBsMQ1eOJ">
-        <img src="docs/images/sponsor-tokenmy.png" alt="TokenMy" width="96">
-      </a>
-    </td>
-    <td><a href="https://agent.tokenmy.ai/portal/register.html?ref=HUBsMQ1eOJ"><strong>TokenMy</strong></a><br>感谢 TokenMy 赞助本项目！TokenMy 是面向开发者与团队的统一 AI 模型 API 网关，汇聚 OpenAI、Anthropic、Google、DeepSeek、字节跳动、Suno 等厂商的模型，覆盖 GPT、Claude、Gemini 等对话模型，GPT Image 生图模型，Seedance、Veo 视频模型及 Suno 音乐生成模型。一个 API Key 即可接入多类 AI 能力，配合按量计费、用量监控与账单查询，满足智能体开发、多模态应用与影音内容创作需求。欢迎<a href="https://agent.tokenmy.ai/portal/register.html?ref=HUBsMQ1eOJ">注册使用</a>，也可申请成为 TokenMy 代理或推广大使，携手拓展 AI 应用市场，享受推广佣金与合作激励。</td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="https://apinebula.cc/ref/IiCBg1nu">
-        <img src="docs/images/sponsor-apinebula.png" alt="APINEBULA" width="96">
-      </a>
-    </td>
-    <td><a href="https://apinebula.cc/ref/IiCBg1nu"><strong>APINEBULA</strong></a><br>感谢 APINEBULA 赞助本项目！APINEBULA 是银河录像局旗下的企业级 AI 聚合平台，背靠大平台资源，面向开发者、团队与企业用户提供稳定、高性价比的大模型 API 接入服务。平台聚合 Claude、GPT、Gemini 等主流满血模型，一个接口接入全球顶尖 AI 大模型，各大模型价格低至 1 折起，支持企业级高并发、正式合同、对公打款与开票服务，适合 AI 编程、Agent 开发、业务系统集成等多种场景！<a href="https://apinebula.cc/ref/IiCBg1nu">使用此链接注册</a>并在充值时填写「PLUSPLUS」优惠码可享九折优惠！</td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="https://dzhsmartai.com/register?promo=CODEXPLUSPLUS">
-        <img src="docs/images/sponsor-dzhsmartai.jpg" alt="ccccccAPI" width="96">
-      </a>
-    </td>
-    <td><a href="https://dzhsmartai.com/register?promo=CODEXPLUSPLUS"><strong>ccccccAPI</strong></a><br>感谢 ccccccAPI 赞助本项目！ccccccAPI 量贩式中转站 —— 实惠 Token，一站式接入。ccccccAPI 是一家专注服务开发者与企业的 AI API 中转站，主打「量贩式」定价：ChatGPT、Claude、Kimi、Grok、Gemini 等主流模型基本全覆盖，一个 API Key、一套兼容 OpenAI 的接口，改一行 base_url 就能自由切换，不用再分别注册、分别充值。目标很朴素：让更多人用上实惠的 Token——用 ccccccAPI，不烧钱、不烧心。通过<a href="https://dzhsmartai.com/register?promo=CODEXPLUSPLUS">此链接注册</a>，即得 1 美元使用额度。</td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="https://vegaapi.com/">
-        <img src="docs/images/sponsor-vegaapi.png" alt="VegaAPI" width="96">
-      </a>
-    </td>
-    <td><a href="https://vegaapi.com/"><strong>VegaAPI</strong></a><br>感谢 VegaAPI 赞助本项目！VegaAPI 提供稳定高速的 AI API 服务，一个 API Key 即可接入 GPT、Claude、Gemini、Grok 等主流模型，兼容 OpenAI、Anthropic 和 Gemini 接口，改一下 base_url 就能用。按量计费，支持支付宝和微信充值，10 元起充。欢迎<a href="https://vegaapi.com/">注册使用</a>。</td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="https://www.deepsiderapi.com/?utm_source=codexplus">
-        <img src="docs/images/sponsor-deepsider-api.jpg" alt="DeepSider API" width="170">
-      </a>
-    </td>
-    <td><a href="https://www.deepsiderapi.com/?utm_source=codexplus"><strong>DeepSider API</strong></a><br>感谢 DeepSider API 赞助本项目！一站式接入 GPT、Claude、Gemini、DeepSeek 等全球主流模型 API。采用大厂官方渠道，非号池、非逆向。调用价格低至官方定价 2.9 折。支持实时用量监控，消费透明、用量清晰，助你以更低成本轻松调用 AI。欢迎<a href="https://www.deepsiderapi.com/?utm_source=codexplus">注册使用</a>。</td>
-  </tr>
-  <tr>
-    <td align="center">
-      <a href="https://www.mxouai.com/register?aff=UMWL33UGJEG7">
-        <img src="docs/images/sponsor-mxouai.png" alt="1元中转" width="96">
-      </a>
-    </td>
-    <td><a href="https://www.mxouai.com/register?aff=UMWL33UGJEG7"><strong>1元中转</strong></a><br>感谢 1元中转 赞助本项目！1元中转专注低价 GPT API 中转，模型保真可查。7x24小时高可用，适合日常写代码、反复调试，也适合需要持续调用 GPT 的线上应用。欢迎<a href="https://www.mxouai.com/register?aff=UMWL33UGJEG7">注册使用</a>。</td>
-  </tr>
-</table>
-
-想支持项目或展示品牌？[联系维护者](mailto:sponsor@codexpp.cc)。
+此外还有会话管理、Codex 界面增强、Claude Desktop 增强和跨 Agent 的 Computer Use。
 
 ## 功能一览
 
 | Agent | Codex++ 能做什么 |
 | --- | --- |
-| **Codex 桌面版** | 聚合（经本地服务）或直连接入供应商、协议转换、请求避震（默认关）、会话管理、界面增强、Codex 插件、多开、拓展与桌宠 |
+| **Codex 桌面版** | 聚合（经本地服务）或直连接入供应商、协议转换、请求避震（默认关）、会话管理、界面增强、Codex 插件、拓展与桌宠 |
 | **Claude Code** | 聚合时经本地服务接入任意协议的供应商（Anthropic 请求转成 Chat / Responses / Gemini），直连时把 Anthropic 协议的供应商直接写进它自己的配置；接入 Computer Use |
 | **Claude Desktop** | 始终经本地服务接入供应商；完整功能模式（中文界面、听写、Cowork）、补丁副本、万物皆拓展、接入 Computer Use |
 | **Grok CLI** | 在「本地服务 → 服务与接入」接入，可用 SuperGrok 订阅 |
 | **Gemini CLI、OpenCode、Zed、VS Code 等 50+ Agent** | 经本地服务接入，Anthropic / Chat / Responses / Gemini 协议互转 |
-| **DeepSeek Harness 等** | 接入 Computer Use、在 Codex 对话中作为子 Agent 调用；dsh 插件可导入 Codex |
+| **DeepSeek Harness 等** | 接入 Computer Use，导入 dsh 插件 |
 
 <table>
   <tr>
@@ -182,11 +46,7 @@ Codex++ 是 AI 编程 Agent 的统一管理应用，构建于万物皆拓展的�
   </tr>
   <tr>
     <td valign="top"><strong>🖱️ Computer Use 共享</strong><br>把 Codex 的桌面与浏览器控制接给其他 Agent。</td>
-    <td valign="top"><strong>🤝 子 Agent 协作</strong><br>在 Codex 对话里委派 DeepSeek、Claude Code、Google Antigravity，可排队并发。</td>
-  </tr>
-  <tr>
     <td valign="top"><strong>💬 会话管理</strong><br>Codex、Claude Code、Grok 的会话放在一起；删除撤销、导出、批量移动、<a href="docs/turn-rewind.md">轮次回退</a>。</td>
-    <td valign="top"><strong>🧵 Codex 多开</strong><br>每个供应商一个隔离实例。</td>
   </tr>
   <tr>
     <td valign="top"><strong>✨ 输入与阅读</strong><br>语音输入、输入预测、粘贴修复、下一步建议、打字特效、消息书签。</td>
@@ -198,15 +58,11 @@ Codex++ 是 AI 编程 Agent 的统一管理应用，构建于万物皆拓展的�
   </tr>
   <tr>
     <td valign="top"><strong>🖥️ 托盘快捷面板</strong><br>点托盘图标就能换模型、看用量和最近请求。</td>
-    <td valign="top"><strong>📱 微信连接与任务通知</strong><br>扫码连接本机 Codex。<a href="docs/guides/chat-robot-notifications.md">钉钉、飞书通知与手机审批</a>。</td>
+    <td valign="top"><strong>🪪 Codex 登录身份</strong><br>支持 ChatGPT 账号、虚拟账号或不登录。</td>
   </tr>
   <tr>
     <td valign="top"><strong>🐳 Agent 桌宠</strong><br>点一下会压扁、带音效，图片随心换。</td>
-    <td valign="top"><strong>🧹 缓存清理与皮肤</strong><br>清理 Codex、Claude 缓存；社区主题、自定义图片与视频。</td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>🪪 Codex 登录身份 · 新</strong><br>ChatGPT 账号、虚拟账号或不登录；虚拟账号用 API Key 也能进 ChatGPT 专属入口。</td>
-    <td valign="top"><strong>⬇️ 后台更新</strong><br>发现新版本先在后台下好安装包，侧栏提示，点「安装」才安装。</td>
+    <td valign="top"><strong>🧹 缓存清理</strong><br>管理 Codex、Claude 与 Codex++ 的缓存。</td>
   </tr>
 </table>
 
@@ -328,22 +184,6 @@ Codex++ 自带的 Codex 增强（插件市场解锁、模型白名单、原生 F
   <img src="docs/images/usage-statusline.png" alt="输入框下方的用量状态栏：输出吞吐、缓存命中与上下文占用" width="100%">
 </p>
 
-### Codex 多开
-
-每个供应商身份一个隔离的 Codex 实例，配置、会话和用户数据目录互不干扰，可单独重启或结束。
-
-<p align="center">
-  <img src="docs/images/readme-preview/codex-multi-launch.webp" alt="Codex 多开：主 Codex 与两个供应商身份的实例都在运行，可单独重启或结束" width="100%">
-</p>
-
-### 在 Codex 对话里，直接请其他 Agent 帮忙
-
-对 Codex 说「让 DeepSeek 实现这个功能」，结果回到当前对话；同一 Agent 可以并发执行多个任务，超出上限自动排队。配置见 [子 Agent 协作指南](docs/agent-collaboration.md)。
-
-<p align="center">
-  <img src="docs/images/agent-collaboration.png" alt="实测：问问 DeepSeek 1+1 是多少，通过 Codex Plus Collaboration 协作集成返回 2" width="100%">
-</p>
-
 ### 模型选择器：供应商、模型、推理强度三栏
 
 <p align="center">
@@ -382,13 +222,7 @@ Codex++ 自带的 Codex 增强（插件市场解锁、模型白名单、原生 F
 
 ## 快速上手
 
-**1. 下载安装包**：前往 [GitHub Releases](https://github.com/BigPizzaV3/CodexPlusPlus/releases)。
-
-| 你的设备 | 安装包 |
-| --- | --- |
-| Windows · x64 | `CodexPlusPlus-*-windows-x64-setup.exe` |
-| Windows · ARM64（2.9.1 起） | `CodexPlusPlus-*-windows-arm64-setup.exe` |
-| macOS · Apple Silicon / Intel | `CodexPlusPlus-*-macos-universal.dmg` |
+**1. 构建并打开 Lite**　请参阅[构建与同步上游](docs/LITE.md)。
 
 首次打开会有两步的启动引导：连接模型、启动 Codex。也可以跳过，按下面自己来。
 
@@ -398,14 +232,7 @@ Codex++ 自带的 Codex 增强（插件市场解锁、模型白名单、原生 F
 
 **4. 启动 Codex**：点 Codex 页右上角的「启动 Codex」或侧栏 Codex 行的启动按钮。依赖注入的设置（大部分增强、Fast 解锁等）改完后需从 Codex++ 重启 Codex 才生效。
 
-完整步骤见官网 [使用教程](https://codexpp.cc/guide.html)。
-
-<details>
-  <summary><strong>从旧版 macOS 升级</strong></summary>
-
-新发布的 DMG 会保留一个隐藏的兼容壳，让 v1.7.x 的旧更新器可以自动替换两个旧 app；更新后首次启动会自动将兼容壳移到 `~/.codex-session-delete/legacy-migrations`，Applications 中只保留 Codex++。v1.5/v1.6 的旧版本只会打开 DMG，请把其中可见的 **Codex++.app** 拖入「应用程序」替换一次；新版启动时同样会自动归档旧的 **Codex++ 管理工具.app**。原有配置与会话数据继续沿用。
-
-</details>
+完整版的[上游使用教程](https://codexpp.cc/guide.html)介绍了更多连接方式。
 
 ## 聚合与直连
 
@@ -481,11 +308,11 @@ API Key 只保存在本机，界面里只显示打码后的样子；提交反馈
 
 可以分别关闭，也可以关闭「启用内置拓展」总开关。只用「第三方模型 + 启动管理」、长期关着增强是受支持的用法：
 
-- **照常可用**：供应商与模型目录（写进 `config.toml` 的 `model_catalog_json`，官方 Codex 启动时自己读）、协议转换与本地服务、官方登录 + 第三方模型、MCP 与 Skills、用量统计、多开与启动管理。需要本地代理的供应商，Codex++ 仍会在启动时拉起本地代理，但不往 Codex 页面里注入任何脚本。
+- **照常可用**：供应商与模型目录（写进 `config.toml` 的 `model_catalog_json`，官方 Codex 启动时自己读）、协议转换与本地服务、官方登录 + 第三方模型、MCP 与 Skills、用量统计、启动管理。需要本地代理的供应商，Codex++ 仍会在启动时拉起本地代理，但不往 Codex 页面里注入任何脚本。
 - **会少的**：Codex 窗口里的界面增强，例如模型选择器热刷新与按供应商分组、悬停删除会话、导出 Markdown、容量错误自动重试、Codex 里的「Codex++」设置页和拓展、桌宠等。关着增强时，在 Codex++ 里增删模型后要重启一次 Codex，模型列表才会更新。
 - **从开始菜单 / 程序坞直接打开官方 Codex 也能用**：聚合模式下只要 Codex++ 在运行（本地服务在监听）即可；直连且不需要本地代理的供应商，退出 Codex++ 也不受影响。
 
-开着增强觉得卡，可以先关掉占用页面最多的几项：Dream Skin 主题、桌宠等内置拓展、自己装的用户脚本，再看是否改善。
+如果增强影响性能，可以分别停用桌宠或自己安装的用户脚本，观察响应时间是否改善。
 
 Codex++ 依赖官方桌面应用的页面结构、CDP 和本地数据格式；官方应用更新后，部分功能可能需要跟随适配。修改供应商配置或会话数据前，请保留备份。
 
@@ -516,43 +343,7 @@ Codex++ 依赖官方桌面应用的页面结构、CDP 和本地数据格式；�
   <br><sub>代码贡献者头像由 <a href="https://contrib.rocks">contrib.rocks</a> 生成，点击查看贡献记录。</sub>
 </p>
 
-<details>
-  <summary><strong>开发与本地检查</strong></summary>
-
-前端位于 `apps/codex-plus-manager`，核心 Rust 库位于 `crates/codex-plus-core`，数据层位于 `crates/codex-plus-data`，界面注入脚本位于 `assets/inject`。
-
-```bash
-# 前端检查（先在 apps/codex-plus-manager 安装项目依赖）
-cd apps/codex-plus-manager
-npm ci
-npm run check
-npm run vite:build
-
-# Rust 检查（回到仓库根目录）
-cd ../..
-cargo fmt --all -- --check
-cargo test
-cargo build --release
-```
-
-修改 renderer 注入分片后，运行 `node scripts/assemble-renderer-inject.mjs` 重新组装产物。
-
-</details>
-
-## Star History
-
-如果 Codex++ 对你有帮助，欢迎 [点一颗 Star](https://github.com/BigPizzaV3/CodexPlusPlus)。
-
-<p align="center">
-  <a href="https://www.star-history.com/#BigPizzaV3/CodexPlusPlus&amp;Date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=BigPizzaV3/CodexPlusPlus&amp;type=Date&amp;theme=dark">
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=BigPizzaV3/CodexPlusPlus&amp;type=Date">
-      <img src="https://api.star-history.com/svg?repos=BigPizzaV3/CodexPlusPlus&amp;type=Date" alt="CodexPlusPlus Star 数量随时间变化的曲线" width="100%">
-    </picture>
-  </a>
-  <br><sub>曲线由 <a href="https://www.star-history.com">Star History</a> 提供；在线图表与贡献者头像依赖第三方服务加载。</sub>
-</p>
+开发、测试和跟进上游改动的步骤见 [Lite 维护说明](docs/LITE.md)。
 
 ---
 

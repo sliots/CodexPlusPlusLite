@@ -1080,39 +1080,34 @@ fn refresh_group_agents<T>(result: anyhow::Result<T>) -> anyhow::Result<T> {
 
 fn notify_codex_model_catalog_changed() {
     tauri::async_runtime::spawn(async {
-        let instances = crate::commands::list_codex_multi_instances().await;
-        if instances.status != "ok" {
+        // Lite 只通知上一次启动的主实例，避免枚举或连接其他实例的调试端口。
+        let Ok(Some(port)) = tauri::async_runtime::spawn_blocking(|| {
+            let status = codex_plus_core::status::StatusStore::default().load_latest().ok()??;
+            let port = status.debug_port.unwrap_or_else(crate::commands::default_debug_port);
+            codex_plus_core::cdp::endpoint_available(port).then_some(port)
+        }).await else {
+            return;
+        };
+        let notify = async {
+            for target in codex_plus_core::cdp::list_targets(port).await? {
+                if !matches!(codex_plus_core::cdp::extension_cdp_kind(&target), Some("main" | "quick-chat")) {
+                    continue;
+                }
+                let url = target.web_socket_debugger_url.as_deref().expect("injectable target");
+                codex_plus_core::cdp::validate_cdp_websocket_url(url, port)?;
+                codex_plus_core::bridge::evaluate_script(
+                    url,
+                    "void window.__codexPlusModelCatalogRuntime?.refresh?.()",
+                ).await?;
+            }
+            anyhow::Ok(())
+        };
+        let result = tokio::time::timeout(Duration::from_secs(3), notify).await;
+        if !matches!(result, Ok(Ok(()))) {
             let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
                 "gateway.catalog_notification_failed",
-                serde_json::json!({ "message": instances.message }),
+                serde_json::json!({ "debugPort": port, "message": format!("{result:?}") }),
             );
-            return;
-        }
-        for instance in instances.payload.instances.into_iter().filter(|instance| instance.running) {
-            tauri::async_runtime::spawn(async move {
-                let port = instance.debug_port;
-                let notify = async {
-                    for target in codex_plus_core::cdp::list_targets(port).await? {
-                        if !matches!(codex_plus_core::cdp::extension_cdp_kind(&target), Some("main" | "quick-chat")) {
-                            continue;
-                        }
-                        let url = target.web_socket_debugger_url.as_deref().expect("injectable target");
-                        codex_plus_core::cdp::validate_cdp_websocket_url(url, port)?;
-                        codex_plus_core::bridge::evaluate_script(
-                            url,
-                            "void window.__codexPlusModelCatalogRuntime?.refresh?.()",
-                        ).await?;
-                    }
-                    anyhow::Ok(())
-                };
-                let result = tokio::time::timeout(Duration::from_secs(3), notify).await;
-                if !matches!(result, Ok(Ok(()))) {
-                    let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                        "gateway.catalog_notification_failed",
-                        serde_json::json!({ "debugPort": port, "message": format!("{result:?}") }),
-                    );
-                }
-            });
         }
     });
 }
@@ -4325,7 +4320,7 @@ pub fn start_from_saved_state_in_background() {
     }
 }
 
-/// 管理器启动时：有 Agent 开着网关就拉起常驻 helper，并在端口变化或退出 / 更新前恢复过直连的情况下重写配置。
+/// 管理器启动时：有 Agent 开着网关就拉起常驻 helper，并在端口变化或退出前恢复过直连的情况下重写配置。
 pub fn start_from_saved_state() {
     // Codex 在 WSL 里运行时（仅 Windows）定期核对网关的 WSL 网卡地址：WSL 往往比 Codex++ 晚启动（#2773）。
     codex_plus_core::wsl_network::start_codex_gateway_wsl_watch();
@@ -4341,7 +4336,7 @@ pub fn start_from_saved_state() {
         return;
     };
     let ctx = ApplyContext::default_paths(port);
-    // 启动默认不改写 Agent 配置：仅在上次退出/更新前实际还原过直连时接回，其余情况只在端口变化时更新。
+    // 启动默认不改写 Agent 配置：仅在上次退出前实际还原过直连时接回，其余情况只在端口变化时更新。
     let result = if gateway.restored_at_exit {
         apply::reapply_enabled_after_restore(&ctx)
     } else {
@@ -4367,28 +4362,7 @@ pub fn restore_for_exit() {
     }
 }
 
-/// 安装更新前：不管「退出时恢复直连」开没开，都把走网关的 Agent 恢复成直连。
-/// 新版本没起来（安装失败、降级到不认识网关的旧版）时 Agent 也能直接连上游。返回是否有 Agent 被还原。
-pub fn restore_for_update() -> bool {
-    let has_enabled = GatewayStore::default()
-        .load()
-        .is_ok_and(|gateway| gateway.any_enabled());
-    if !has_enabled {
-        return false;
-    }
-    let settings = SettingsStore::default().load().unwrap_or_default();
-    let result = apply::restore_all_for_exit(&context(), &settings, true);
-    let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-        "gateway.update_restore",
-        serde_json::json!({
-            "ok": result.is_ok(),
-            "message": result.as_ref().err().map(|error| format!("{error:#}")),
-        }),
-    );
-    true
-}
-
-/// 卸载前（卸载器带 `--codex-plus-uninstall-cleanup` 调用）：同安装更新前，不管开关都把走网关的
+/// 卸载前（卸载器带 `--codex-plus-uninstall-cleanup` 调用）：不管开关都把走网关的
 /// Agent 恢复成直连。卸载后网关不在了，不还原的话 Codex / Claude Code / Grok 会一直连一个没人监听的
 /// 本机地址。结果只写诊断日志，不报错，后面的卸载清理照常进行。
 pub fn restore_for_uninstall() {
@@ -4407,11 +4381,6 @@ pub fn restore_for_uninstall() {
             "message": result.as_ref().err().map(|error| format!("{error:#}")),
         }),
     );
-}
-
-/// 更新没装成、Codex++ 继续运行：把更新前恢复成直连的 Agent 重新接回网关。
-pub fn undo_restore_for_update() {
-    start_from_saved_state();
 }
 
 #[cfg(test)]

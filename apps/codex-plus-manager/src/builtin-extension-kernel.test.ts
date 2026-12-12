@@ -50,7 +50,6 @@ function harness(windowState: Record<string, unknown> = {}) {
           return track(() => domListeners.splice(domListeners.indexOf(entry), 1));
         },
         registerSlot: () => () => {},
-        // 梦皮拓展在 Codex++ 设置页登记「皮肤」分区（96-dream-skin-page.js）。
         registerSettingsSection: () => () => {},
         setTimeout: () => () => {},
         // 公开的 ctx.onScan：登记到扫描步骤登记处（owner 为拓展 id），卸载时撤销。
@@ -100,24 +99,22 @@ test("内置拓展装上时登记扫描步骤；停用后撤掉", () => {
   (globalThis as any).__codexPlusBuiltinInactive = undefined;
   const { api, calls, known, stepOwners } = harness();
   api.sync();
-  for (const id of ["dream-skin", "side-chat-save", "dictation", "plugin-market-unlock", "session-delete", "thread-id-badge", "conversation-view"]) {
+  for (const id of ["side-chat-save", "dictation", "plugin-market-unlock", "session-delete", "thread-id-badge", "conversation-view"]) {
     assert.ok(stepOwners().has(`builtin:${id}`), `${id} 经 ctx.onScan 登记扫描步骤`);
   }
   assert.deepEqual(stepOwners().get("builtin:turn-rewind"), ["light"], "轮次回退跟着轻量扫描");
   assert.deepEqual(stepOwners().get("builtin:thread-scroll-restore")?.sort(), ["deferred", "light"], "滚动钩子跟轻量扫描、位置同步跟完整扫描");
+  for (const id of ["dream-skin", "weixin-desktop-sync", "instance-identity"]) {
+    assert.ok(!stepOwners().has(`builtin:${id}`), id);
+  }
+  known.syncCodexPlusTurnRewind = () => calls.push("rewind:sync");
+  (known.window as any).__codexPlusBuiltinExtensionState = { disabled: ["turn-rewind"], replacedBy: {} };
+  api.sync();
+  assert.ok(!stepOwners().has("builtin:turn-rewind"), "停用后撤掉轻量扫描步骤");
   calls.length = 0;
   api.runSteps("light");
-  assert.ok(!calls.includes("dream:refresh"), "轻量扫描只跑 light 步骤");
-  calls.length = 0;
   api.runSteps();
-  assert.ok(calls.includes("dream:refresh"), "扫描循环经登记的步骤刷新梦皮");
-  (known.window as any).__codexPlusBuiltinExtensionState = { disabled: ["dream-skin"], replacedBy: {} };
-  calls.length = 0;
-  api.sync();
-  assert.ok(!stepOwners().has("builtin:dream-skin"), "停用后扫描不再点名它");
-  calls.length = 0;
-  api.runSteps();
-  assert.ok(!calls.includes("dream:refresh"));
+  assert.ok(!calls.includes("rewind:sync") && !calls.includes("dream:refresh"));
 });
 
 test("读到设置后由内置拓展经 settings/loaded 自己刷新；停用后不再收到", () => {
@@ -127,13 +124,13 @@ test("读到设置后由内置拓展经 settings/loaded 自己刷新；停用后
   api.sync();
   calls.length = 0;
   emit("settings/loaded", { reason: "heartbeat" });
-  for (const call of ["dream:refresh", "capacity:sync", "weixin:sync"]) assert.ok(calls.includes(call), call);
-  (known.window as any).__codexPlusBuiltinExtensionState = { disabled: ["weixin-desktop-sync", "capacity-auto-retry"], replacedBy: {} };
+  assert.ok(calls.includes("capacity:sync"));
+  assert.ok(!calls.includes("dream:refresh") && !calls.includes("weixin:sync"));
+  (known.window as any).__codexPlusBuiltinExtensionState = { disabled: ["capacity-auto-retry"], replacedBy: {} };
   api.sync();
   assert.ok(calls.includes("capacity:sync"), "卸下时同步一次，让定时器按停用清掉");
   calls.length = 0;
   emit("settings/loaded", { reason: "heartbeat" });
-  assert.ok(calls.includes("dream:refresh"));
   assert.ok(!calls.includes("weixin:sync") && !calls.includes("capacity:sync"), "停用的内置拓展不再收到设置事件");
 });
 
@@ -204,7 +201,7 @@ test("改了设置（settings/changed）时跟着设置走的内置拓展立即�
   api.sync();
   calls.length = 0;
   emit("settings/loaded", { reason: "heartbeat" });
-  assert.ok(calls.includes("capacity:sync") && calls.includes("dream:refresh"), "心跳叫醒对齐便宜的功能");
+  assert.ok(calls.includes("capacity:sync"), "心跳对齐容量重试状态");
   assert.ok(!calls.includes("stepwise:sync") && !calls.includes("rewind:sync"), "心跳不叫醒只跟改动走的功能");
   calls.length = 0;
   emit("settings/loaded", { reason: "startup" });

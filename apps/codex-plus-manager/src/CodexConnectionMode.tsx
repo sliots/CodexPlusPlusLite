@@ -24,7 +24,7 @@ import { OwnerBadge } from "./ProviderOwner";
 import { credentialMenuLabel, hasCredentialSettings } from "./ProviderCredentials";
 import { CxBadge, CxBanner, CxCard, CxEmpty, CxLoading, CxRow, CxSection } from "./cx-layout";
 import { appConfirm } from "./app-dialog";
-import { confirmRemovePoolProviderMessage, confirmRemoveRelayProfile, gatewayProviderDeleteImpact, multiLaunchSupported, relayProfileConfigBrief, relayProfileModeLabel } from "./app-shared";
+import { confirmRemovePoolProviderMessage, confirmRemoveRelayProfile, gatewayProviderDeleteImpact, relayProfileConfigBrief, relayProfileModeLabel } from "./app-shared";
 import { duplicateRelayProfile, isAggregateRelayProfile, relayProviderView } from "./relay-profile-editing";
 import type { Actions, BackendSettings, RelayProfile } from "./app-types";
 import { buildCodexUnifiedProviders, codexItemSupportsAggregate, codexItemSupportsDirect, poolProviderOn, type CodexUnifiedProvider } from "./codex-unified-providers";
@@ -473,12 +473,6 @@ export function CodexProviderList({
                 {t("测试")}
               </MenuItem>
               <MenuSeparator />
-              <MenuItem
-                disabled={!multiLaunchSupported(profile) || actions.multiLaunchPending === profile.id}
-                onClick={() => { if (multiLaunchSupported(profile)) void actions.launchMultiInstance(profile); }}
-              >
-                {t("用这个供应商多开")}
-              </MenuItem>
               <MenuItem onClick={() => void onFormChange(duplicateRelayProfile(form, profile.id))}>{t("复制")}</MenuItem>
               <MenuSeparator />
               <MenuItem
@@ -486,7 +480,7 @@ export function CodexProviderList({
                 disabled={form.relayProfiles.length <= 1}
                 onClick={() => {
                   const affectedSummary = entry ? gatewayProviderDeleteImpact(payload, entry) : "";
-                  void confirmRemoveRelayProfile(form, profile, actions, "relay", {
+                  void confirmRemoveRelayProfile(form, profile, actions, {
                     sharedWithGateway: Boolean(entry),
                     affectedSummary: affectedSummary || undefined,
                   }).then((next) => {

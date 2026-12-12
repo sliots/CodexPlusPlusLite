@@ -863,9 +863,9 @@ fn preserved_apply_keeps_snapshot_for_owned_mcp_entries() {
         temp.path().join("config.toml"),
         r#"model = "gpt-5"
 
-[mcp_servers.codex_plus_collaboration]
+[mcp_servers.codex_plus_extensions]
 command = "/old/codex-plus"
-args = ["--codex-plus-agent-mcp", "--port", "1111"]
+args = ["--codex-plus-extension-mcp", "--port", "1111"]
 "#,
     )
     .unwrap();
@@ -873,9 +873,9 @@ args = ["--codex-plus-agent-mcp", "--port", "1111"]
         "中转",
         r#"model = "qwen3-coder"
 
-[mcp_servers.codex_plus_collaboration]
+[mcp_servers.codex_plus_extensions]
 command = "/current/codex-plus"
-args = ["--codex-plus-agent-mcp", "--port", "2222"]
+args = ["--codex-plus-extension-mcp", "--port", "2222"]
 "#,
     );
 

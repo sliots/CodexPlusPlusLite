@@ -78,7 +78,6 @@ import {
   codexGatewayModelCount,
   confirmRemoveRelayProfile,
   isSuccessStatus,
-  multiLaunchSupported,
   normalizeSettings,
   relayProfileConfigBrief,
   relayProfileModeLabel,
@@ -705,7 +704,7 @@ export function RelayScreen({
         actions={(
           <>
             {/* 「从第三方导入」接管期间也保留（#2801）：导入只写直连供应商列表、不动 Codex 配置，
-                导进来的供应商可以直接多开，能共享的也默认就在共享供应商里。点开是一个对话框（ThirdPartyImportDialog）。 */}
+                导进来的供应商能共享的也默认就在共享供应商里。点开是一个对话框（ThirdPartyImportDialog）。 */}
             <button className="cx-secondary" onClick={() => setThirdPartyImportOpen(true)} type="button">
               <Download />
               {t("从第三方导入")}
@@ -1215,7 +1214,7 @@ function SortableRelayProfileCard({
             {t("使用")}
           </button>
         )}
-        {/* 次要操作收进三点菜单（原来是一排五个图标按钮）：多开、测试、编辑、复制、删除。点整行也是编辑。 */}
+        {/* 次要操作收进三点菜单（原来是一排五个图标按钮）：测试、编辑、复制、删除。点整行也是编辑。 */}
         {gatewayManaged ? null : (
         <span className="cx-relay-menu" onClick={(event) => event.stopPropagation()}>
           <Menu label={t("供应商操作")}>
@@ -1226,22 +1225,12 @@ function SortableRelayProfileCard({
             >
               <span title={isAggregateRelayProfile(profile) ? t("聚合供应商会在真实对话中轮转成员，请测试成员供应商") : t("发送 hi 测试")}>{t("测试")}</span>
             </MenuItem>
-            <MenuItem
-              disabled={!multiLaunchSupported(profile) || actions.multiLaunchPending === profile.id}
-              onClick={() => { if (multiLaunchSupported(profile)) void actions.launchMultiInstance(profile); }}
-            >
-              <span title={isAggregateRelayProfile(profile)
-                ? t("聚合供应商暂不支持独立多开")
-                : multiLaunchSupported(profile)
-                  ? t("启动独立 Codex 实例")
-                  : t("仅支持单一 Responses 或 Chat Completions 供应商，且不能配置模型路由")}>{t("用这个供应商多开")}</span>
-            </MenuItem>
             <MenuItem onClick={() => onFormChange(duplicateRelayProfile(form, profile.id))}>{t("复制")}</MenuItem>
             <MenuItem
               danger
               disabled={form.relayProfiles.length <= 1}
               onClick={() => {
-                void confirmRemoveRelayProfile(form, profile, actions, "relay").then((next) => {
+                void confirmRemoveRelayProfile(form, profile, actions).then((next) => {
                   if (next) onFormChange(next);
                 });
               }}

@@ -11,7 +11,6 @@ import { AppSelect, type AppSelectOption } from "./AppSelect";
 import { DisplaySettings } from "./DisplaySettings";
 import { diagnosticFacts, filterLogEntries, formatLogTime, parseLogText } from "./log-view-model";
 import { TopbarActions } from "./TopbarActions";
-import { ReleaseNotes } from "./ReleaseNotes";
 import { Menu, MenuItem } from "./ManagementPages";
 import { t, tf } from "@/i18n";
 import type { ThemePreference } from "./theme-mode";
@@ -24,10 +23,7 @@ import type {
   LogsResult,
   OverviewResult,
   SettingsResult,
-  TaskProgress,
   Theme,
-  UpdateDownloadState,
-  UpdateResult,
   WatcherResult,
 } from "./app-types";
 import {
@@ -40,7 +36,6 @@ import {
   StatusBadge,
   statusLabel,
   stringifyError,
-  TaskProgressBox,
 } from "./app-shared";
 import { numberInputOnChange, numberInputOnCommit } from "./clamped-number-input";
 import {
@@ -552,126 +547,22 @@ export function MaintenanceScreen({
 export function AboutScreen({
   sections,
   overview,
-  update,
-  updateDownload = null,
-  updateInstallProgress,
   logs,
   diagnostics,
   actions,
-  form,
-  onFormChange,
 }: {
   /** 当前显示的设置分类里的卡片 id；其余卡片不渲染。 */
   sections: string[];
-  form: BackendSettings;
-  onFormChange: (value: BackendSettings) => void;
   overview: OverviewResult | null;
-  update: UpdateResult | null;
-  /** 后台下载更新的状态（「有可用更新时自动下载」）。 */
-  updateDownload?: UpdateDownloadState | null;
-  updateInstallProgress: TaskProgress;
   logs: LogsResult | null;
   diagnostics: DiagnosticsResult | null;
   actions: Actions;
 }) {
-  const version = overview?.current_version ?? update?.currentVersion ?? "-";
+  const version = overview?.current_version ?? "-";
   const openUrl = (url: string) => void actions.openExternalUrl(url);
   const shown = (id: string) => sections.includes(id);
   return (
     <>
-      {shown("app-settings-update") ? <div className="cx-set-group" id="app-settings-update">
-        <CxSection>
-          <CxCard>
-            {/* 一行摘要 + 一个操作：有新版本时主按钮是「安装」（已在后台下好）或「下载并安装」，检查更新退到旁边。 */}
-            {(() => {
-              const latest = update?.updateAvailable ? update.latestVersion ?? "" : "";
-              const download = latest && updateDownload?.version === latest ? updateDownload : null;
-              const ready = Boolean(latest) && (update?.downloaded === true || download?.state === "ready");
-              const downloading = !ready && download?.state === "downloading";
-              const detail = latest
-                ? ready
-                  ? t("新版本已下载，点「安装」更新；安装时 Codex++ 会关闭并自动重启")
-                  : downloading
-                    ? download?.percent != null
-                      ? tf("正在后台下载 {0}%，下完不会自动安装", [Math.round(download.percent)])
-                      : t("正在后台下载，下完不会自动安装")
-                    : download?.state === "failed"
-                      ? t("后台下载没成功，点「下载并安装」重试")
-                      : t("从 GitHub Release 下载安装包更新")
-                : update?.latestVersion
-                  ? t("已是最新版本")
-                  : t("尚未检查更新");
-              return (
-                <CxRow
-                  badges={latest ? <><CxBadge tone="ok">{ready ? tf("{0} 已下载", [latest]) : tf("有新版本 {0}", [latest])}</CxBadge>{update?.prerelease ? <CxBadge tone="warn">Beta</CxBadge> : null}</> : null}
-                  detail={<>{detail}{latest && update?.assetName ? ` · ${update.assetName}` : ""}</>}
-                  icon={<img alt="" src={APP_LOGO_URL} />}
-                  title={`Codex++ ${version}`}
-                  tooltip={download?.state === "failed" ? download.message : undefined}
-                >
-                  <button className="cx-secondary" onClick={() => void actions.checkUpdate()} type="button"><RefreshCw />{t("检查更新")}</button>
-                  {latest ? (
-                    <button className="cx-primary" disabled={updateInstallProgress.active} onClick={() => void actions.performUpdate()} type="button">
-                      <Download />
-                      {updateInstallProgress.active ? t("正在安装…") : ready ? t("安装") : t("下载并安装")}
-                    </button>
-                  ) : null}
-                </CxRow>
-              );
-            })()}
-            {/* 改的是设置草稿，由同页 GlobalSettingsScreen 的自动保存落盘（#1272）。 */}
-            <CxRow
-              detail={t("打开时及运行期间每隔几小时检查一次")}
-              title={t("启动时自动检查更新")}
-              tooltip={t("打开 Codex++ 时及运行期间每隔几小时在后台检查新版本并提示。关闭后不再自动检查，仍可随时点「检查更新」。")}
-            >
-              <Switch label={t("启动时自动检查更新")} on={form.updateAutoCheck !== false} onToggle={() => onFormChange({ ...form, updateAutoCheck: form.updateAutoCheck === false })} />
-            </CxRow>
-            <CxRow
-              detail={t("在后台把安装包下好，但不安装；点「安装」才更新")}
-              title={t("有可用更新时自动下载")}
-              tooltip={t("检查到新版本后，在后台下载安装包并校验，下好后这里和侧栏会提示「安装」。不会自动安装，也不会重启 Codex++。")}
-            >
-              <Switch label={t("有可用更新时自动下载")} on={form.updateAutoDownload !== false} onToggle={() => onFormChange({ ...form, updateAutoDownload: form.updateAutoDownload === false })} />
-            </CxRow>
-            <CxRow
-              detail={t("稳定通道仅推送正式版本；预发布通道可提前体验 Beta / RC 测试版")}
-              title={t("更新通道")}
-            >
-              <AppSelect
-                ariaLabel={t("更新通道")}
-                onChange={(value) => onFormChange({ ...form, updateChannel: value === "beta" ? "beta" : "" })}
-                options={[
-                  { value: "stable", label: t("稳定通道（推荐）") },
-                  { value: "beta", label: t("预发布通道（Beta）") },
-                ]}
-                size="sm"
-                value={form.updateChannel === "beta" ? "beta" : "stable"}
-              />
-            </CxRow>
-            <CxRow
-              detail={t("留空使用 GitHub 官方直连；填 https:// 镜像前缀或含 {url} 模板可加速下载。安装包始终对照官方 SHA256SUMS.txt 校验，不通过将拒绝安装")}
-              title={t("安装包下载源（可选）")}
-            >
-              <Input
-                aria-label={t("安装包下载源（可选）")}
-                className="cx-set-input"
-                onChange={(event) => onFormChange({ ...form, updateDownloadMirror: event.currentTarget.value })}
-                placeholder="https://gh-proxy.com/"
-                spellCheck={false}
-                value={form.updateDownloadMirror ?? ""}
-              />
-            </CxRow>
-            {update?.updateAvailable && update.releaseSummary ? (
-              <details className="app-update-notes cx-set-disclosure">
-                <summary>{tf("{0} 更新说明", [update.latestVersion ?? ""])}</summary>
-                <div className="cx-set-block"><ReleaseNotes markdown={update.releaseSummary} onOpenUrl={openUrl} /></div>
-              </details>
-            ) : null}
-          </CxCard>
-          <TaskProgressBox completedTitle={t("上次更新结果")} progress={updateInstallProgress} title={t("安装包更新进度")} />
-        </CxSection>
-      </div> : null}
       {shown("app-settings-about") ? <div className="cx-set-group" id="app-settings-about">
         <CxSection>
           <CxCard>
@@ -833,7 +724,7 @@ export function GlobalSettingsScreen({
     [form.hiddenSidebarAgents],
   );
   const sidebarAgentOptions: Array<{ id: ToggleableSidebarAgent; label: string; detail: string }> = [
-    { id: "codex", label: "Codex", detail: t("连接与供应商、拓展、插件、微信连接与多开") },
+    { id: "codex", label: "Codex", detail: t("连接与供应商、拓展、插件") },
     { id: "claude", label: "Claude Code", detail: t("命令行版供应商配置与本地服务接入") },
     { id: "claude-desktop", label: "Claude Desktop", detail: t("桌面版供应商配置、Desktop 增强与拓展") },
   ];
@@ -1059,7 +950,7 @@ function DiagnosticsPanel({ diagnostics, actions }: { diagnostics: DiagnosticsRe
   );
 }
 
-/** 打开设置页时滚到指定分组（例如启动时提示更新 → 版本与更新），滚完清掉。 */
+/** 打开设置页时滚到指定分组，滚完清掉。 */
 export function AppSettingsFocus({ focus, onDone }: { focus: string | null; onDone: () => void }) {
   useEffect(() => {
     if (!focus) return;

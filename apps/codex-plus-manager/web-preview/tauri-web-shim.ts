@@ -83,25 +83,7 @@ const demoSettings = {
   codexAppStepwiseMaxInputChars: 6000,
   codexAppStepwiseMaxOutputTokens: 500,
   codexAppStepwiseTimeoutMs: 8000,
-  codexAppDreamSkinEnabled: false,
-  codexAppDreamSkinPaused: false,
-  codexAppDreamSkinTheme: "pink",
-  codexAppDreamSkinThemeConfig: {},
-  codexAppDreamSkinImagePath: "",
   codexGoalsEnabled: false,
-  weixinConnectEnabled: false,
-  weixinConnectBaseUrl: "https://ilinkai.weixin.qq.com",
-  weixinConnectToken: "",
-  weixinConnectAccountId: "",
-  weixinConnectAllowFrom: "",
-  weixinConnectRouteTag: "",
-  weixinConnectWorkDir: "",
-  weixinConnectModel: "",
-  weixinConnectSandbox: "read-only",
-  weixinConnectCodexPath: "",
-  weixinConnectLinkedUserId: "",
-  weixinConnectDefaultMode: "jiajia",
-  weixinConnectPushToWeixin: false,
   relayBaseUrl: "",
   relayApiKey: "",
   relayProfiles: [{
@@ -582,20 +564,6 @@ const agentCacheReport = {
   ],
 };
 
-// 推荐内容演示数据：中性名称，横幅用内联 SVG（尺寸和真实广告图一样大），不请求外部图片。
-const demoBanner = (label: string, hue: number) =>
-  `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="640"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="hsl(${hue} 60% 18%)"/><stop offset="1" stop-color="hsl(${hue + 40} 60% 30%)"/></linearGradient></defs><rect width="1600" height="640" fill="url(#g)"/><text x="400" y="360" font-family="Helvetica" font-size="120" font-weight="700" fill="white">${label}</text></svg>`)}`;
-const demoAds = [
-  // preset：「添加供应商」目录里的赞助商预设，和线上清单一样只来自赞助位。
-  { id: "demo-a", type: "sponsor", title: L("示例中转站 A", "Example Relay A"), description: L("稳定的 API 中转服务，支持主流模型与图像能力，适合日常开发和团队协作。", "A stable API relay for mainstream models and image generation, for daily development and team work."), url: "https://example.com/a", image: demoBanner("Relay A", 220), highlights: [L("价格划算", "Good value"), L("稳定接入", "Stable"), L("高缓存命中", "High cache hits")], preset: { id: "demo-relay-a", name: L("示例中转站 A", "Example Relay A"), baseUrl: "https://a.example.com/v1", protocol: "responses", model: "gpt-5.5" } },
-  { id: "demo-b", type: "sponsor", title: L("示例聚合平台 B", "Example Hub B"), description: L("一个 Key 访问多家模型，兼容 Claude Code 等工具。", "One key for many model vendors, works with Claude Code and more."), url: "https://example.com/b", image: demoBanner("Hub B", 280), highlights: [L("多模型", "Many models"), L("兼容 Claude Code", "Claude Code ready")], preset: { id: "demo-hub-b", name: L("示例聚合平台 B", "Example Hub B"), baseUrl: "https://b.example.com/v1", protocol: "chatCompletions", model: "" } },
-  { id: "demo-c", type: "sponsor", title: L("示例服务 C", "Example Service C"), description: L("开放、稳定、高性价比的模型中转。", "An open, stable and affordable model relay."), url: "https://example.com/c", image: demoBanner("Service C", 20), highlights: [L("按量计费", "Pay as you go")] },
-  { id: "demo-e", type: "sponsor", title: L("示例云 E", "Example Cloud E"), description: L("150+ 主流模型，企业级 MaaS，按需选用，适合团队统一采购和管理。这一句故意写得很长，用来检查一行说明超出宽度时会不会把页面撑宽。", "150+ mainstream models, enterprise MaaS, pick what you need; built for teams that buy and manage centrally. This line is deliberately long to check it never widens the page."), url: "https://example.com/e", image: demoBanner("Cloud E", 200), highlights: [L("150+ 模型", "150+ models"), L("企业级", "Enterprise")] },
-  { id: "demo-f", type: "sponsor", title: L("示例站 F", "Example Site F"), description: L("兼容 OpenAI / Anthropic 协议。", "OpenAI / Anthropic compatible."), url: "https://example.com/f", highlights: [L("支持开票", "Invoices available")] },
-  { id: "demo-g", type: "sponsor", title: L("示例平台 G", "Example Platform G"), description: L("国内直连，低延迟。", "Direct, low-latency access."), url: "https://example.com/g", image: demoBanner("G", 120), highlights: [] },
-  { id: "demo-d", type: "normal", title: L("示例教程", "Example guide"), description: L("如何把多个 Agent 接到同一个供应商池。", "How to connect several agents to one provider pool."), url: "https://example.com/d", highlights: [] },
-];
-
 // MCP 演示数据：Claude Code 与 Grok 各自已有的服务器（Codex 一列来自设置里的公共配置）。
 // Skills 页演示数据：内置、已安装（启用到不同 Agent）、仓库里未安装的各几条。
 const demoSkill = (id: string, repoKey: string, description: string, extra: Record<string, unknown> = {}) =>
@@ -714,8 +682,8 @@ const demoBuiltins = [
   ["side-chat-save", "侧聊保存", true, null], ["history-turn-recovery", "历史轮次补全", true, null],
   ["capacity-auto-retry", "容量不足自动重试", true, null],
   ["model-picker-groups", "模型分组", true, null],
-  ["dream-skin", "梦皮主题", true, null], ["plugin-market-unlock", "插件市场解锁", true, null],
-  ["instance-identity", "多开身份提示", true, null], ["session-title-hook", "会话标题中间件", true, null],
+  ["plugin-market-unlock", "插件市场解锁", true, null],
+  ["session-title-hook", "会话标题中间件", true, null],
 ].map(([id, name, enabled, replacedBy]) => ({ id, key: `builtin:${id}`, name, description: "", enabled, replacedBy }));
 const demoUserScripts = { enabled: true, claude_enabled: false, skip_next_start: false, builtins: demoBuiltins, scripts: [
   { key: "user:copy-title.js", name: "copy-title.js", source: "user", kind: "script", package: null, enabled: true, status: "loaded", error: "" },
@@ -812,10 +780,6 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       { agent: "grok", id: "g1", title: L("解释这段正则", "Explain this regex"), cwd: "/Users/demo/Projects/data-tools", updatedAtMs: Date.now() - 5 * 3_600_000 },
     ] : [] }) as T;
     case "load_request_logs": return ok({ entries: demoRequestLogs() }) as T;
-    // 「版本与更新」演示：有新版本，后台下载 1 秒后完成（只下载不安装）。
-    case "check_update": if (!new URLSearchParams(window.location.search).has("showUpdate")) return ok({ currentVersion: "2.9.12", latestVersion: "2.9.12", releaseSummary: "", assetName: null, assetUrl: null, updateAvailable: false, progress: 0 }) as T;
-      return ok({ currentVersion: "2.9.12", latestVersion: "2.9.12", releaseSummary: "### 新增\n- 界面整体重做", assetName: "Codex++-2.3.0.dmg", assetUrl: "https://example.test/Codex++-2.3.0.dmg", updateAvailable: true, downloaded: false, progress: 0 }) as T;
-    case "download_update": await new Promise((resolve) => setTimeout(resolve, 1000)); return ok({ downloaded: true, latestVersion: "2.9.12" }) as T;
     // 「日志与诊断」演示：几条诊断日志（含出错和重试）和一份诊断报告。
     case "read_latest_logs": {
       const now = Date.now();
@@ -833,15 +797,8 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     }
     case "copy_diagnostics": return ok({ report: JSON.stringify({ generatedAtMs: Date.now(), version: "2.9.12", overview: { codex_app: { status: "found", path: "/Applications/ChatGPT.app" }, codex_version: "26.1027.61615", silent_shortcut: { status: "missing", path: "/Applications/Codex++.app" }, management_shortcut: { status: "missing", path: "/Applications/Codex++.app" }, latest_launch: { status: "stopped", phase: "user_stopped" } } }, null, 2) }) as T;
     case "load_request_flow": return ok({ entries: demoRequestFlow(Number(args.limit) || 30) }) as T;
-    case "startup_options": return ok({ showUpdate: false }) as T;
     case "consume_pending_manager_navigation": return null as T;
     case "load_overview": return overview as T;
-    // 置顶赞助位默认空；?showAds 放两条，?showAds=N 放 N 条（看首页横幅几个时怎么排）。
-    case "load_ads": {
-      const param = new URLSearchParams(location.search).get("showAds");
-      const count = param === null ? 0 : Number(param) > 1 ? Number(param) : 2;
-      return ok({ version: 1, ads: demoAds, topAds: demoAds.filter((ad) => ad.type === "sponsor").slice(0, count) }) as T;
-    }
     case "fetch_relay_profile_models":
       // 「从上游获取」先列出来勾选：演示上游比列表多几个模型。
       return ok({ models: ["deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4.1-flash", "deepseek-reasoner", "deepseek-chat"] }) as T;
@@ -878,18 +835,8 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "check_env_conflicts": return ok({ conflicts: [] }) as T;
     case "load_provider_sync_targets": return ok({ currentProvider: "deepseek", targets: [] }) as T;
     case "load_pending_provider_import": return ok({ pending: null }) as T;
-    // 皮肤管理：预览里没有本机主题、市场与社区，返回空列表，页面能正常打开。
-    case "list_dream_skin_themes": return ok({ themes: [
-      { key: "builtin:dream-skin", id: "dream-skin", name: "Dream Skin", previewPath: "", kind: "builtin", builtin: true, active: false, modified: false },
-      { key: "active", id: "dream-skin", name: "Dream Skin", previewPath: "", kind: "activeUnsaved", builtin: false, active: true, modified: true },
-      { key: "saved:aurora", id: "aurora", name: "Aurora", previewPath: "", kind: "stored", builtin: false, active: false, modified: false },
-    ] }) as T;
-    case "refresh_dream_skin_market": return ok({ schemaVersion: 1, updatedAt: "", repositoryUrl: "", cached: true, warning: "", themes: [] }) as T;
-    case "refresh_dream_skin_community": return ok({ items: [], total: 0, fetchedAt: "", cached: true }) as T;
-    case "load_pending_dream_skin_community": return ok({ versionId: "" }) as T;
     case "load_watcher_state": return ok({ enabled: false, running: false, status: "disabled", message: "演示模式" }) as T;
     case "load_auto_takeover_state": return ok({ running: false, enabled: false, message: "演示模式" }) as T;
-    case "update_check": return ok({ currentVersion: "2.9.12", latestVersion: "2.9.12", updateAvailable: false }) as T;
     case "refresh_script_market": return ok({ market: { status: "ok", message: "演示模式", updatedAt: "2026-10-26T12:51:00Z", scripts: [
       { id: "relay-balance", name: "Codex Relay Balance", description: "通用中转站余额与模型用量监控，支持自动读取或手动填写接口、日期范围、Token 明细和实际扣费倍率。", version: "0.3.7", author: "Codex++ Community", tags: ["codex", "relay", "balance", "usage", "quota"], homepage: "https://github.com/demo/relay-balance", script_url: "", installed: false, installedVersion: "", updateAvailable: false },
       { id: "model-matrix", name: "Codex Model Matrix", description: "紧凑且适配主题的 Codex 模型选择器，配备可拖动吸附的推理强度滑块。", version: "1.0.0", author: "lx", tags: ["codex", "models", "reasoning"], homepage: "https://github.com/demo/model-matrix", script_url: "", installed: true, installedVersion: "1.0.0", updateAvailable: false },
@@ -899,20 +846,8 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       { kind: "package", id: "word-guard", name: L("命令守卫", "Command guard"), description: L("拦截危险的 shell 命令，并给出更安全的替代写法。", "Block dangerous shell commands and suggest safer alternatives."), version: "1.2.0", author: "alice", tags: ["hooks"], homepage: "", icon: "", updatedAt: "2026-10-28", repo: "alice/codexpp-word-guard", tag: "v1.2.0", sha: "4f2a9c1e0b7d3a5f6e8c9d0a1b2c3d4e5f6a7b8c", official: false, channel: "curated", installed: true, installedVersion: "1.1.0", installedSha: "0b7d3a5f6e8c9d0a1b2c3d4e5f6a7b8c4f2a9c1e", updateAvailable: true },
     ], blockedInstalled: [] }, user_scripts: demoUserScripts }) as T;
     case "load_ccs_providers": return ok({ providers: [] }) as T;
-    // 远程控制页的钉钉 / 飞书通知：两个机器人都要有状态，缺了整页渲染不出来。
-    case "chat_robot_request": return {
-      dingtalk: { enabled: true, hasWebhook: true, hasSecret: true, linkNetwork: "lan", lastResult: "上次通知已送达（10:24）" },
-      feishu: { enabled: false, hasWebhook: false, hasSecret: false, linkNetwork: "tailscale", lastResult: null },
-    } as T;
-    case "weixin_connect_status": return ok({ state: "disconnected", message: "演示模式", accountId: "", hasToken: false, lastPeerId: "", lastMessageAtMs: 0, processedMessages: 0, failedMessages: 0, recentFailures: [] }) as T;
     case "load_local_sessions":
     case "list_local_sessions": return ok({ dbPath: "演示模式", dbPaths: [], sessions: demoCodexSessions(), offset: 0, limit: 50, hasMore: false, totalCount: 4 }) as T;
-    // 多开演示数据：主 Codex 与两个供应商身份的实例都在运行。
-    case "list_codex_multi_instances": return ok({ instances: [
-      { instanceId: "main", label: L("主 Codex", "Main Codex"), isMain: true, pid: 31877, debugPort: 9229, status: "running", running: true, startedAtMs: Date.now() - 2 * 3_600_000 },
-      { instanceId: "relay-default", profileId: "default", profileName: L("默认中转", "Default relay"), pid: 34301, debugPort: 9631, helperPort: 9632, status: "running", running: true, startedAtMs: Date.now() - 40 * 60_000 },
-      { instanceId: "relay-sub2api", profileId: "sub2api-demo", profileName: L("sub2api 中转（演示）", "sub2api relay (demo)"), pid: 33911, debugPort: 9697, helperPort: 9698, status: "running", running: true, startedAtMs: Date.now() - 12 * 60_000 },
-    ] }) as T;
     // Computer Use 演示数据：找到了 ChatGPT.app，Claude Code 与 DeepSeek Harness 已接入（Claude Desktop 用增强版自带的那份）。
     case "computer_use_status": return ok({ runtimeFound: true, appPath: "/Applications/ChatGPT.app", packageVersion: "1.2026.300", targets: demoComputerUseTargets() }) as T;
     case "computer_use_browser_extension_status": return { installed: true, storeUrl: "" } as T;
@@ -1054,26 +989,6 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       toolchain: { node: "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node", npm: "/usr/local/bin/npm", git: "/usr/bin/git" },
       pluginDir: "",
     } as T;
-    // Agent 协作演示数据（settings 组追加）：协作页没有快照时整页只剩报错。
-    case "agent_collaboration_request": return (args.action === "mcp_config"
-      ? { codexToml: "[mcp_servers.codex-plus-agents]\ncommand = \"codex-plus\"", claudeJson: "{\n  \"mcpServers\": {}\n}", command: "codex-plus", args: ["agents-mcp"] }
-      : {
-        config: { enabled: true, defaultAgentId: "deepseek", maxRuntimeMinutes: 10, agents: [
-          { id: "codex", name: "Codex", executable: "", enabled: false, model: "", reuseSavedAuth: false, maxConcurrentTasks: 1 },
-          { id: "deepseek", name: "DeepSeek Harness", executable: "", enabled: true, model: "deepseek-account/deepseek-flash", reuseSavedAuth: true, maxConcurrentTasks: 1 },
-          { id: "claude", name: "Claude Code", executable: "/usr/local/bin/claude", enabled: true, model: "", reuseSavedAuth: false, maxConcurrentTasks: 2 },
-        ] },
-        tasks: [
-          { id: "task-1", agentId: "claude", prompt: "审核这次改动，重点看并发与错误处理", cwd: "/Users/demo/project", status: "completed", answer: "未发现阻塞问题；建议给重试加上上限。", error: "", sessionId: "s-1", createdAtMs: Date.now() - 3_600_000, updatedAtMs: Date.now() - 3_300_000, cancelRequested: false, progress: "" },
-        ],
-        availability: [
-          { id: "codex", available: true, path: "/Applications/Codex.app/Contents/Resources/codex" },
-          { id: "deepseek", available: true, path: "/Users/demo/.dsh/bin/dsh" },
-          { id: "claude", available: true, path: "/usr/local/bin/claude" },
-        ],
-        integration: { status: "connected", message: "已登记到 ~/.codex/config.toml", home: "~/.codex" },
-        capabilities: { maxQueuedPerAgent: 8, maxConcurrentTasksLimit: 4 },
-      }) as T;
     default: return ok() as T;
   }
 }

@@ -96,7 +96,6 @@ async fn bridge_routes_cover_all_current_paths() {
             "/llm-proxy",
             json!({"url": "http://example.com", "method": "POST"}),
         ),
-        ("/ads", json!({})),
         ("/script-market/list", json!({})),
         (
             "/script-market/install",
@@ -526,7 +525,6 @@ async fn public_model_catalog_route_drops_sources_and_paths() {
         async fn open_devtools(&self) -> anyhow::Result<Value> { self.0.open_devtools().await }
         async fn open_manager(&self, payload: Value) -> anyhow::Result<Value> { self.0.open_manager(payload).await }
         async fn backend_status(&self) -> anyhow::Result<Value> { self.0.backend_status().await }
-        async fn ads(&self) -> anyhow::Result<Value> { self.0.ads().await }
         async fn codex_model_catalog(&self) -> anyhow::Result<Value> {
             Ok(json!({
                 "status": "ok",
@@ -1211,10 +1209,6 @@ async fn runtime_status_devtools_repair_and_ads_routes_are_dispatched() {
     assert_eq!(
         handle_bridge_request(ctx.clone(), "/backend/status", json!({})).await,
         json!({"status": "ok", "message": "后端已连接", "version": codex_plus_core::version::VERSION, "hideOfficialUsageAlert": false, "settingsRevision": ""})
-    );
-    assert_eq!(
-        handle_bridge_request(ctx.clone(), "/ads", json!({})).await,
-        json!({"version": 1, "ads": [{"id": "runtime-ad"}]})
     );
 }
 
@@ -2147,10 +2141,6 @@ impl BridgeRuntimeService for FakeRuntime {
             "sources": []
         }))
     }
-
-    async fn ads(&self) -> anyhow::Result<Value> {
-        Ok(json!({"version": 1, "ads": [{"id": "runtime-ad"}]}))
-    }
 }
 
 impl FakeRuntime {
@@ -2326,10 +2316,6 @@ impl LaunchHooks for ContextHooks {
         Ok(())
     }
 
-    async fn run_remote_control_session_recovery(&self) -> anyhow::Result<()> {
-        Ok(())
-    }
-
     async fn start_helper(&self, _helper_port: u16) -> anyhow::Result<()> {
         Ok(())
     }
@@ -2443,24 +2429,19 @@ async fn host_routes_dispatch_registered_handlers_and_map_errors() {
     assert!(failed["message"].as_str().unwrap_or_default().contains("gh 未登录"));
 }
 
-/// Codex 里「微信连接」页的路由：连接本体在管理器进程里，由管理器登记宿主路由；
-/// 没登记（bridge 不在管理器进程里）时照实提示「管理器未运行」，而不是「未知路径」。登记后照常分发。
 #[tokio::test]
-async fn weixin_connect_route_needs_the_manager_host_route() {
-    use codex_plus_core::connect::page::BRIDGE_ROUTE;
-    use codex_plus_core::routes::{HostRouteHandler, register_host_route};
+async fn lite_does_not_register_removed_bridge_routes() {
     let ctx = test_context();
-    let missing = handle_bridge_request(ctx.clone(), BRIDGE_ROUTE, json!({ "action": "state" })).await;
-    assert_eq!(missing["status"], "failed");
-    assert!(
-        missing["message"].as_str().unwrap_or_default().contains("Codex++ 管理器未运行"),
-        "{missing}"
-    );
-
-    let echo: HostRouteHandler = Arc::new(|payload| Box::pin(async move { Ok(json!({ "status": "ok", "echo": payload })) }));
-    register_host_route(BRIDGE_ROUTE, echo);
-    let ok = handle_bridge_request(ctx, BRIDGE_ROUTE, json!({ "action": "save", "settings": { "weixinConnectSandbox": "read-only" } })).await;
-    assert_eq!(ok["status"], "ok");
-    assert_eq!(ok["echo"]["action"], "save");
-    assert_eq!(ok["echo"]["settings"]["weixinConnectSandbox"], "read-only");
+    for path in [
+        "/ads",
+        "/remote-control",
+        "/remote-control/robots",
+        "/remote-control-session/recover",
+        "/weixin-connect",
+        "/dream-skin",
+    ] {
+        let result = handle_bridge_request(ctx.clone(), path, json!({})).await;
+        assert_eq!(result["status"], "failed", "{path}: {result}");
+        assert_eq!(result["message"], "Unknown bridge path", "{path}: {result}");
+    }
 }

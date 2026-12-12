@@ -209,7 +209,7 @@ test("the in-app switch maps saved settings and persists only its backend partia
     loadBackendSettings: async () => {}, syncStepwisePanel: () => {},
   });
   const start = style.indexOf("  function defaultCodexPlusSettings()");
-  const end = style.indexOf("  // Dream skin runtime", start);
+  const end = style.indexOf("  function setCodexPlusSetting(", start);
   const setter = style.indexOf("  function setCodexPlusSetting(");
   const setterEnd = style.indexOf("  function syncStepwisePanel(", setter);
   assert.ok(start >= 0 && end > start && setter >= 0 && setterEnd > setter);

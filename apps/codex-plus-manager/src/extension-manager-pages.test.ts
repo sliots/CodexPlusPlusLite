@@ -171,8 +171,11 @@ test("沿用运行状态的边界：总开关、没有上一份、没有可沿�
 test("能顶替的页面都是管理器里真有的路由，且不含停用拓展的入口", () => {
   const routeIds = new Set([...app.matchAll(/\{ id: "([A-Za-z]+)",/g)].map((match) => match[1]));
   const replaceable = rustList("MANAGER_REPLACEABLE_PAGES");
-  // 旧 id（relayEnvironment、recommendations…）已并进别的页面，留在清单里只是兼容，不会再被顶替。
-  for (const id of replaceable) assert.ok(routeIds.has(id) || isRouteAlias(id), `${id} 不是管理器路由`);
+  const retired = rustList("MANAGER_RETIRED_PAGES");
+  for (const id of replaceable) {
+    if (retired.includes(id)) assert.ok(!routeIds.has(id), `${id} 已经退出管理器路由`);
+    else assert.ok(routeIds.has(id) || isRouteAlias(id), `${id} 不是管理器路由`);
+  }
   for (const id of ["userScripts", "enhance", "settings", "extension"]) assert.ok(!replaceable.includes(id), `${id} 不能被顶替`);
 });
 
@@ -183,18 +186,16 @@ test("拓展页面能读的数据与 Rust 侧清单一致", () => {
 });
 
 test("公共数据只走专用只读命令，身份取宿主且不转发任意参数", () => {
-  const names = ["gatewayProviders", "gatewayRouting", "gatewayHealth", "gatewayQuota", "installedSkills", "installedPlugins", "agentCollaboration"];
+  const names = ["gatewayProviders", "gatewayRouting", "gatewayHealth", "gatewayQuota", "installedSkills", "installedPlugins"];
   for (const name of names) {
     const request = managerDataRequest(name, { key: "user:other", name: "settings", command: "delete", path: "/private", refresh: true, limit: 9999 }, names, "user:panel");
     assert.equal(request.command, "extension_manager_data");
-    assert.deepEqual(request.args, { key: "user:panel", name, params: name === "agentCollaboration" ? { limit: 200 } : {} });
+    assert.deepEqual(request.args, { key: "user:panel", name, params: {} });
   }
   assert.throws(() => managerDataRequest("gatewayProviders", {}, [], "user:panel"), /没有声明/);
   assert.throws(() => managerDataRequest("settings", {}, ["settings"], "user:panel"), /没有声明/);
   assert.throws(() => managerDataRequest("toString", {}, ["toString"], "user:panel"), /没有声明/);
-  assert.deepEqual(MANAGER_DATA_SOURCES.agentCollaboration.args({ limit: -10 }), { name: "agentCollaboration", params: { limit: 1 } });
-  assert.deepEqual(MANAGER_DATA_SOURCES.agentCollaboration.args({ limit: 3.7 }), { name: "agentCollaboration", params: { limit: 3 } });
-  assert.deepEqual(MANAGER_DATA_SOURCES.agentCollaboration.args({ limit: Infinity }), { name: "agentCollaboration", params: { limit: 50 } });
+  assert.throws(() => managerDataRequest("agentCollaboration", {}, ["agentCollaboration"], "user:panel"), /没有声明/);
   // 旧四类接口维持既有返回与参数契约。
   assert.deepEqual(managerDataRequest("gatewayUsage", {}, ["gatewayUsage"], "user:panel"), { command: "load_gateway_usage", args: { range: "today" } });
 });
@@ -205,7 +206,7 @@ test("公开数据命令已注册，不调用刷新、安装、协作写快照�
   assert.match(lib, /commands::extension_manager_data,/);
   const body = commands.slice(commands.indexOf("pub async fn extension_manager_data("), commands.indexOf("pub async fn extension_manager_backend_call("));
   assert.match(body, /authorize_manager_data/);
-  assert.match(body, /extension_summary/);
+  assert.doesNotMatch(body, /agentCollaboration|extension_summary/);
   assert.match(body, /installed_summary/);
   assert.doesNotMatch(body, /fetch_balances|refresh_quota|load_gateway\(|agent_collaboration_request|\.snapshot\(\)|set_settings|save_config|to_value\(&gateway\)/);
 });

@@ -823,18 +823,6 @@ async fn launcher_session(
             !hooks.attach_only,
             "已有 Codex++ 后台服务正在运行，不能重复恢复"
         );
-        // 多开实例必须是一个独立进程：每个实例有自己的 `--user-data-dir` 和调试端口，
-        // 复用主实例只会让目标端口永远无人监听（issue #2684）。走到这里说明本实例
-        // 的 guard 锁没拿到，绝大多数是主实例的默认 guard 端口覆盖了
-        // `CODEX_PLUS_LAUNCHER_GUARD_PORT`，所以直接失败并说明原因，不激活已有窗口。
-        if multi_instance_mode() {
-            anyhow::bail!(
-                "Codex 多开实例未能获得独立的启动锁（guard 端口 {}），已停止，避免误接管主实例。\
-                 请确认主 Codex 正常后再试；若反复出现，请附 codex-plus.log 中 \
-                 launcher.already_running 那一行。",
-                codex_plus_core::ports::launcher_guard_port()
-            );
-        }
         if codex_plus_core::watcher::find_codex_processes().is_empty()
             && !codex_plus_core::watcher::cdp_listening(options.debug_port)
         {
@@ -1048,14 +1036,6 @@ fn current_timestamp_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// 当前进程是不是「Codex 多开」worker。
-///
-/// 多开 worker 会在自己的进程里跑一套 launcher 会话，因此这里读的是进程环境变量，
-/// 与 `codex-plus-core` 里判断隔离实例用的是同一个标记。
-fn multi_instance_mode() -> bool {
-    std::env::var_os("CODEX_PLUS_MULTI_INSTANCE").is_some_and(|value| value == "1")
-}
-
 fn acquire_single_instance_guard(
     debug_port: u16,
 ) -> anyhow::Result<Option<codex_plus_core::ports::LoopbackPortGuard>> {
@@ -1108,21 +1088,6 @@ async fn activate_existing_codex_app(options: &LaunchOptions) -> anyhow::Result<
     let hooks = LauncherHooks::default();
     let settings = hooks.load_settings().await?;
     let app_dir = hooks.resolve_app_dir(options.app_dir.as_deref(), &settings)?;
-    let has_pending_recovery = hooks.has_pending_remote_control_session_recoveries();
-    let blocking_process_ids = if has_pending_recovery {
-        codex_plus_core::watcher::find_session_index_cleanup_blocking_processes()
-    } else {
-        Vec::new()
-    };
-    if should_finalize_pending_remote_control_recovery(has_pending_recovery, &blocking_process_ids)
-    {
-        hooks.run_remote_control_session_recovery().await?;
-    } else if has_pending_recovery {
-        let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-            "launcher.remote_control_session_finalization_deferred_existing_app",
-            json!({"blocking_process_ids": blocking_process_ids}),
-        );
-    }
     // 快捷方式启动且 Codex 已在运行时，这里会走到「激活已有实例」的早退分支。
     // 过去该分支直接返回，跳过了完整启动流程里的供应商同步与会话索引修复，
     // 于是「切换登录方式后 model_provider 没跟着切换」「历史会话没被自动修复」，
@@ -1192,13 +1157,6 @@ async fn activate_existing_codex_app(options: &LaunchOptions) -> anyhow::Result<
         }),
     );
     launch_result.map(|_| ())
-}
-
-fn should_finalize_pending_remote_control_recovery(
-    has_pending_recovery: bool,
-    blocking_process_ids: &[u32],
-) -> bool {
-    has_pending_recovery && blocking_process_ids.is_empty()
 }
 
 async fn wait_for_existing_bridge(debug_port: u16) -> anyhow::Result<()> {
@@ -1342,153 +1300,8 @@ impl LaunchHooks for LauncherHooks {
         Ok(())
     }
 
-    fn has_pending_remote_control_session_recoveries(&self) -> bool {
-        codex_plus_core::paths::default_pending_remote_control_recovery_path().exists()
-    }
-
-    fn remote_control_session_recovery_is_safe_to_run(&self) -> bool {
-        codex_plus_core::watcher::find_session_index_cleanup_blocking_processes().is_empty()
-    }
-
     fn codex_desktop_running(&self) -> bool {
         !codex_plus_core::watcher::find_session_index_cleanup_blocking_processes().is_empty()
-    }
-
-    async fn run_remote_control_session_recovery(&self) -> anyhow::Result<()> {
-        let outcomes = tokio::task::spawn_blocking(|| {
-            let requests = codex_plus_core::remote_control_recovery::load_pending_remote_control_recoveries(None)?;
-            let settings = codex_plus_core::settings::SettingsStore::default()
-                .load()?;
-            let mut outcomes = Vec::with_capacity(requests.len());
-            for request in requests {
-                let current_profile = settings
-                    .relay_profiles
-                    .iter()
-                    .find(|profile| profile.id == request.profile_id);
-                if remote_control_recovery_is_superseded_by_openai(&settings, &request) {
-                    let completion_error =
-                        codex_plus_core::remote_control_recovery::complete_pending_remote_control_recovery(
-                            None,
-                            &request.thread_id,
-                        )
-                        .err()
-                        .map(|error| error.to_string());
-                    let completed = completion_error.is_none();
-                    outcomes.push((
-                        request,
-                        codex_plus_data::ProviderSyncResult {
-                            status: if completed {
-                                codex_plus_data::ProviderSyncStatus::Synced
-                            } else {
-                                codex_plus_data::ProviderSyncStatus::Skipped
-                            },
-                            message: if completed {
-                                "Remote Control session finalization discarded after switching to OpenAI session identity".to_string()
-                            } else {
-                                "Remote Control session finalization could not discard the superseded recovery request".to_string()
-                            },
-                            target_provider: "openai".to_string(),
-                            backup_dir: None,
-                            changed_session_files: 0,
-                            sqlite_rows_updated: 0,
-                            sqlite_provider_rows_updated: 0,
-                            sqlite_user_event_rows_updated: 0,
-                            sqlite_cwd_rows_updated: 0,
-                            sqlite_catalog_rows_inserted: 0,
-                            sqlite_catalog_rows_removed: 0,
-                            updated_workspace_roots: 0,
-                            skipped_locked_rollout_files: Vec::new(),
-                            encrypted_content_warning: None,
-                            repair_audit: codex_plus_data::ProviderSyncAudit::default(),
-                            recovery_journal_path: None,
-                            recovery_errors: Vec::new(),
-                            database_outcomes: Vec::new(),
-                        },
-                        completion_error,
-                    ));
-                    continue;
-                }
-                let request_is_current = settings.active_relay_id == request.profile_id
-                    && current_profile.is_some_and(|profile| {
-                    codex_plus_core::remote_control_recovery::config_generation(
-                        profile,
-                        &request.target_provider,
-                    ) == request.config_generation
-                });
-                if !request_is_current {
-                    outcomes.push((
-                        request,
-                        codex_plus_data::ProviderSyncResult {
-                            status: codex_plus_data::ProviderSyncStatus::Skipped,
-                            message: "Remote Control session finalization deferred after relay profile changed".to_string(),
-                            target_provider: String::new(),
-                            backup_dir: None,
-                            changed_session_files: 0,
-                            sqlite_rows_updated: 0,
-                            sqlite_provider_rows_updated: 0,
-                            sqlite_user_event_rows_updated: 0,
-                            sqlite_cwd_rows_updated: 0,
-                            sqlite_catalog_rows_inserted: 0,
-                            sqlite_catalog_rows_removed: 0,
-                            updated_workspace_roots: 0,
-                            skipped_locked_rollout_files: Vec::new(),
-                            encrypted_content_warning: None,
-                            repair_audit: codex_plus_data::ProviderSyncAudit::default(),
-                            recovery_journal_path: None,
-                            recovery_errors: Vec::new(),
-                            database_outcomes: Vec::new(),
-                        },
-                        None,
-                    ));
-                    continue;
-                }
-                let result = codex_plus_data::run_remote_control_session_finalization_for_thread_with_target(
-                    None,
-                    &request.thread_id,
-                    &request.target_provider,
-                );
-                let completed = result.status == codex_plus_data::ProviderSyncStatus::Synced;
-                let completion_error = if completed {
-                    codex_plus_core::remote_control_recovery::complete_pending_remote_control_recovery(
-                        None,
-                        &request.thread_id,
-                    )
-                    .err()
-                    .map(|error| error.to_string())
-                } else {
-                    None
-                };
-                outcomes.push((request, result, completion_error));
-            }
-            Ok::<_, anyhow::Error>(outcomes)
-        })
-        .await
-        .map_err(|error| anyhow::anyhow!("Remote Control session recovery task failed: {error}"))?;
-        match outcomes {
-            Ok(outcomes) => {
-                for (request, result, completion_error) in outcomes {
-                    let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                        "launcher.remote_control_session_finalization",
-                        json!({
-                            "thread_id": request.thread_id,
-                            "profile_id": request.profile_id,
-                            "target_provider": request.target_provider,
-                            "config_generation": request.config_generation,
-                            "status": result.status,
-                            "message": result.message,
-                            "completion_error": completion_error
-                        }),
-                    );
-                }
-            }
-            Err(error) => {
-                let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                    "launcher.remote_control_session_finalization_failed_nonfatal",
-                    json!({"message": error.to_string()}),
-                );
-            }
-        }
-        Ok(())
     }
 
     async fn apply_active_relay_profile(
@@ -1890,74 +1703,6 @@ impl BridgeDataService for LauncherDataService {
         .await
         .map_err(|error| anyhow::anyhow!("Thread provider preparation task failed: {error}"))?
     }
-
-    async fn recover_remote_control_session(&self, thread_id: String) -> anyhow::Result<Value> {
-        let settings = codex_plus_core::settings::SettingsStore::default()
-            .load()
-            .unwrap_or_default();
-        let profile = settings.active_relay_profile();
-        if !settings.relay_profiles_enabled
-            || profile.relay_mode != codex_plus_core::settings::RelayMode::Official
-            || !profile.official_mix_api_key
-        {
-            return Ok(json!({
-                "status": "skipped",
-                "message": "Remote Control session recovery is disabled for the active profile"
-            }));
-        }
-        let home = codex_plus_core::codex_sqlite::default_codex_home_dir();
-        let target_provider =
-            codex_plus_core::model_catalog::codex_model_provider_for_relay_profile(&home, &profile);
-        if target_provider.trim().is_empty() || target_provider == "openai" {
-            return Ok(json!({
-                "status": "skipped",
-                "message": "Remote Control session recovery requires a non-openai target provider"
-            }));
-        }
-        let candidate_thread_id = thread_id.clone();
-        let candidate = tokio::task::spawn_blocking(move || {
-            codex_plus_data::remote_control_session_recovery_candidate_exists(
-                None,
-                &candidate_thread_id,
-            )
-        })
-        .await
-        .map_err(|error| anyhow::anyhow!("Remote Control candidate check failed: {error}"))??;
-        if !candidate {
-            return Ok(json!({
-                "status": "skipped",
-                "message": "Remote Control session recovery is waiting for a recent openai thread"
-            }));
-        }
-        let request = codex_plus_core::remote_control_recovery::PendingRemoteControlRecovery {
-            thread_id: thread_id.clone(),
-            profile_id: profile.id.clone(),
-            target_provider: target_provider.clone(),
-            config_generation: codex_plus_core::remote_control_recovery::config_generation(
-                &profile,
-                &target_provider,
-            ),
-            created_at: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs() as i64,
-        };
-        codex_plus_core::remote_control_recovery::enqueue_pending_remote_control_recovery(
-            None, request,
-        )?;
-        tokio::task::spawn_blocking(move || {
-            serde_json::to_value(
-                codex_plus_data::run_remote_control_session_catalog_recovery_for_thread_with_target(
-                    None,
-                    &thread_id,
-                    &target_provider,
-                ),
-            )
-            .map_err(anyhow::Error::from)
-        })
-        .await
-        .map_err(|error| anyhow::anyhow!("Remote Control session recovery task failed: {error}"))?
-    }
 }
 
 impl LauncherDataService {
@@ -2154,10 +1899,6 @@ impl BridgeRuntimeService for LauncherRuntimeService {
     async fn codex_model_catalog(&self) -> anyhow::Result<Value> {
         Ok(codex_plus_core::model_catalog::read_codex_model_catalog().await)
     }
-
-    async fn ads(&self) -> anyhow::Result<Value> {
-        codex_plus_core::ads::fetch_ad_list().await
-    }
 }
 
 async fn inject_with_context(
@@ -2178,15 +1919,6 @@ async fn inject_with_context(
     }
 
     Err(last_error.unwrap_or_else(|| anyhow::anyhow!("Codex injection failed")))
-}
-
-fn remote_control_recovery_is_superseded_by_openai(
-    settings: &codex_plus_core::settings::BackendSettings,
-    request: &codex_plus_core::remote_control_recovery::PendingRemoteControlRecovery,
-) -> bool {
-    settings.active_relay_id == request.profile_id
-        && settings.active_relay_session_provider()
-            == codex_plus_core::settings::RelaySessionProvider::Openai
 }
 
 async fn try_inject_with_context(
@@ -2516,7 +2248,7 @@ mod tests {
             .find("async fn run_provider_sync(&self)")
             .expect("provider sync hook");
         let end = source[start..]
-            .find("fn has_pending_remote_control_session_recoveries")
+            .find("fn codex_desktop_running")
             .map(|offset| start + offset)
             .expect("next method after the hook");
         let body = &source[start..end];
@@ -2545,36 +2277,6 @@ mod tests {
         assert!(source.contains("launcher.already_running"));
         assert!(source.contains("Existing Codex instance activated"));
         assert!(source.contains("status: \"failed\".to_string()"));
-    }
-
-    #[test]
-    fn multi_instance_worker_never_falls_back_to_activating_the_main_instance() {
-        // issue #2684：多开 worker 拿不到 guard 锁时，若退化成「激活已有实例」，
-        // 目标调试端口永远不会被监听。必须先按多开身份失败，再考虑激活分支。
-        let source = include_str!("main.rs");
-        let start = source.find("async fn launcher_session(").unwrap();
-        let end = source[start..]
-            .find("async fn activate_and_write_running_status(")
-            .unwrap()
-            + start;
-        let body = &source[start..end];
-        let multi_guard = body.find("if multi_instance_mode()").unwrap();
-        let activate = body.find("activate_and_write_running_status(&options").unwrap();
-        assert!(
-            multi_guard < activate,
-            "多开判断必须排在激活已有实例之前"
-        );
-        assert!(body[multi_guard..activate].contains("anyhow::bail!"));
-    }
-
-    #[test]
-    fn multi_instance_mode_reads_the_worker_env_flag() {
-        let source = include_str!("main.rs");
-        let start = source.find("fn multi_instance_mode()").unwrap();
-        let end = source[start..].find("\n}\n").unwrap() + start;
-        let body = &source[start..end];
-        assert!(body.contains("CODEX_PLUS_MULTI_INSTANCE"));
-        assert!(body.contains("\"1\""));
     }
 
     #[test]
@@ -3285,37 +2987,13 @@ mod tests {
     }
 
     #[test]
-    fn existing_launcher_path_drains_pending_remote_control_recovery_before_activation() {
-        let source = include_str!("main.rs");
-        let start = source
-            .find("async fn activate_existing_codex_app")
-            .expect("existing launcher activation function");
-        let body = &source[start..];
-        let recovery = body
-            .find(
-                "let has_pending_recovery = hooks.has_pending_remote_control_session_recoveries()",
-            )
-            .expect("pending recovery guard");
-        let launch = body
-            .find("let launch_result = hooks")
-            .expect("Codex activation");
-
-        assert!(recovery < launch);
-        assert!(body[recovery..launch].contains("find_session_index_cleanup_blocking_processes"));
-        assert!(body[recovery..launch].contains("should_finalize_pending_remote_control_recovery"));
-        assert!(
-            body[recovery..launch].contains("hooks.run_remote_control_session_recovery().await?")
-        );
-    }
-
-    #[test]
     fn existing_launcher_path_reuses_the_primary_launcher_runtime() {
         let source = include_str!("main.rs");
         let start = source
             .find("async fn activate_existing_codex_app")
             .expect("existing launcher activation function");
         let end = source[start..]
-            .find("fn should_finalize_pending_remote_control_recovery")
+            .find("async fn wait_for_existing_bridge")
             .map(|offset| start + offset)
             .expect("next function after existing launcher activation");
         let body = &source[start..end];
@@ -3335,7 +3013,7 @@ mod tests {
             .find("async fn activate_existing_codex_app")
             .expect("existing launcher activation function");
         let end = source[start..]
-            .find("fn should_finalize_pending_remote_control_recovery")
+            .find("async fn wait_for_existing_bridge")
             .map(|offset| start + offset)
             .expect("next function after existing launcher activation");
         let body = &source[start..end];
@@ -3356,7 +3034,7 @@ mod tests {
             .find("async fn activate_existing_codex_app")
             .expect("existing launcher activation function");
         let end = source[start..]
-            .find("fn should_finalize_pending_remote_control_recovery")
+            .find("async fn wait_for_existing_bridge")
             .map(|offset| start + offset)
             .expect("next function after existing launcher activation");
         let body = &source[start..end];
@@ -3382,7 +3060,7 @@ mod tests {
             .find("async fn run_activation_provider_sync")
             .expect("activation provider sync helper");
         let end = source[start..]
-            .find("fn should_finalize_pending_remote_control_recovery")
+            .find("async fn wait_for_existing_bridge")
             .map(|offset| start + offset)
             .expect("next function after the helper");
         let body = &source[start..end];
@@ -3408,51 +3086,6 @@ mod tests {
         let compact = body.split_whitespace().collect::<String>();
         assert!(compact.contains(
             "repair_session_index_automatically(hooks.index_repair_checks_setting(),session_snapshot().debug_port,).await"
-        ));
-    }
-
-    #[test]
-    fn pending_remote_control_finalization_requires_an_idle_desktop() {
-        assert!(should_finalize_pending_remote_control_recovery(true, &[]));
-        assert!(!should_finalize_pending_remote_control_recovery(false, &[]));
-        assert!(!should_finalize_pending_remote_control_recovery(
-            true,
-            &[42]
-        ));
-    }
-
-    #[test]
-    fn openai_session_identity_supersedes_only_its_active_pending_recovery() {
-        let request = codex_plus_core::remote_control_recovery::PendingRemoteControlRecovery {
-            thread_id: "mobile".to_string(),
-            profile_id: "relay".to_string(),
-            target_provider: "custom".to_string(),
-            config_generation: "old-generation".to_string(),
-            created_at: 1,
-        };
-        let mut settings = codex_plus_core::settings::BackendSettings {
-            active_relay_id: "relay".to_string(),
-            relay_profiles: vec![codex_plus_core::settings::RelayProfile {
-                id: "relay".to_string(),
-                config_contents: "model_provider = \"openai\"\n".to_string(),
-                ..codex_plus_core::settings::RelayProfile::default()
-            }],
-            ..codex_plus_core::settings::BackendSettings::default()
-        };
-
-        assert!(remote_control_recovery_is_superseded_by_openai(
-            &settings, &request
-        ));
-
-        settings.relay_profiles[0].config_contents = "model_provider = \"custom\"\n".to_string();
-        assert!(!remote_control_recovery_is_superseded_by_openai(
-            &settings, &request
-        ));
-
-        settings.relay_profiles[0].config_contents = "model_provider = \"openai\"\n".to_string();
-        settings.active_relay_id = "other".to_string();
-        assert!(!remote_control_recovery_is_superseded_by_openai(
-            &settings, &request
         ));
     }
 

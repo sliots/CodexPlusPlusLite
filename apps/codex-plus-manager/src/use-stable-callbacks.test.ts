@@ -17,7 +17,7 @@ it("稳定回调对象引用不变，调用时转到最新一次传入的函数"
 it("App 的 actions 方法走稳定回调，切换中等会变的值单独进 useMemo 依赖", async () => {
   const app = readAppSource().replace(/\r\n/g, "\n");
   assert.match(app, /const actionCallbacks = useStableCallbacks\(\{/);
-  assert.match(app, /\[actionCallbacks, multiLaunchPending, multiLaunchInstances, multiLaunchInstancesLoading, multiLaunchActionPending, relaySwitching\],/);
+  assert.match(app, /\[actionCallbacks, relaySwitching\],/);
   // 切换供应商同步占住，连点两下只发起一次。
   assert.match(app, /if \(relaySwitchingRef\.current\) \{\n\s*showNotice\(t\("供应商切换中"\)/);
   assert.match(app, /relaySwitchingRef\.current = true;\n\s*try \{\n\s*return await performRelaySwitch\(/);

@@ -856,7 +856,7 @@ describe("renderer injection header compatibility", () => {
   it("uses the same plugin enhancement settings regardless of a legacy launch mode", async () => {
     const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
     const settingsStart = renderer.indexOf("  function defaultCodexPlusSettings()");
-    const settingsEnd = renderer.indexOf("  // Dream skin runtime", settingsStart);
+    const settingsEnd = renderer.indexOf("  function setCodexPlusSetting(", settingsStart);
     const enabledStart = renderer.indexOf("  function codexPluginMarketplacePatchEnabled()");
     const enabledEnd = renderer.indexOf("  let cachedSessionRows", enabledStart);
     assert.ok(settingsStart >= 0 && settingsEnd > settingsStart && enabledStart >= 0 && enabledEnd > enabledStart);
@@ -1030,19 +1030,11 @@ describe("renderer injection header compatibility", () => {
     // 只搬动已有的 modal-body，不重建里面的 data-codex-* 挂载点，
     // 否则 renderUserScripts / 各 toggle 的 querySelector 会找不到目标。
     assert.match(renderer, /main\.appendChild\(body\)/);
-    // 左面板按页面决定：「拓展」是脚本列表，设置页是分组导航；推荐内容没有左栏；远程控制、微信连接在 Codex++ 里面打开。
+    // 左面板按页面决定，拓展显示脚本列表，设置页显示分组导航。
     assert.match(renderer, /if \(tab === codexPlusExtensionsTab\) \{[\s\S]{0,400}nav\.className = "codex-plus-page-nav"/);
     assert.match(renderer, /\} else if \(tab === "home"\) \{[\s\S]{0,400}nav\.className = "codex-plus-page-nav"/);
     assert.match(renderer, /data-codex-plus-page-nav-body="true"/);
-    assert.doesNotMatch(renderer, /codexPlusSponsorSectionNav|function installCodexPlusSectionNav\(/, "推荐内容不再有只一项的左栏，独立分组左栏已删");
-    assert.match(renderer, /const codexPlusRemoteSectionNav = \{\s*title: "远程控制",[\s\S]{0,200}groups: \[\s*\{ id: "remote"[\s\S]{0,80}\{ id: "devices"[\s\S]{0,80}\{ id: "notify"[\s\S]{0,80}\{ id: "help"/);
-    assert.match(renderer, /const codexPlusWeixinSectionNav = \{\s*title: "微信连接",\s*groups: \[\s*\{ id: "connection"[\s\S]{0,80}\{ id: "session"[\s\S]{0,80}\{ id: "jiajia"[\s\S]{0,80}\{ id: "permission"/);
-    // 两页的分组挂在 Codex++ 左栏那一项下面（installCodexPlusEmbeddedNav 的第二个参数）。
-    assert.match(renderer, /installCodexPlusEmbeddedNav\(overlay, codexPlusRemoteSectionNav\);/);
-    assert.match(renderer, /installCodexPlusEmbeddedNav\(overlay, codexPlusWeixinSectionNav\);/);
-    // 两页的面板用设置页的分页样式；重画后由 MutationObserver 补回当前组，左栏不占 refreshCodexPlusPageNav 认的挂载点。
-    assert.match(renderer, /codex-plus-settings" data-codex-plus-settings-paged="true" data-codex-remote-panel="true"/);
-    assert.match(renderer, /codex-plus-settings" data-codex-plus-settings-paged="true" data-codex-weixin-panel="true"/);
+    assert.doesNotMatch(renderer, /codexPlus(?:Remote|Weixin|Sponsor)SectionNav|data-codex-(?:remote|weixin)-panel/);
     const embeddedNav = renderer.slice(renderer.indexOf("function installCodexPlusEmbeddedNav("), renderer.indexOf("function installCodexPlusEmbeddedNav(") + 4000);
     assert.match(embeddedNav, /data-codex-plus-embedded-nav-body="true"/);
     assert.doesNotMatch(embeddedNav, /data-codex-plus-page-nav-body/);
@@ -1071,20 +1063,13 @@ describe("renderer injection header compatibility", () => {
   it("把三个 rail 入口都接成独立页面，并跟随 Codex 的界面缩放", async () => {
     const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
 
-    // 推荐内容从弹窗二级 tab 提成图标栏上的一级入口。
-    assert.match(renderer, /const codexPlusRailSponsorId = "codex-plus-rail-sponsor"/);
-    assert.match(renderer, /const codexPlusSponsorTab = "sponsor"/);
-    assert.match(renderer, /function openCodexPlusSponsor\(\)/);
-    assert.match(renderer, /id: codexPlusRailSponsorId, label: "推荐内容"/);
-    assert.match(renderer, /\[codexPlusRailSponsorId, \["sponsor"\]\],/, "选中态");
-    // 图标栏放 Codex++、任务面板、拓展、推荐内容四个；供应商、远程控制、微信连接收进 Codex++ 里面打开。
-    assert.match(renderer, /const specs = \[\n(?:\s*\{ id: codexPlusRail(?:Nav|Tasks|Extensions|Sponsor)Id,[^\n]*\n){4}\s*\];/);
-    assert.match(renderer, /\[codexPlusRailProviderId, codexPlusRailRemoteId, codexPlusRailWeixinId\]\n\s*\.forEach\(\(id\) => document\.getElementById\(id\)\?\.remove\(\)\);/, "旧注入留下的入口摘掉");
+    assert.doesNotMatch(renderer, /codexPlusRail(?:Remote|Weixin|Sponsor)Id|codexPlusSponsorTab/);
+    assert.match(renderer, /const specs = \[\n(?:\s*\{ id: codexPlusRail(?:Nav|Tasks|Extensions)Id,[^\n]*\n){3}\s*\];/);
+    assert.match(renderer, /document\.getElementById\(codexPlusRailProviderId\)\?\.remove\(\);/);
     assert.match(renderer, /\[codexPlusRailNavId, \["home", \.\.\.codexPlusFoldedPages\(\)\.map\(\(page\) => page\.entry\)\]\],/, "收进去的页面打开时亮 Codex++");
     assert.match(renderer, /return codexPlusFoldedPagesNavHtml\(\) \+ groups\.map/, "左栏最上面列出收进去的页面");
     assert.match(renderer, /const pageLink = target\?\.closest\("\[data-codex-plus-page-link\]"\);/, "设置页左栏点页面打开那一页");
     assert.match(renderer, /if \(link\) return openCodexPlusFoldedPage\(link\);/, "悬浮卡片里点页面打开那一页");
-    assert.match(renderer, /if \(tab === codexPlusSponsorTab\) return "sponsor";/);
 
     // 弹窗里的 tab 条已随入口外移删除，不该再有残留。
     assert.doesNotMatch(renderer, /codex-plus-tab-button/);
@@ -1127,34 +1112,9 @@ describe("renderer injection header compatibility", () => {
     assert.ok(!themeBody.includes('["--color-background-accent-solid"'), "开关不能再读 accent-solid");
   });
 
-  it("梦皮壁纸模式下，注入页自己画遮罩 + 壁纸，不再用实色底盖住（#3152）", async () => {
+  it("Lite 不注入皮肤引擎和壁纸样式", async () => {
     const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
-    const scope = 'html[data-dream-skin="active"][data-dream-art-ready="true"]';
-    const rules = renderer.split("\n").filter((line) => line.includes(scope));
-    assert.ok(rules.some((line) => line.includes('[data-dream-task-mode="full"]') && line.includes(".codex-plus-modal-content {")),
-      "内容区要在梦皮下透明");
-    const start = renderer.indexOf("--codex-plus-settings-page-bg: transparent !important;");
-    assert.ok(start > 0, "页面底色变量要在梦皮下改透明");
-    const block = renderer.slice(start, renderer.indexOf("}", start));
-    assert.match(block, /--codex-plus-nav-bg: transparent !important;/);
-    assert.match(block, /var\(--dream-skin-art, none\) var\(--ds-art-position, center\) \/ cover no-repeat fixed/);
-    // 变量缺失时必须退回实色底：遮罩、底色都要带兜底，否则整条 background 失效变成全透明。
-    assert.match(block, /var\(--codex-plus-dream-veil, linear-gradient\(transparent, transparent\)\)/);
-    assert.match(block, /var\(--ds-bg, var\(--codex-plus-bg-primary\)\) !important;/);
-
-    // 引用的梦皮变量与根节点属性必须真实存在于内置梦皮（Windows / macOS 两份），改名时这里先红。
-    for (const platform of ["windows", "macos"]) {
-      const css = await readFile(new URL(`../../../assets/inject/upstream/dream-skin/${platform}/dream-skin.css`, import.meta.url), "utf8");
-      const script = await readFile(new URL(`../../../assets/inject/upstream/dream-skin/${platform}/renderer-inject.js`, import.meta.url), "utf8");
-      for (const name of ["--ds-immersive-edge", "--ds-immersive-mid", "--ds-immersive-far", "--ds-task-immersive-edge",
-        "--ds-task-immersive-mid", "--ds-task-immersive-far", "--ds-art-position", "--ds-bg", "--ds-panel"]) {
-        assert.ok(css.includes(`${name}:`), `${platform} 梦皮缺少 ${name}`);
-      }
-      assert.match(script, /"--dream-skin-art"/);
-      for (const attribute of ["data-dream-art-ready", "data-dream-task-mode", "data-dream-art-task-mode"]) {
-        assert.ok(script.includes(`"${attribute}"`), `${platform} 梦皮不再设置 ${attribute}`);
-      }
-    }
+    assert.doesNotMatch(renderer, /refreshDreamSkin|data-dream-skin|--dream-skin-art|codexAppDreamSkin/);
   });
 
   it("各分片的顶层函数不重名（同一 IIFE 里后声明的会静默覆盖前面的）", async () => {
@@ -1471,23 +1431,6 @@ return (loaded) => { codexPlusBackendSettingsLoaded = loaded; renderCodexPlusMen
     assert.match(renderer, /\.codex-plus-backend-label\[data-status="degraded"\]/);
   });
 
-  it("keeps Windows Dream Skin compatible with the modern Codex main surface", async () => {
-    const dreamSkinRenderer = await readFile(
-      new URL("../../../assets/inject/upstream/dream-skin/windows/renderer-inject.js", import.meta.url),
-      "utf8",
-    );
-    const cidalaRenderer = await readFile(
-      new URL("../../../assets/inject/upstream/cidala-tiger/windows/renderer-inject.js", import.meta.url),
-      "utf8",
-    );
-
-    assert.match(dreamSkinRenderer, /codex-dream-skin-selectors\/1/);
-    assert.match(dreamSkinRenderer, /MainContentSurface/);
-    assert.match(dreamSkinRenderer, /data-ds-part/);
-    assert.match(cidalaRenderer, /MainContentSurface/);
-    assert.match(cidalaRenderer, /data-codex-plus-dream-surface/);
-    assert.match(cidalaRenderer, /ensureShellMain/);
-  });
 });
 
 /** 从注入脚本里取出 `shouldScheduleScan`，配上可控的依赖来跑。 */
@@ -1519,7 +1462,7 @@ function mutation(addedNodes: unknown[] = [], removedNodes: unknown[] = []) {
   return { target: codexContainer, addedNodes, removedNodes };
 }
 
-describe("native-style extension and sponsor discovery", () => {
+describe("native-style extension discovery", () => {
   const rendererPath = new URL("../../../assets/inject/renderer-inject.js", import.meta.url);
   function segment(source: string, from: string, to: string) {
     const start = source.indexOf(from);
@@ -1553,7 +1496,7 @@ let codexPlusScriptMarket = { scripts: [], packages: [], loaded: false, loading:
 let codexPlusExtensionsQuery = "", codexPlusExtensionsFilter = "market", codexPlusExtensionsSelected = null;
 let codexPlusPackageInstalling = "";
 ${segment(renderer, "  function userScriptStatusLabel(", "  async function uninstallUserScript(")}
-${segment(renderer, "  function codexPlusExtensionsEntries()", "  const codexPlusAdsUrl =")}
+${segment(renderer, "  function codexPlusExtensionsEntries()", "  function selectCodexPlusTab(")}
 ${sources}
 return {
   nav: renderCodexPlusExtensionsNav, overview: renderCodexPlusExtensionsOverview, detail: renderCodexPlusExtensionsDetail,
@@ -2093,55 +2036,9 @@ return { refresh: refreshCodexPlusExtensionsView, selection: () => codexPlusExte
     assert.deepEqual(requested, ["[data-codex-plus-page-nav-body]", "[data-codex-plus-extensions-detail]"]);
   });
 
-  it("preserves sponsor logos, destinations and highlights in the native recommendation list", async () => {
-    const renderer = await readFile(rendererPath, "utf8");
-    const logo = await readFile(new URL("../../../docs/images/sponsor-runapi.png", import.meta.url));
-    const image = `data:image/png;base64,${logo.toString("base64")}`;
-    const runtime = new Function(`${escapeSource(renderer)}\n${segment(renderer, "  const codexPlusAdsUrl =", "  function cacheBustCodexPlusAdUrl(")}
-return {
-  render: renderCodexPlusAds,
-  set(payload, loaded = true) { codexPlusAds = normalizeCodexPlusAds(payload); codexPlusAdsLoaded = loaded; return codexPlusAds; }
-};`)() as { render: () => string; set: (payload: unknown, loaded?: boolean) => Array<Record<string, unknown>> };
-    const ad = { id: "runapi", type: "sponsor", title: "RunAPI｜套餐", description: "原始 <描述>", url: "https://example.test/partner?plan=pro&source=codex", image, highlights: ['原始 "优惠" & 说明', "保留第二条亮点"] };
-    const normalized = runtime.set({ ads: [ad, { ...ad, id: "normal", type: "normal" }, { ...ad, id: "expired", expires_at: "2000-01-01" }] });
-    assert.equal(normalized.length, 1);
-    assert.equal(normalized[0].image, image);
-    assert.equal(normalized[0].url, ad.url);
-    assert.deepEqual(normalized[0].highlights, ad.highlights);
-    const html = runtime.render();
-    assert.ok(html.includes(`src="${image}"`));
-    assert.ok(html.includes('data-codex-plus-ad-url="https://example.test/partner?plan=pro&amp;source=codex"'));
-    assert.ok(html.includes('href="https://example.test/partner?plan=pro&amp;source=codex"'));
-    assert.ok(html.includes("原始 &lt;描述&gt;"));
-    assert.ok(html.includes("原始 &quot;优惠&quot; &amp; 说明"));
-    assert.doesNotMatch(html, /codex-plus-ad-icon-fallback|<描述>/);
-    runtime.set({ ads: [ad] }, false);
-    assert.match(runtime.render(), /推荐内容加载中…/);
-    runtime.set({ ads: [] });
-    assert.match(runtime.render(), /暂无推荐内容。/);
-  });
-
-  it("drops sponsor destinations that are not http(s)", async () => {
-    const renderer = await readFile(rendererPath, "utf8");
-    const runtime = new Function(`${escapeSource(renderer)}\n${segment(renderer, "  const codexPlusAdsUrl =", "  function cacheBustCodexPlusAdUrl(")}
-return {
-  render: renderCodexPlusAds,
-  set(payload, loaded = true) { codexPlusAds = normalizeCodexPlusAds(payload); codexPlusAdsLoaded = loaded; return codexPlusAds; }
-};`)() as { render: () => string; set: (payload: unknown, loaded?: boolean) => Array<Record<string, unknown>> };
-    const base = { type: "sponsor", title: "赞助商", description: "推荐内容" };
-    const normalized = runtime.set({
-      ads: [
-        { ...base, id: "ok", url: "https://example.test/partner" },
-        { ...base, id: "javascript", url: " javascript:alert(document.domain)" },
-        { ...base, id: "data", url: "data:text/html,<script>alert(1)</script>" },
-        { ...base, id: "file", url: "file:///etc/passwd" },
-        { ...base, id: "scheme-relative", url: "//example.test/partner" },
-      ],
-    });
-    assert.deepEqual(normalized.map((ad) => ad.id), ["ok"]);
-    const html = runtime.render();
-    assert.ok(html.includes('data-codex-plus-ad-url="https://example.test/partner"'));
-    assert.doesNotMatch(html, /javascript:|data:text\/html|file:\/\/|scheme-relative/);
+  it("Lite has no sponsor fetch, cache or recommendation list", async () => {
+    const renderer = await readFile(new URL("../../../assets/inject/renderer-inject.js", import.meta.url), "utf8");
+    assert.doesNotMatch(renderer, /codexPlusAds|ads\.codexpp\.cc|renderCodexPlusAds|openCodexPlusSponsor/i);
   });
 });
 
@@ -2353,7 +2250,7 @@ function dispatcherPatchRuntime(renderer: string, dispatcherFound: boolean): Dis
     "loadCodexAppModule",
     "codexServiceTierDispatcherFromModule",
     "dispatchCodexPlusMessage",
-    "installCodexRemoteSessionDispatcherSubscription",
+    "installCodexManagedSessionDispatcher",
     "sendCodexPlusDiagnostic",
     `${source}\nreturn installCodexServiceTierDispatcherPatch;`,
   );
@@ -2444,7 +2341,7 @@ describe("renderer injection service tier dispatcher patch", () => {
       "codexServiceTierRequestOverrideVersion",
       "loadCodexAppModule",
       "dispatchCodexPlusMessage",
-      "installCodexRemoteSessionDispatcherSubscription",
+      "installCodexManagedSessionDispatcher",
       "sendCodexPlusDiagnostic",
       `${renderer.slice(fromStart, fromEnd)}\n${renderer.slice(start, end)}\nreturn installCodexServiceTierDispatcherPatch;`,
     )(
@@ -3025,7 +2922,9 @@ describe("renderer inject 分片与产物一致", () => {
     const files = (await readdir(fragmentDir, { withFileTypes: true }))
       .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
       .map((entry) => entry.name);
-    assert.deepEqual([...names].sort(), files.sort());
+    const { excluded } = JSON.parse(await readFile(new URL("manifest.json", fragmentDir), "utf8"));
+    assert.deepEqual([...names, ...excluded].sort(), files.sort());
+    assert.ok(excluded.every((file: string) => !names.includes(file)));
   });
 
   it("拼接结果是完整可解析的单个 IIFE", async () => {
@@ -3940,7 +3839,7 @@ describe("Codex++ 设置页按设置项清单生成", () => {
       if (!entry.setting || entry.setting.includes(".")) assert.match(row, new RegExp(`data-codex-builtin-extension="${entry.id}"`));
       else assert.doesNotMatch(row, /data-codex-builtin-extension=/);
     }
-    assert.match(html, /data-codex-plus-builtin="dream-skin">[\s\S]*?data-codex-plus-setting="dreamSkinEnabled"/);
+    assert.doesNotMatch(html, /data-codex-plus-builtin="(?:dream-skin|weixin-desktop-sync|instance-identity)"|dreamSkinEnabled/);
     const ambientSection = sections.find((section) => section.rows.some((row) => row.key === ambientKey));
     assert.equal(ambientSection?.title, catalog.groups.find((group) => group.id === "stepwise")!.title, "上下文感知建议应在 stepwise 组");
     const ambientRow = ambientSection!.rows.find((row) => row.key === ambientKey)!;

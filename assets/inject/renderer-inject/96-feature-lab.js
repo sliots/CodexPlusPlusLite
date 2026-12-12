@@ -968,7 +968,7 @@
       .codex-plus-feature-lab * { box-sizing: border-box; }
       .codex-plus-feature-lab h3 { margin: 12px 0 0; font-size: 13px; font-weight: 500; line-height: calc(1.25 / .875); }
       .codex-plus-feature-lab .cpl-panel { display: flex; flex-direction: column; gap: 12px; }
-      /* 与兄弟「皮肤」页一致的胶囊分段页签，取代旧下划线页签。 */
+      /* 胶囊分段页签。 */
       .codex-plus-feature-lab .cpl-tabs {
         display: inline-flex; flex-wrap: wrap; align-self: flex-start; gap: 2px; padding: 2px;
         border: 1px solid var(--codex-plus-control-border);

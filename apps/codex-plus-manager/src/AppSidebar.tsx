@@ -2,7 +2,6 @@
 import {
   ArrowLeft,
   BookOpen,
-  Download,
   Info,
   ScrollText,
   GitBranch,
@@ -28,7 +27,6 @@ import {
   Sun,
   Trash2,
   Wrench,
-  ArrowUp,
   AppWindow,
   Server,
   Waypoints,
@@ -74,7 +72,7 @@ type SettingsNavEntry = {
   route: Route;
   /** route 为 settings 时只显示这些卡片（卡片 id）。 */
   sections?: string[];
-  group: "app" | "agent" | "tools" | "beta";
+  group: "app" | "agent" | "tools";
   keywords?: string;
 };
 
@@ -86,12 +84,10 @@ export function settingsNavEntries(codexAvailable: boolean): SettingsNavEntry[] 
     { key: "general", label: t("通用"), icon: Settings, route: "settings", sections: ["app-settings-general"], group: "app", keywords: "theme mode tour agent hide sidebar claude codex 主题 模式 引导 托盘 隐藏 侧栏" },
     { key: "config", label: t("配置文件"), icon: FileCode2, route: "settings", sections: ["app-settings-config"], group: "app", keywords: "backup import export 备份 导入 导出 路径" },
     { key: "doctor", label: t("配置体检"), icon: Stethoscope, route: "settings", sections: ["app-settings-doctor"], group: "app", keywords: "doctor ai config check health 体检 检查 诊断 配置" },
-    { key: "update", label: t("版本与更新"), icon: Download, route: "settings", sections: ["app-settings-update"], group: "app", keywords: "update version 更新 版本" },
     { key: "logs", label: t("日志与诊断"), icon: ScrollText, route: "settings", sections: ["app-settings-logs", "app-settings-diagnostics"], group: "app", keywords: "logs diagnostics 日志 诊断" },
     { key: "about", label: t("关于"), icon: Info, route: "settings", sections: ["app-settings-about"], group: "app", keywords: "about github 关于" },
     { key: "codex", label: "Codex", icon: AppWindow, route: "agentSettings", group: "agent", keywords: "codex launch args takeover 启动参数 接管 维护 修复" },
     { key: "cache", label: t("缓存清理"), icon: Trash2, route: "agentCache", group: "tools", keywords: "cache clean 缓存 清理" },
-    { key: "agentCollaboration", label: t("Agent 协作"), icon: GitBranch, route: "agentCollaboration", group: "beta", keywords: "collaboration 协作" },
   ];
   return entries.filter((entry) => entry.key !== "codex" || codexAvailable);
 }
@@ -139,10 +135,6 @@ export function AppSidebar({
   onNavigate,
   onToggleTheme,
   onOpenPalette,
-  pendingUpdateVersion,
-  pendingUpdateReady = false,
-  pendingUpdateProgress = null,
-  onOpenUpdate,
   codexRun,
   claudeRun,
   extensionPages = [],
@@ -175,13 +167,6 @@ export function AppSidebar({
   onNavigate: (route: Route) => void;
   onToggleTheme: () => void;
   onOpenPalette: () => void;
-  /** 后台检查到的新版本号；没有新版本时为 null。 */
-  pendingUpdateVersion: string | null;
-  /** 新版本的安装包已经在后台下好：卡片直接写「点击安装」。 */
-  pendingUpdateReady?: boolean;
-  /** 后台正在下载安装包：0–100，进度未知时为 -1；没在下载为 null。 */
-  pendingUpdateProgress?: number | null;
-  onOpenUpdate: () => void;
   /** 整体设置页当前显示的卡片。 */
   settingsSections?: string[];
   /** 打开某个设置分类（整体设置页的分类带卡片 id）。 */
@@ -217,7 +202,7 @@ export function AppSidebar({
     const activeKey = activeSettingsEntry(entries, route, settingsSections);
     const query = settingsQuery.trim().toLowerCase();
     const shown = query ? entries.filter((entry) => `${entry.label} ${entry.keywords ?? ""}`.toLowerCase().includes(query)) : entries;
-    const groups: Array<{ id: SettingsNavEntry["group"]; label?: string }> = [{ id: "app" }, { id: "agent" }, { id: "tools" }, { id: "beta", label: "Beta" }];
+    const groups: Array<{ id: SettingsNavEntry["group"]; label?: string }> = [{ id: "app" }, { id: "agent" }, { id: "tools" }];
     return (
       <aside className="side cx-side" data-mode="settings">
         <div aria-hidden="true" className="cx-titlebar-drag" data-tauri-drag-region />
@@ -260,8 +245,6 @@ export function AppSidebar({
                     >
                       {entry.key === "codex" ? <AgentGlyph agent="codex" className="cx-side-icon" /> : <Icon aria-hidden="true" className="cx-side-icon" />}
                       <span className="cx-side-label">{entry.label}</span>
-                      {/* 有新版本：「版本与更新」后面一个点，进设置也看得到。 */}
-                      {entry.key === "update" && pendingUpdateVersion ? <i aria-label={tf("新版本 {0}", [pendingUpdateVersion])} className="side-dot" data-tone="ok" title={tf("新版本 {0}", [pendingUpdateVersion])} /> : null}
                     </button>
                   );
                 })}
@@ -284,7 +267,7 @@ export function AppSidebar({
   }
 
   // 主模式的入口：每项对应一条路由，match 里的路由都算选中（用量的两个页签、MCP 与 Skills 的两个胶囊）。
-  // 第一组是首页（赞助商推荐）、总览（实时拓扑与最近请求）、MCP 与 Skills、Computer Use（仅 macOS）、会话、用量、本地服务。万物皆拓展按 Agent 拆开，在 Codex / Claude Desktop 各自的页签里。
+  // 第一组是首页、总览（实时拓扑与最近请求）、MCP 与 Skills、Computer Use（仅 macOS）、会话、用量、本地服务。万物皆拓展按 Agent 拆开，在 Codex / Claude Desktop 各自的页签里。
   type SideEntry = { key: string; route: Route; label: string; icon: LucideIcon; match: Route[]; tour?: string };
   // 用量也记直连代理的请求，不算网关专属。
   const general: SideEntry[] = [
@@ -493,17 +476,7 @@ export function AppSidebar({
         ) : null}
       </nav>
 
-      {/* 底部状态卡（对应 Cursor 的 Getting Started）：启动引导没完成时是它的进度卡；有新版本时是更新提示。
-          网关状态不再单独占一张卡：有 Agent 接入时侧栏已经有「本地服务」一组，它的「总览」就是同一个入口。 */}
       {setupSlotRef ? <div className="cx-side-setup" ref={setupSlotRef} /> : null}
-      {pendingUpdateVersion ? (
-        <button className="cx-side-card" onClick={onOpenUpdate} type="button">
-          <span className="cx-side-card-title"><ArrowUp aria-hidden="true" />{pendingUpdateReady ? tf("新版本 {0} 已下载", [pendingUpdateVersion]) : pendingUpdateProgress !== null ? tf("正在下载新版本 {0}", [pendingUpdateVersion]) : tf("新版本 {0}", [pendingUpdateVersion])}</span>
-          <span className="cx-side-card-action">
-            {pendingUpdateReady ? t("点击安装") : pendingUpdateProgress !== null ? (pendingUpdateProgress >= 0 ? `${Math.round(pendingUpdateProgress)}%` : t("下载中…")) : t("查看更新")}
-          </span>
-        </button>
-      ) : null}
       <footer className="cx-side-foot">
         <img alt="" className="cx-side-logo" draggable={false} src={APP_LOGO_URL} />
         <span className="cx-side-version">{version ? `Codex++ ${version}` : "Codex++"}</span>

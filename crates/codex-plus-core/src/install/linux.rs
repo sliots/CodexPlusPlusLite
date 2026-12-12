@@ -20,7 +20,7 @@ pub fn build_desktop_entry_content(exec_path: &Path) -> String {
          Terminal=false\n\
          StartupNotify=true\n\
          StartupWMClass=codex-plus-plus\n\
-         MimeType=x-scheme-handler/codexplusplus;x-scheme-handler/dreamskin;\n",
+         MimeType=x-scheme-handler/codexplusplus;\n",
         name = APP_NAME,
         exec_str = exec_str
     )
@@ -56,10 +56,6 @@ pub fn install_shortcuts(options: &InstallOptions) -> anyhow::Result<()> {
             #[cfg(target_os = "linux")]
             let _ = std::process::Command::new("xdg-mime")
                 .args(["default", "codex-plus-plus.desktop", "x-scheme-handler/codexplusplus"])
-                .status();
-            #[cfg(target_os = "linux")]
-            let _ = std::process::Command::new("xdg-mime")
-                .args(["default", "codex-plus-plus.desktop", "x-scheme-handler/dreamskin"])
                 .status();
         }
     }

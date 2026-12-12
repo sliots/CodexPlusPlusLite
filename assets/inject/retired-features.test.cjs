@@ -14,7 +14,8 @@ test("retired project enhancements have no UI, dispatch or scanner entry", () =>
   // 已发布的类名只保留兼容声明，没有入口或事件处理。
   assert.match(source, /zedRemoteButtonClass = "codex-zed-remote-button"/);
   assert.match(source, /upstreamWorktreeDialogClass = "codex-upstream-worktree-dialog"/);
-  assert.match(source, /function installCodexRemoteSessionRecoveryListener\(/);
+  assert.doesNotMatch(source, /function installCodexRemoteSessionRecoveryListener\(/);
+  assert.match(source, /function installCodexManagedSessionListener\(/);
   assert.match(source, /sessionShareButtonClass = "codex-session-share-button"/);
   // 会话分享（按钮、导入监听、开关）已整体下线。
   assert.doesNotMatch(source, /function (?:installSessionShareButton|createSessionShare|installSessionShareImportListener)\(/);
@@ -25,7 +26,7 @@ test("retired project enhancements have no UI, dispatch or scanner entry", () =>
 test("old backend switches cannot enable retired features", () => {
   const style = readFileSync(`${__dirname}/renderer-inject/10-style.js`, "utf8");
   const begin = style.indexOf("  function defaultCodexPlusSettings()");
-  const end = style.indexOf("  // Dream skin runtime", begin);
+  const end = style.indexOf("  function setCodexPlusSetting(", begin);
   assert.ok(begin >= 0 && end > begin);
   const context = vm.createContext({
     window: {}, localStorage: { getItem: () => "{}" },
@@ -34,11 +35,16 @@ test("old backend switches cannot enable retired features", () => {
       enhancementsEnabled: true,
       codexAppZedRemoteOpen: true, codexAppUpstreamWorktreeCreate: true,
       codexAppNativeMenuTranslation: true, codexAppSessionShare: true,
+      codexAppDreamSkinEnabled: true, codexAppDreamSkinPaused: false,
+      codexAppDreamSkinThemeConfig: {}, codexAppDreamSkinImagePath: "unused",
       codexAppNativeMenuPlacement: false, codexAppStepwiseEnabled: true,
     },
   });
   vm.runInContext(`${style.slice(begin, end)}\nglobalThis.result = codexPlusSettings();`, context);
-  for (const key of ["zedRemoteOpen", "upstreamWorktreeCreate", "nativeMenuTranslation", "sessionShare"]) {
+  for (const key of [
+    "zedRemoteOpen", "upstreamWorktreeCreate", "nativeMenuTranslation", "sessionShare",
+    "dreamSkinEnabled", "dreamSkinPaused", "dreamSkinThemeConfig", "dreamSkinImagePath",
+  ]) {
     assert.equal(Object.hasOwn(context.result, key), false, key);
   }
   assert.equal(context.result.nativeMenuPlacement, false, "menu placement keeps its independent mapping");

@@ -68,7 +68,6 @@ GITHUB_PERSONAL_ACCESS_TOKEN = "{MCP_SECRET}"
     let settings = BackendSettings {
         relay_profiles: vec![profile],
         active_relay_id: "relay-a".to_string(),
-        weixin_connect_token: REFRESH_TOKEN.to_string(),
         ..BackendSettings::default()
     };
 

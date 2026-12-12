@@ -8,7 +8,6 @@ const SETTINGS_PATH_POINTER_FILE: &str = "settings.path";
 const LATEST_STATUS_FILE: &str = "latest-status.json";
 const DIAGNOSTIC_LOG_FILE: &str = "codex-plus.log";
 const PENDING_PROVIDER_IMPORT_FILE: &str = "pending-provider-import.json";
-const PENDING_REMOTE_CONTROL_RECOVERY_FILE: &str = "pending-remote-control-recovery.json";
 const SKILLS_STATE_FILE: &str = "skills.json";
 const SKILLS_DIR: &str = "skills";
 const SKILL_BACKUPS_DIR: &str = "skill-backups";
@@ -129,10 +128,6 @@ pub fn default_pending_provider_import_path() -> PathBuf {
     default_app_state_dir().join(PENDING_PROVIDER_IMPORT_FILE)
 }
 
-pub fn default_pending_remote_control_recovery_path() -> PathBuf {
-    default_app_state_dir().join(PENDING_REMOTE_CONTROL_RECOVERY_FILE)
-}
-
 /// Skills 的「单一事实来源」目录。已安装的 skill 目录都放这里，
 /// 启用时再软链到 `$CODEX_HOME/skills/<id>`，停用只删链接、源目录留着。
 pub fn default_skills_source_dir() -> PathBuf {
@@ -229,14 +224,6 @@ mod tests {
         let path = default_pending_provider_import_path();
 
         assert!(path.ends_with(".codex-session-delete/pending-provider-import.json"));
-    }
-
-    #[test]
-    fn default_pending_remote_control_recovery_path_uses_app_state_directory() {
-        let _guard = settings_path_test_guard();
-        let path = default_pending_remote_control_recovery_path();
-
-        assert!(path.ends_with(".codex-session-delete/pending-remote-control-recovery.json"));
     }
 
     #[test]

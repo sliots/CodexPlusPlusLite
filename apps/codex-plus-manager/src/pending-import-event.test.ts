@@ -17,7 +17,7 @@ it("网页导入 / 一键换肤待确认项靠事件和窗口唤起读取，不�
   assert.match(app, /listen\(PENDING_IMPORT_CHANGED_EVENT,/);
   // 窗口唤起 / 获得焦点（后端发导航事件）时也读一次。
   const navigationListener = app.slice(app.indexOf("void listen(MANAGER_NAVIGATION_EVENT"));
-  assert.match(navigationListener.slice(0, 400), /refreshPendingProviderImport\(true\);\n\s*void refreshPendingDreamSkinCommunity\(\);/);
+  assert.match(navigationListener.slice(0, 400), /refreshPendingProviderImport\(true\);\n\s*void refreshPendingExtensionInstall\(\);/);
   // 旧的 1.2 秒轮询已删除。
   assert.doesNotMatch(app, /\}, 1200\);/);
 });
@@ -25,14 +25,11 @@ it("网页导入 / 一键换肤待确认项靠事件和窗口唤起读取，不�
 it("App 级轮询走 usePolling（窗口不可见暂停），数据没变沿用旧引用；聚焦刷新概览有节流", async () => {
   const app = readAppSource();
   assert.match(app, /usePolling\(async \(\) => \{\n\s*const result = await invoke<AutoTakeoverResult>\("load_auto_takeover_state"\);\n\s*if \(autoTakeoverPollingRef\.current\) setAutoTakeoverState\(\(previous\) => keepIfSame\(previous, result\)\);\n\s*\}, 3000, \{ enabled: autoTakeoverPolling \}\);/);
-  assert.match(app, /usePolling\(\(\) => refreshMultiLaunchInstances\(true\), 3_000, \{ enabled: route === "multiLaunch" \}\);/);
-  assert.match(app, /setMultiLaunchInstances\(\(previous\) => keepIfSame\(previous, instances\)\);/);
   assert.match(app, /usePolling\(\(\) => refreshSessionIndexRepairReport\(\(\) => routeRef\.current === "sessions"\), 15_000, \{ enabled: route === "sessions" \}\);/);
-  assert.match(app, /setWeixinStatus\(\(previous\) => keepIfSame\(previous, result\)\);\n\s*\}, 2_000, \{ enabled: route === "weixin", immediate: false \}\);/);
   assert.match(app, /if \(now - lastRefreshAt < FOCUS_REFRESH_MIN_INTERVAL_MS\) return;/);
   // App 里不再有裸 setInterval 轮询这些命令。
   assert.doesNotMatch(app, /window\.setInterval\(load, 3000\)/);
-  assert.doesNotMatch(app, /window\.setInterval\(\(\) => void refreshWeixinStatus/);
+  assert.doesNotMatch(app, /refreshWeixinStatus|refreshMultiLaunchInstances|refreshPendingDreamSkinCommunity/);
 });
 
 it("顶栏操作按钮在 layout effect 里找挂载点，切页时不晚一帧", async () => {

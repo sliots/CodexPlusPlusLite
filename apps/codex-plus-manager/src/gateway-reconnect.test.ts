@@ -465,7 +465,7 @@ describe("gateway creation through installed request wrappers", () => {
   const prototypePatch = catalog.slice(catalog.indexOf("    function installCodexAppServerClientPrototypePatch()"),
     catalog.indexOf("  const appServerModelRequestPatchMaxMisses"));
   const prewarm = source.slice(source.indexOf("  async function prewarmCodexManagedSession("),
-    source.indexOf("  function codexRemoteSessionStartedThreadId("));
+    source.indexOf("  function installCodexManagedSessionListener("));
   const prelude = readFileSync(new URL("../../../assets/inject/renderer-inject/00-prelude.js", import.meta.url), "utf8");
   const version = prelude.match(/const codexAppServerModelRequestPatchVersion = "([^"]+)"/)![1];
 

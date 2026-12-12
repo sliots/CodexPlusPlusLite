@@ -520,31 +520,16 @@ it("catalog image capability reaches native descriptors only when declared (#304
   assert.equal("supportsImageDetailOriginal" in byModel.get("a/plain"), false);
 });
 
-it("recognizes only a verified local pure API multi-instance catalog when relay switching is disabled", async () => {
+it("ignores the legacy multi-instance flag when relay switching is disabled", async () => {
   const profile = { id: "gateway", relayMode: "pureApi", modelList: "a/sol\nb/terra" };
   const worker = { relayProfilesEnabled: false, codexMultiInstance: true, activeRelayId: "gateway",
     modelCatalogFingerprint: "worker-1", relayProfiles: [profile] };
-  for (const [settings, allowed] of [
-    [worker, true],
-    [{ ...worker, codexMultiInstance: false }, false],
-    [{ ...worker, codexMultiInstance: undefined }, false],
-    [{ ...worker, activeRelayId: "other" }, false],
-    [{ ...worker, relayProfiles: [profile, profile] }, false],
-    [{ ...worker, relayProfiles: [{ ...profile, relayMode: "aggregate" }] }, false],
-  ] as const) {
-    const r = runtime({}, settings);
+  for (const flag of [true, false, undefined]) {
+    const r = runtime({}, { ...worker, codexMultiInstance: flag });
     await load(r, ["a/sol", "b/terra"]);
-    assert.equal(!!r.api.allowed("local"), allowed);
+    assert.equal(r.api.allowed("local"), null);
     assert.equal(r.api.allowed("remote"), null);
     assert.equal(r.api.allowed(""), null);
-    if (allowed) {
-      const result = { data: [{ model: "native" }], nextCursor: null,
-        model: "previous-model", reasoningEffort: "high" };
-      r.api.patchAppResult("model/list", result, "local", { cursor: null });
-      assert.deepEqual(result.data.map(entry => entry.model), ["a/sol", "b/terra"]);
-      assert.equal(result.model, "previous-model");
-      assert.equal(result.reasoningEffort, "high");
-    }
   }
   const r = runtime({}, worker);
   const request = r.api.load(true);
@@ -552,13 +537,10 @@ it("recognizes only a verified local pure API multi-instance catalog when relay 
     sources: [{ id: "relay-profile:other" }] });
   await request;
   assert.equal(r.api.allowed("local"), null);
-  const result = { data: [{ model: "native" }], nextCursor: null };
-  r.api.patchAppResult("model/list", result, "local", { cursor: null });
-  assert.deepEqual(result.data.map(entry => entry.model), ["native"]);
 });
 
-it("preserves model injection for official multi-instance profiles", async () => {
-  const r = runtime({}, { relayProfilesEnabled: false, codexMultiInstance: true,
+it("preserves model injection for official profiles", async () => {
+  const r = runtime({}, { relayProfilesEnabled: false,
     activeRelayId: "gateway", relayProfiles: [{ id: "gateway", relayMode: "official" }] });
   await load(r, ["official/model"]);
   const result = { data: [{ model: "native" }], nextCursor: null };
@@ -566,18 +548,18 @@ it("preserves model injection for official multi-instance profiles", async () =>
   assert.deepEqual(result.data.map(entry => entry.model), ["native", "official/model"]);
 });
 
-it("refreshes complete multi-instance model responses without changing the current selection", async () => {
-  const worker = { relayProfilesEnabled: false, codexMultiInstance: true, activeRelayId: "gateway",
-    modelCatalogFingerprint: "worker-1",
+it("refreshes complete model responses without changing the current selection", async () => {
+  const settings = { relayProfilesEnabled: true, activeRelayId: "gateway",
+    modelCatalogFingerprint: "catalog-1",
     relayProfiles: [{ id: "gateway", relayMode: "pureApi", modelList: "a/sol" }] };
-  const r = runtime({}, worker);
+  const r = runtime({}, settings);
   await load(r, ["a/sol", "b/old"]);
   const result = { data: [{ model: "native" }], nextCursor: null,
     model: "previous-model", reasoningEffort: "high" };
   r.api.patchAppResult("model/list", result, "local", { cursor: null });
   assert.deepEqual(result.data.map(entry => entry.model), ["a/sol", "b/old"]);
 
-  r.update({ ...worker, modelCatalogFingerprint: "worker-2" });
+  r.update({ ...settings, modelCatalogFingerprint: "catalog-2" });
   r.pending.shift()!.resolve(catalog(["a/sol", "b/new"]));
   await settle();
   r.api.patchAppResult("model/list", result, "local", { cursor: null });

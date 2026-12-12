@@ -559,15 +559,6 @@ body {
   color: hsl(var(--primary));
 }
 
-.multi-launch-card {
-  grid-template-columns: 32px minmax(0, 1fr) auto;
-}
-
-.multi-launch-card .relay-card-actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 .relay-profile-card:hover .relay-card-actions,
 .relay-profile-card:focus-within .relay-card-actions {
   opacity: 1;
@@ -2501,263 +2492,6 @@ input:disabled ~ .toggle-switch-visual,
   gap: 12px;
 }
 
-.weixin-connect-page {
-  display: grid;
-  gap: 16px;
-  width: min(100%, 1120px);
-  margin: 0 auto;
-}
-
-.panel.weixin-status-panel {
-  position: relative;
-  overflow: hidden;
-}
-
-.weixin-status-panel::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: hsl(var(--muted-foreground) / 0.4);
-  content: "";
-}
-
-.weixin-status-panel.is-running::before {
-  background: hsl(var(--status-success));
-}
-
-.weixin-status-panel.is-error::before {
-  background: hsl(var(--status-error));
-}
-
-.weixin-path-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px;
-  gap: 8px;
-}
-
-.weixin-path-row > button {
-  width: 40px;
-  height: 40px;
-}
-
-.weixin-cli-path-row {
-  grid-template-columns: minmax(0, 1fr) auto 40px;
-}
-
-.weixin-search-picker {
-  position: relative;
-  min-width: 0;
-}
-
-.weixin-search-input-wrap {
-  position: relative;
-}
-
-.weixin-search-input-wrap input {
-  padding-right: 56px;
-  padding-left: 34px;
-}
-
-.weixin-search-input-icon,
-.weixin-search-input-chevron {
-  position: absolute;
-  top: 50%;
-  z-index: 1;
-  color: hsl(var(--muted-foreground));
-  pointer-events: none;
-  transform: translateY(-50%);
-}
-
-.weixin-search-input-icon {
-  left: 11px;
-}
-
-.weixin-search-input-chevron {
-  right: 11px;
-  transition: transform 120ms ease;
-}
-
-.weixin-search-input-chevron.is-open {
-  transform: translateY(-50%) rotate(180deg);
-}
-
-.weixin-search-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  left: 0;
-  z-index: 30;
-  max-height: 280px;
-  overflow-y: auto;
-  border: 1px solid hsl(var(--border));
-  border-radius: 7px;
-  background: hsl(var(--surface-raised));
-  box-shadow: 0 10px 24px hsl(var(--foreground) / 0.18);
-  padding: 4px;
-}
-
-.weixin-search-option {
-  display: grid;
-  width: 100%;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  padding: 9px 10px;
-  color: hsl(var(--foreground));
-  cursor: pointer;
-  font: inherit;
-  text-align: left;
-}
-
-.weixin-search-option:hover,
-.weixin-search-option[aria-selected="true"] {
-  background: hsl(var(--accent) / 0.12);
-}
-
-.weixin-search-option > span,
-.weixin-search-option > small {
-  overflow: hidden;
-  color: hsl(var(--muted-foreground));
-  font-size: 11px;
-  line-height: 1.45;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.weixin-search-option > span {
-  color: hsl(var(--foreground));
-  font-size: 12px;
-}
-
-.weixin-session-option {
-  gap: 2px;
-}
-
-.weixin-session-option strong {
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.weixin-search-empty {
-  padding: 12px 10px;
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.weixin-qr-content {
-  max-height: 104px;
-  overflow: auto;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: hsl(var(--muted) / 0.45);
-  padding: 10px 12px;
-  color: hsl(var(--foreground));
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-
-.weixin-qr-image {
-  width: min(320px, 100%);
-  margin-bottom: 14px;
-  overflow: hidden;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: #fff;
-  padding: 10px;
-}
-
-.weixin-qr-image svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-/* 远程控制：局域网地址、配对二维码 */
-.remote-control-addresses {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.remote-control-addresses > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.remote-control-fingerprint {
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-
-.remote-control-pairing {
-  display: grid;
-  gap: 10px;
-  padding: 10px 14px 14px;
-  border-top: 1px solid hsl(var(--border));
-}
-
-.remote-control-pairing-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.remote-control-code {
-  font-family: var(--font-mono);
-  font-size: 15px;
-  letter-spacing: 2px;
-}
-
-.remote-control-qrs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-}
-
-.remote-control-qrs figure {
-  margin: 0;
-  display: grid;
-  gap: 6px;
-  justify-items: center;
-  font-size: 12px;
-  color: hsl(var(--muted-foreground));
-}
-
-.remote-control-qr {
-  width: 180px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: #fff;
-  padding: 8px;
-}
-
-.remote-control-qr svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-.remote-control-hint {
-  margin: 0;
-  font-size: 12px;
-  color: hsl(var(--muted-foreground));
-}
-
-@media (max-width: 760px) {
-
-  .weixin-cli-path-row {
-    grid-template-columns: minmax(0, 1fr) 40px;
-  }
-}
-
 /* 只给 accent-color 时，未填充轨道会退回浏览器默认浅灰，深色下发白 */
 input[type="range"] {
   -webkit-appearance: none;
@@ -3375,8 +3109,7 @@ input[type="range"]:disabled {
 
 /* portal 弹层：坐标与宽度是内联样式，这里只兜层级、视口边界与最小宽度。
    放在 .relay-reasoning-menu 之后，确保 min-width: 0 不被它盖回去。 */
-.app-select-menu-portal,
-.weixin-search-menu-portal {
+.app-select-menu-portal {
   position: fixed;
   z-index: 240;
   min-width: 0;
@@ -4399,30 +4132,6 @@ select {
   vertical-align: middle;
 }
 
-.dream-skin-install-progress {
-  display: grid;
-  flex: 1 0 100%;
-  gap: 6px;
-  min-width: 0;
-  color: hsl(var(--muted-foreground));
-  font-size: 11px;
-}
-
-.dream-skin-install-progress-bar {
-  height: 5px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: hsl(var(--muted));
-}
-
-.dream-skin-install-progress-bar > div {
-  width: 32%;
-  height: 100%;
-  border-radius: inherit;
-  background: hsl(var(--brand-accent));
-  animation: task-progress-indeterminate 1.2s ease-in-out infinite;
-}
-
 .session-repair-progress {
   margin-top: 12px;
 }
@@ -4711,77 +4420,6 @@ select {
 
 .aggregate-default-login-note {
   display: block;
-}
-
-/* 更新说明在“关于”和更新弹窗里共用排版，长内容只在正文区滚动。 */
-.release-notes {
-  max-height: 420px;
-  overflow: auto;
-  padding: 18px 20px;
-  border: 1px solid hsl(var(--border));
-  border-radius: var(--radius-lg);
-  background: hsl(var(--surface-sunken));
-  color: hsl(var(--foreground));
-  font-size: 13px;
-  line-height: 1.75;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-.release-notes > :first-child { margin-top: 0; }
-.release-notes > :last-child { margin-bottom: 0; }
-.release-notes :is(h1, h2, h3, h4, h5, h6) {
-  margin: 20px 0 8px;
-  font-weight: 650;
-  line-height: 1.4;
-}
-.release-notes h1 { font-size: 21px; }
-.release-notes h2 { font-size: 18px; }
-.release-notes :is(h3, h4, h5, h6) { font-size: 15px; }
-.release-notes p { margin: 8px 0; white-space: pre-line; }
-.release-notes :is(ul, ol) { margin: 8px 0; padding-left: 24px; }
-.release-notes ul { list-style: disc; }
-.release-notes ol { list-style: decimal; }
-.release-notes li { margin: 5px 0; }
-.release-notes li > p { display: inline; }
-.release-notes li > input { margin-right: 6px; }
-.release-notes a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 3px; }
-.release-notes code {
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: hsl(var(--muted));
-  font-family: var(--font-mono);
-  font-size: 0.92em;
-}
-.release-notes pre { margin: 12px 0; overflow-x: auto; padding: 12px; border-radius: 6px; background: hsl(var(--muted)); }
-.release-notes pre code { padding: 0; white-space: pre; overflow-wrap: normal; }
-.release-notes blockquote { margin: 12px 0; padding: 0 14px; border-left: 3px solid hsl(var(--primary) / 0.5); color: hsl(var(--muted-foreground)); }
-.release-notes hr { margin: 16px 0; border: 0; border-top: 1px solid hsl(var(--border)); }
-.release-notes-table { overflow-x: auto; margin: 12px 0; }
-.release-notes table { width: 100%; border-collapse: collapse; }
-.release-notes :is(th, td) { padding: 7px 10px; border: 1px solid hsl(var(--border)); text-align: left; }
-.release-notes th { background: hsl(var(--muted)); font-weight: 600; }
-
-.modal-card.update-dialog {
-  width: min(720px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
-  margin: auto;
-  overflow: hidden;
-}
-.update-dialog[open] { display: flex; flex-direction: column; }
-.update-dialog::backdrop { background: hsl(var(--shadow-color) / 0.55); -webkit-backdrop-filter: blur(4px) saturate(130%); backdrop-filter: blur(4px) saturate(130%); }
-.update-dialog .modal-head { flex-shrink: 0; }
-.update-dialog-body { min-height: 0; overflow-y: auto; }
-.update-dialog-body .release-notes { max-height: none; }
-.update-dialog-hint { margin: 12px 0 0; color: hsl(var(--muted-foreground)); font-size: 12px; line-height: 1.5; }
-.update-dialog-actions { flex-shrink: 0; }
-.update-dialog-actions > :last-child { margin-left: auto; }
-.update-dialog .task-progress { flex-shrink: 0; }
-
-@media (max-width: 520px) {
-  .modal-card.update-dialog { padding: 16px; max-height: calc(100dvh - 24px); }
-  .update-dialog-actions > :last-child { margin-left: 0; }
-  .release-notes { padding: 12px 14px; }
 }
 
 /* ── 代理设置页 ──────────────────────────────────────────────── */
@@ -6212,7 +5850,7 @@ select {
   padding: 14px 20px 24px;
 }
 
-/* 管理页（供应商、多开、MCP、Skills、会话、Agent 协作、Computer Use…）与网关页：
+/* 管理页（供应商、MCP、Skills、会话、Computer Use…）与网关页：
    去掉外层描边框和渐变底，内容直接放在画布上 */
 .shell .mg-page {
   margin: 0 auto;
@@ -6515,12 +6153,6 @@ select {
   border-bottom: 0;
 }
 
-/* 微信连接：左侧目录；表单分区标题在上、字段两列排布，输入框不再拉满整行 */
-.shell .weixin-connect-page .weixin-status-panel h2 {
-  font-size: 15px;
-  font-weight: 600;
-}
-
 /* 插件页：状态条（两个整体开关 + 摘要）、市场 / 本地切换，卡片更紧凑 */
 .shell .user-scripts-page {
   grid-template-columns: minmax(0, 1fr);
@@ -6663,40 +6295,6 @@ select {
 /* ── 设置页（含原「关于」）：卡片统一成「标题栏 + 分隔线列表」，行距、字号、按钮与增强页一致 ── */
 .shell .app-settings-page .panel > .p-4:not(.panel-head) {
   padding: 0;
-}
-
-/* 版本与更新 */
-.shell .app-settings-page .app-update-notes {
-  margin: 0 14px 12px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
-}
-.shell .app-settings-page .app-update-notes > summary {
-  padding: 8px 12px;
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
-  cursor: pointer;
-}
-.shell .app-settings-page .app-update-notes[open] > summary {
-  border-bottom: 1px solid hsl(var(--border));
-}
-.shell .app-settings-page .app-update-notes > :not(summary) {
-  max-height: 260px;
-  overflow: auto;
-  margin: 0;
-  padding: 10px 14px;
-  border: 0;
-  background: transparent;
-  font-size: 12.5px;
-}
-.shell .app-settings-page .app-update-notes :is(h1, h2) {
-  font-size: 14px;
-}
-.shell .app-settings-page .app-update-notes h3 {
-  font-size: 13px;
-}
-.shell .app-settings-page .task-progress {
-  margin: 0 14px 12px;
 }
 
 /* Agent 接入页：行高、字号收到与设置、增强页同一档（原来行高 52～64px、正文 13.5px） */

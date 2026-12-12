@@ -8,7 +8,6 @@ import { enhancementPlatformFromUserAgent } from "./enhancement-catalog";
 import { defaultWhaleBalanceSettings, normalizeWhaleBalanceSettings } from "./whale-settings";
 import { defaultDictationSettings, normalizeDictationSettings } from "./dictation-settings";
 import { providerAvatarText } from "./provider-name";
-import { defaultDreamSkinTheme, normalizeDreamSkinTheme } from "./dream-skin";
 import { normalizeUpstreamHeaderTimeoutSecs } from "./upstream-header-timeout";
 import { t, tf } from "@/i18n";
 import { allGroups, globMatches, isPattern, maskAccountName, type GatewayPayload, type GatewayPoolEntry } from "./gateway-model";
@@ -27,7 +26,6 @@ import {
   hydrateAggregateRelayProfile,
   normalizeRelayProfile,
 } from "./relay-profile-editing";
-import { runningInstancesForProfile } from "./multi-launch-model";
 import { normalizeHiddenSidebarAgents } from "./sidebar-agents";
 import { CxBadge } from "./cx-layout";
 import type {
@@ -77,11 +75,6 @@ export const defaultSettings: BackendSettings = {
   threadModelFollowSwitchEnabled: false,
   keepProjectsWithoutAccount: false,
   chatgptCompatEnabled: false,
-  updateAutoCheck: true,
-  updateAutoDownload: true,
-  updateSkippedVersion: "",
-  updateChannel: "",
-  updateDownloadMirror: "",
   ccsDbPath: "",
   providerSyncSavedProviders: [],
   providerSyncManualProviders: [],
@@ -145,28 +138,7 @@ export const defaultSettings: BackendSettings = {
   codexAppStepwiseMaxInputChars: 6000,
   codexAppStepwiseMaxOutputTokens: 500,
   codexAppStepwiseTimeoutMs: 8000,
-  codexAppDreamSkinEnabled: false,
-  codexAppDreamSkinPaused: false,
-  codexAppDreamSkinTheme: "pink",
-  codexAppDreamSkinThemeConfig: defaultDreamSkinTheme(),
-  codexAppDreamSkinImagePath: "",
   codexGoalsEnabled: false,
-  weixinConnectEnabled: false,
-  weixinConnectBaseUrl: "https://ilinkai.weixin.qq.com",
-  weixinConnectToken: "",
-  weixinConnectAccountId: "",
-  weixinConnectAllowFrom: "",
-  weixinConnectAllowOutboundAttachments: false,
-  weixinConnectRouteTag: "",
-  weixinConnectWorkDir: "",
-  weixinConnectModel: "",
-  weixinConnectReasoningEffort: "",
-  weixinConnectProjectId: "",
-  weixinConnectSandbox: "read-only",
-  weixinConnectCodexPath: "",
-  weixinConnectLinkedUserId: "",
-  weixinConnectDefaultMode: "jiajia",
-  weixinConnectPushToWeixin: false,
   relayBaseUrl: "",
   relayApiKey: "",
   relayProfiles: [
@@ -228,12 +200,6 @@ export const CODEX_GATEWAY_RELAY_ID = "codex-plus-gateway";
 
 export function codexGatewayModelCount(profile: RelayProfile | undefined): number {
   return (profile?.modelList ?? "").split("\n").filter((line) => line.trim()).length;
-}
-
-export function multiLaunchSupported(profile: RelayProfile): boolean {
-  return !isAggregateRelayProfile(profile)
-    && (profile.protocol === "responses" || profile.protocol === "chatCompletions")
-    && !(profile.modelRoutes ?? []).some((route) => route.model.trim() || route.targetRelayId.trim());
 }
 
 /** 计算删除共享池供应商时受影响的 Agent 绑定与自定义模型组（无影响时返回空串）。 */
@@ -311,15 +277,13 @@ export function confirmRemovePoolProviderMessage(payload: GatewayPayload | null,
 }
 
 /**
- * 删除直连供应商的统一确认（供应商列表、多开页共用）：
- * 先查占用（当前正在使用、聚合配置的默认 / 最后成员直接说明原因），再提醒运行中的多开实例与共享影响，最后危险确认。
+ * 先检查直连供应商是否被占用，再提示共享影响。
  * 确认后返回删掉它的新设置，取消或不能删时返回 null。
  */
 export async function confirmRemoveRelayProfile(
   settings: BackendSettings,
   profile: RelayProfile,
   actions: Actions,
-  from: "relay" | "multiLaunch",
   options?: { sharedWithGateway?: boolean; affectedSummary?: string },
 ): Promise<BackendSettings | null> {
   const name = profile.name || t("未命名供应商");
@@ -328,18 +292,13 @@ export async function confirmRemoveRelayProfile(
     await actions.showMessage(t("删除供应商"), deleteIssue, "failed");
     return null;
   }
-  const running = runningInstancesForProfile(actions.multiLaunchInstances, profile.id);
   const gatewayPayload = getGatewayState().payload;
   const linkedPoolEntry = (gatewayPayload?.pool ?? []).find(
     (entry) => entry.linkedCodexRelay === profile.id || entry.source === `codex:${profile.id}`,
   ) ?? null;
   const sharedWithGateway = options?.sharedWithGateway ?? Boolean(linkedPoolEntry);
   const affectedSummary = options?.affectedSummary ?? gatewayProviderDeleteImpact(gatewayPayload, linkedPoolEntry);
-  const baseMessage = running.length
-    ? tf("删除供应商「{0}」？它还有 {1} 个多开实例在运行，删除后实例不会被结束，但之后不能再用它启动。", [name, running.length])
-    : from === "multiLaunch"
-      ? tf("删除供应商「{0}」？删除后不能再用它启动多开实例，直连供应商列表里也会一并移除。", [name])
-      : tf("删除供应商「{0}」？它的 API Key、模型列表和配置文件会一并删除，不能撤销。", [name]);
+  const baseMessage = tf("删除供应商「{0}」？它的 API Key、模型列表和配置文件会一并删除，不能撤销。", [name]);
   const extraParts: string[] = [];
   if (sharedWithGateway) extraParts.push(t("该供应商已共享给本地服务与其他 Agent，删除后也会一并移除。"));
   if (affectedSummary) extraParts.push(affectedSummary);
@@ -446,7 +405,7 @@ export function SettingsAutoSave({ dirty, form, actions, className = "" }: {
  */
 export function autoTakeoverView(state: AutoTakeoverResult | null): { status: string; label: string; detail: string } {
   const reasons: Record<string, string> = {
-    multi_instance: t("有另一个 Codex 实例在运行（多开或带调试端口启动的）；接管要先退出 Codex，会把它一起关掉，所以先不接管。"),
+    multi_instance: t("已暂停接管，以免退出 Codex 时关闭另一个正在运行的实例。"),
     user_active: t("Codex 正在执行任务，等它空闲后再接管；也可以点「立即接管」。"),
     probe_unknown: t("无法确认官方 App 状态，已保守跳过。"),
     backoff: t("上次接管没有成功，稍后自动重试。"),
@@ -822,8 +781,6 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
     usageHistoryEnabled: settings.usageHistoryEnabled === true,
     ...normalizeWhaleBalanceSettings(settings),
     ccsDbPath: (settings.ccsDbPath || "").trim(),
-    weixinConnectReasoningEffort: (settings.weixinConnectReasoningEffort || "").trim(),
-    weixinConnectProjectId: (settings.weixinConnectProjectId || "").trim(),
     dictation: normalizeDictationSettings(settings.dictation),
     relayProfilesEnabled: settings.relayProfilesEnabled !== false,
     // 「请求避震」默认关闭：只有显式开启才生效，旧设置里存过 true 的照旧开着。
@@ -843,11 +800,7 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
     helperMaxRequestBodyMib: clampNumber(settings.helperMaxRequestBodyMib ?? 128, 32, 512),
     // 未设置（null / 缺失）沿用后端默认（流式 120 / 非流式 600）；0 表示关闭超时；正数按 120~86400 夹取。
     upstreamStreamHeaderTimeoutSecs: normalizeUpstreamHeaderTimeoutSecs(settings.upstreamStreamHeaderTimeoutSecs),
-    codexAppDreamSkinPaused: settings.codexAppDreamSkinPaused === true,
-    codexAppDreamSkinThemeConfig: normalizeDreamSkinTheme(settings.codexAppDreamSkinThemeConfig),
-    codexAppDreamSkinImagePath: (settings.codexAppDreamSkinImagePath || "").trim(),
     codexAppStepwiseProtocol: normalizeStepwiseProtocol(settings.codexAppStepwiseProtocol),
-    weixinConnectAllowOutboundAttachments: settings.weixinConnectAllowOutboundAttachments === true,
     codexAppStepwiseGenerationMode: normalizeStepwiseGenerationMode(settings.codexAppStepwiseGenerationMode),
     codexAppStepwiseMaxItems: clampNumber(settings.codexAppStepwiseMaxItems ?? 4, 0, 6),
     codexAppStepwiseMaxInputChars: clampNumber(settings.codexAppStepwiseMaxInputChars || 6000, 1000, 24000),

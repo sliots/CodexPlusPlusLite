@@ -11,9 +11,7 @@ import type { DictationSettings } from "./dictation-settings";
 import type { RelayModelRoute } from "./model-routes";
 import type { RelayApiKey } from "./provider-api-keys";
 import type { FrontendRecoveryReport } from "./history-recovery-report";
-import type { DreamSkinThemeConfig } from "./dream-skin";
 import type { ThemePreference } from "./theme-mode";
-import type { MultiLaunchInstance } from "./multi-launch-model";
 
 export type Status = "ok" | "failed" | "not_implemented" | "not_checked" | string;
 
@@ -61,10 +59,6 @@ export type OverviewResult = CommandResult<{
   logs_path: string;
 }>;
 
-export type MultiLaunchInstancesResult = CommandResult<{
-  instances: MultiLaunchInstance[];
-}>;
-
 /** 顶层的 `codexAppWhaleBalance*` 是大肥鱼（Agent 桌宠类型之一）的余额配置。 */
 export type BackendSettings = WhaleBalanceSettings & {
   revision?: string;
@@ -100,16 +94,6 @@ export type BackendSettings = WhaleBalanceSettings & {
   chatgptCompatUsername?: string;
   chatgptCompatEmail?: string;
   nativeAuthSelection?: { mode: "none" } | { mode: "account"; accountRef: string } | null;
-  /** 启动时及运行期间自动检查 Codex++ 更新（#1272），默认开。 */
-  updateAutoCheck?: boolean;
-  /** 检查到新版本时在后台下好安装包，但不安装；点「安装」才安装。默认开。 */
-  updateAutoDownload?: boolean;
-  /** 更新提示里「跳过此版本」记下的版本（#1272）。 */
-  updateSkippedVersion?: string;
-  /** 更新通道（#3461）：空串 / stable 只接收正式稳定版；beta 接收预发布尝鲜版。 */
-  updateChannel?: string;
-  /** 可选的安装包下载源前缀或 {url} 模板（#3567）；校验和始终对照 GitHub 官方 SHA256SUMS.txt。 */
-  updateDownloadMirror?: string;
   ccsDbPath: string;
   providerSyncSavedProviders: string[];
   providerSyncManualProviders: string[];
@@ -187,28 +171,7 @@ export type BackendSettings = WhaleBalanceSettings & {
   codexAppStepwiseMaxInputChars: number;
   codexAppStepwiseMaxOutputTokens: number;
   codexAppStepwiseTimeoutMs: number;
-  codexAppDreamSkinEnabled: boolean;
-  codexAppDreamSkinPaused: boolean;
-  codexAppDreamSkinTheme: string;
-  codexAppDreamSkinThemeConfig: DreamSkinThemeConfig;
-  codexAppDreamSkinImagePath: string;
   codexGoalsEnabled: boolean;
-  weixinConnectEnabled: boolean;
-  weixinConnectBaseUrl: string;
-  weixinConnectToken: string;
-  weixinConnectAccountId: string;
-  weixinConnectAllowFrom: string;
-  weixinConnectAllowOutboundAttachments: boolean;
-  weixinConnectRouteTag: string;
-  weixinConnectWorkDir: string;
-  weixinConnectModel: string;
-  weixinConnectReasoningEffort: string;
-  weixinConnectProjectId: string;
-  weixinConnectSandbox: "read-only" | "workspace-write" | "danger-full-access";
-  weixinConnectCodexPath: string;
-  weixinConnectLinkedUserId: string;
-  weixinConnectDefaultMode: "jiajia" | "direct";
-  weixinConnectPushToWeixin: boolean;
   relayBaseUrl: string;
   relayApiKey: string;
   relayProfiles: RelayProfile[];
@@ -520,33 +483,6 @@ export type SettingsPayload = {
   settings_path: string;
   user_scripts: UserScriptInventory;
 };
-
-export type WeixinMessageFailure = {
-  peerId: string;
-  failedAtMs: number;
-  reason: string;
-};
-
-export type WeixinConnectStatusResult = CommandResult<{
-  state: string;
-  message: string;
-  accountId: string;
-  hasToken: boolean;
-  lastPeerId: string;
-  lastMessageAtMs: number;
-  processedMessages: number;
-  failedMessages?: number;
-  recentFailures?: WeixinMessageFailure[];
-}>;
-
-export type WeixinQrResult = CommandResult<{
-  qrStatus: string;
-  qrContent: string;
-  qrSvg: string;
-  accountId: string;
-  linkedUserId: string;
-  hasToken: boolean;
-}>;
 
 export type RelayFilesResult = CommandResult<{
   configPath: string;
@@ -886,47 +822,6 @@ export type AutoTakeoverResult = CommandResult<{
   running: boolean;
 }>;
 
-export type UpdateResult = CommandResult<{
-  currentVersion: string;
-  latestVersion?: string | null;
-  releaseSummary?: string;
-  assetName?: string | null;
-  assetUrl?: string | null;
-  assetSha256?: string | null;
-  checksumsUrl?: string | null;
-  prerelease?: boolean;
-  channel?: string;
-  updateAvailable?: boolean;
-  /** 安装包已经在后台下好（「有可用更新时自动下载」），点「安装」直接安装。 */
-  downloaded?: boolean;
-  installedPath?: string;
-  progress?: number;
-}>;
-
-/** 后台下载更新的状态：只下载、不安装。 */
-export type UpdateDownloadState = { version: string; state: "downloading" | "ready" | "failed"; percent: number | null; message?: string };
-
-export type AdItem = {
-  id?: string;
-  type: "sponsor" | "normal" | string;
-  title: string;
-  description: string;
-  url: string;
-  image?: string;
-  highlights?: string[];
-  expires_at?: string;
-  preset?: unknown;
-};
-
-export type AdsResult = CommandResult<{
-  version: number;
-  ads: AdItem[];
-  /// 兼容旧数据和旧管理端消费者的首条置顶赞助位。
-  topAd?: AdItem;
-  /// 独立置顶赞助位列表，供概览横幅轮播。
-  topAds?: AdItem[];
-}>;
-
 export type ScriptMarketItem = {
   id: string;
   name: string;
@@ -965,19 +860,9 @@ export type AutoSaveOutcome = { status: "saved" } | { status: "invalid" | "faile
 export type Actions = {
   refreshCurrent: () => Promise<void>;
   launch: () => Promise<boolean>;
-  launchMultiInstance: (profile: RelayProfile) => Promise<void>;
-  multiLaunchPending: string | null;
-  multiLaunchInstances: MultiLaunchInstance[];
-  multiLaunchInstancesLoading: boolean;
-  multiLaunchActionPending: string | null;
-  refreshMultiLaunchInstances: (silent?: boolean) => Promise<MultiLaunchInstancesResult | null>;
-  restartMultiLaunchInstance: (instance: MultiLaunchInstance) => Promise<void>;
-  stopMultiLaunchInstance: (instance: MultiLaunchInstance) => Promise<void>;
   restart: (syncActiveRelay?: boolean) => Promise<boolean>;
   stopCodex: () => Promise<boolean>;
   repairShortcuts: () => Promise<void>;
-  checkUpdate: () => Promise<void>;
-  performUpdate: () => Promise<void>;
   saveSettings: () => Promise<void>;
   saveSettingsValue: (settings: BackendSettings, silent?: boolean) => Promise<BackendSettings | null>;
   autoSaveSettings: (settings: BackendSettings) => Promise<AutoSaveOutcome>;
@@ -991,7 +876,6 @@ export type Actions = {
   resetSettingsPath: () => Promise<void>;
   chooseCodexAppPath: (mode: "folder" | "file") => Promise<void>;
   clearCodexAppPath: () => Promise<void>;
-  restoreDreamSkin: () => Promise<void>;
   saveManualCodexAppPath: () => Promise<void>;
   syncProvidersNow: () => Promise<void>;
   recoverProviderSync: () => Promise<void>;
@@ -1008,7 +892,6 @@ export type Actions = {
   importMagpieProviders: (ids: string[]) => Promise<void>;
   refreshLiveContextEntries: () => Promise<LiveContextEntriesResult | null>;
   syncLiveContextEntries: (settings: BackendSettings, silent?: boolean) => Promise<LiveContextEntriesResult | null>;
-  refreshAds: () => Promise<void>;
   refreshScriptMarket: (silent?: boolean, preserveRuntime?: boolean, force?: boolean) => Promise<void>;
   refreshUserScriptInventory: () => Promise<SettingsResult | null>;
   reloadUserScripts: () => Promise<void>;

@@ -2664,16 +2664,18 @@ pub const MANAGER_REPLACEABLE_PAGES: &[&str] = &[
     "overview", "relay", "multiLaunch", "relayEnvironment", "claude", "sessions", "context", "skills", "weixin",
     "dreamSkin", "pluginMarket", "recommendations", "agentCache", "agentCollaboration", "computerUse",
 ];
-/// 已经并进别的页面的旧 id（代理设置并进「连接与供应商」、推荐内容并进首页、皮肤急救并进「启动急救」）。
+/// 已合并或从 Lite 移除的页面。旧清单仍可加载，但不能顶替这些页面。
 /// 清单里写了不报错，但也不再顶替任何页面：不记进 `replaces`，界面上就不会声称它顶替了什么。
-pub const MANAGER_RETIRED_PAGES: &[&str] = &["relayEnvironment", "recommendations", "dreamSkin"];
+pub const MANAGER_RETIRED_PAGES: &[&str] = &[
+    "relayEnvironment", "recommendations", "dreamSkin", "multiLaunch", "weixin", "agentCollaboration",
+];
 /// 拓展的设置页 / 管理器面板经 `codexPlusManager.call(route, payload)` 能调的数据路由（还要清单声明）。
 pub const EXTENSION_PAGE_ROUTES: &[&str] = &crate::agent_pet::ROUTES;
 /// 拓展页面经 `codexPlusManager.data(name, params)` 能读的管理器数据（都是只读、不含凭据）。
 pub const MANAGER_DATA_SOURCES: &[&str] = &[
     "requestFlow", "requestLogs", "gatewayUsage", "localSessions",
     "gatewayProviders", "gatewayRouting", "gatewayHealth", "gatewayQuota",
-    "installedSkills", "installedPlugins", "agentCollaboration",
+    "installedSkills", "installedPlugins",
 ];
 /// 拓展页面的侧栏分组。
 pub const MANAGER_NAV_GROUPS: &[&str] = &["gateway", "management", "tools"];

@@ -456,17 +456,10 @@ pub trait LaunchHooks: Send + Sync {
         Ok(())
     }
     async fn run_provider_sync(&self) -> anyhow::Result<()>;
-    fn has_pending_remote_control_session_recoveries(&self) -> bool {
-        false
-    }
-    fn remote_control_session_recovery_is_safe_to_run(&self) -> bool {
-        true
-    }
     /// Codex 桌面端是否在运行。运行中改 `.codex-global-state.json` 会被它的内存状态覆盖回去。
     fn codex_desktop_running(&self) -> bool {
         false
     }
-    async fn run_remote_control_session_recovery(&self) -> anyhow::Result<()>;
     async fn apply_active_relay_profile(&self, _settings: &BackendSettings) -> anyhow::Result<()> {
         Ok(())
     }
@@ -854,7 +847,7 @@ pub fn helper_bind_retry_interval_ms() -> u64 {
 /// 不需要协议代理时返回 `None`，调用方不应去等一个用不到的端口。
 pub fn required_fixed_helper_port(settings: &BackendSettings) -> Option<u16> {
     let enabled =
-        relay_protocol_proxy_enabled(settings) || remote_control_provider_proxy_enabled(settings);
+        relay_protocol_proxy_enabled(settings) || official_mix_provider_proxy_enabled(settings);
     enabled.then(crate::protocol_proxy::protocol_proxy_port)
 }
 
@@ -934,27 +927,6 @@ where
             hooks.codex_desktop_running(),
             "launcher.before_launch",
         );
-        if hooks.has_pending_remote_control_session_recoveries()
-            && hooks.remote_control_session_recovery_is_safe_to_run()
-        {
-            timeline.mark("remote_control_session_recovery", 25);
-            hooks.run_remote_control_session_recovery().await?;
-        } else if hooks.has_pending_remote_control_session_recoveries() {
-            let _ = crate::diagnostic_log::append_diagnostic_log(
-                "launcher.remote_control_session_finalization_deferred",
-                serde_json::json!({"reason": "desktop_writer_active"}),
-            );
-        }
-        timeline.mark("dream_skin_theme", 30);
-        #[cfg(windows)]
-        crate::dream_skin::sync_dream_skin_base_theme_in_home(
-            &home,
-            &hooks.state_dir(),
-            settings.enhancements_enabled
-                && settings.codex_app_dream_skin_enabled
-                && !settings.codex_app_dream_skin_paused,
-            &settings.codex_app_dream_skin_theme_config,
-        )?;
         // 这一步在 #2244 的采样里是嫌疑最大的同步全表扫描，单独标记起止，
         // 从 latest-status 就能看出冷启动时间是否耗在这里。
         timeline.mark("sanitize_historical_model_suffixes", 40);
@@ -1000,7 +972,7 @@ where
             }
         }
         let protocol_proxy_enabled = relay_protocol_proxy_enabled(&settings)
-            || remote_control_provider_proxy_enabled(&settings);
+            || official_mix_provider_proxy_enabled(&settings);
         // issue #2264：重启链路上的模型漂移修复。launcher 不重放完整 apply（那会
         // 覆盖 Codex 在 UI 选择后回写的 live 值），只在 live config 的 model 仍是
         // 工具写入的隐式默认且有未归档目标任务时，对齐到目标任务模型。
@@ -1329,15 +1301,7 @@ fn relay_protocol_proxy_enabled(settings: &BackendSettings) -> bool {
     settings.active_relay_uses_protocol_proxy()
 }
 
-fn remote_control_provider_proxy_enabled(settings: &BackendSettings) -> bool {
-    let profile = settings.active_relay_profile();
-    profile.relay_mode == crate::settings::RelayMode::Official && profile.official_mix_api_key
-}
-
-fn active_relay_profile_is_official_mix(settings: &BackendSettings) -> bool {
-    if !settings.relay_profiles_enabled {
-        return false;
-    }
+fn official_mix_provider_proxy_enabled(settings: &BackendSettings) -> bool {
     let profile = settings.active_relay_profile();
     profile.relay_mode == crate::settings::RelayMode::Official && profile.official_mix_api_key
 }
@@ -1459,16 +1423,6 @@ impl LaunchHooks for DefaultLaunchHooks {
         anyhow::bail!("provider sync requires launcher hooks with codex-plus-data integration")
     }
 
-    async fn run_remote_control_session_recovery(&self) -> anyhow::Result<()> {
-        anyhow::bail!(
-            "Remote Control session recovery requires launcher hooks with codex-plus-data integration"
-        )
-    }
-
-    fn remote_control_session_recovery_is_safe_to_run(&self) -> bool {
-        crate::watcher::find_session_index_cleanup_blocking_processes().is_empty()
-    }
-
     fn codex_desktop_running(&self) -> bool {
         !crate::watcher::find_session_index_cleanup_blocking_processes().is_empty()
     }
@@ -1561,51 +1515,11 @@ impl LaunchHooks for DefaultLaunchHooks {
         extra_args: &[String],
         instance: &LaunchInstance,
     ) -> anyhow::Result<CodexLaunch> {
-        // 远程控制开着时补上桌面镜像要的开关：Codex 窗口在后台、被挡住时照常出画面，不降帧。
-        let mut launch_extra_args = crate::remote_control::with_mirror_launch_args(normalize_codex_extra_args(extra_args));
+        let mut launch_extra_args = normalize_codex_extra_args(extra_args);
         // 兼容服务开着时，让窗口信任它的自签证书（只认这一张，不关闭证书校验）。
         launch_extra_args.extend(chatgpt_compat_launch_args(_settings));
-        let isolated_multi_instance =
-            std::env::var_os("CODEX_PLUS_MULTI_INSTANCE").is_some_and(|value| value == "1");
-        // 打包版（MSIX/Store）上的多开必须另走一条路。
-        //
-        // 主实例走 AUMID 激活，它是 Windows 上唯一能给进程包身份的方式；但 AUMID 激活
-        // 只会把已存在的主实例拉到前台，起不出第二份隔离实例。而绕开 AUMID 按路径
-        // `CreateProcess` 包内 exe 会丢包身份（APPMODEL_ERROR_NO_PACKAGE / Access denied），
-        // 进程秒退、CDP 永不监听——这正是多开在 Windows 上「点了没窗口」的原因。
-        //
-        // 所以多开改为「包上下文里跑 wrapper」：`Invoke-CommandInDesktopPackage
-        // -PreventBreakaway` 让 wrapper 及其子进程都带该 AppId 的包身份，wrapper 内再带
-        // 上实例自己的 CODEX_HOME / --user-data-dir / 调试端口拉起 exe。该 cmdlet 属
-        // 非契约接口，失败时按下面的 fallback 退回原有按路径启动（至少不比旧行为更差）。
         let launch_extra_env = codex_launch_env(_settings);
-        if cfg!(windows) && isolated_multi_instance {
-            match launch_packaged_multi_instance(
-                app_dir,
-                debug_port,
-                &launch_extra_args,
-                &launch_extra_env,
-                instance.state_dir.as_deref(),
-                instance.codex_home.as_deref(),
-                instance.sqlite_home.as_deref(),
-            )
-            .await
-            {
-                Ok(Some(launch)) => return Ok(launch),
-                Ok(None) => {}
-                Err(error) => {
-                    let _ = crate::diagnostic_log::append_diagnostic_log(
-                        "launcher.packaged_multi_instance_fallback",
-                        serde_json::json!({
-                            "app_dir": app_dir,
-                            "debug_port": debug_port,
-                            "message": format!("{error:#}"),
-                        }),
-                    );
-                }
-            }
-        }
-        if cfg!(windows) && !isolated_multi_instance {
+        if cfg!(windows) {
             // issue #2789：Codex++ 以管理员身份运行时，Codex 会被 Chromium 经 explorer 降权
             // 重启而脱离包上下文，这里补上豁免开关（见 `packaged_launch::DO_NOT_DE_ELEVATE_SWITCH`）。
             // 只影响打包版主实例这条分支；未提权时参数原样不变。
@@ -1846,7 +1760,6 @@ impl LaunchHooks for DefaultLaunchHooks {
         }
 
         if app_dir.extension().and_then(|value| value.to_str()) == Some("app")
-            && !isolated_multi_instance
         {
             let expected_spki_arg = launch_extra_args
                 .iter()
@@ -1937,13 +1850,9 @@ impl LaunchHooks for DefaultLaunchHooks {
             .stderr(Stdio::null())
             // 兼容服务与额外启动开关的环境变量随进程环境带给桌面。
             .envs(launch_extra_env.iter().map(|(k, v)| (*k, v.as_str())));
-        if let Some(user_data_dir) = multi_instance_user_data_dir_from_args(&launch_extra_args) {
+        if let Some(user_data_dir) = user_data_dir_from_args(&launch_extra_args) {
             child_command.env("CODEX_ELECTRON_USER_DATA_PATH", user_data_dir);
-        } else if isolated_multi_instance {
-            child_command.env_remove("CODEX_ELECTRON_USER_DATA_PATH");
         }
-        // 实例状态目录要显式传给子进程：多开原先只靠给 worker 换 HOME，
-        // 而 Windows 上 `directories` 走 SHGetKnownFolderPath、不读 HOME。
         if let Some(state_dir) = instance.state_dir.as_deref() {
             child_command.env(crate::paths::STATE_DIR_ENV, state_dir);
         }
@@ -2770,17 +2679,6 @@ pub(crate) async fn handle_helper_connection_on(
             "application/json; charset=utf-8".to_string(),
             "helper.diagnostics_log_ok",
         )
-    } else if path == "/dream-skin/image" && matches!(method, "GET" | "OPTIONS") {
-        if method == "OPTIONS" {
-            (
-                "200 OK".to_string(),
-                Vec::new(),
-                "application/octet-stream".to_string(),
-                "helper.dream_skin_image_options",
-            )
-        } else {
-            dream_skin_image_response()
-        }
     } else {
         (
             "404 Not Found".to_string(),
@@ -2854,47 +2752,6 @@ pub(crate) fn decode_protocol_proxy_request_body(
             );
             Ok(text)
         }
-    }
-}
-
-fn dream_skin_image_response() -> (String, Vec<u8>, String, &'static str) {
-    let not_found = || {
-        (
-            "404 Not Found".to_string(),
-            serde_json::to_vec(&serde_json::json!({
-                "status": "failed",
-                "message": "皮肤图片未启用或图片不可用"
-            }))
-            .unwrap_or_default(),
-            "application/json; charset=utf-8".to_string(),
-            "helper.dream_skin_image_not_found",
-        )
-    };
-    let settings = SettingsStore::default().load().unwrap_or_default();
-    if !settings.codex_app_dream_skin_enabled {
-        return not_found();
-    }
-    let image_path = PathBuf::from(settings.codex_app_dream_skin_image_path.trim());
-    if image_path.as_os_str().is_empty() || !image_path.is_file() {
-        let (content_type, image) = crate::assets::dream_skin_default_image();
-        return (
-            "200 OK".to_string(),
-            image.to_vec(),
-            content_type.to_string(),
-            "helper.dream_skin_default_image_ok",
-        );
-    }
-    let Some(content_type) = overlay_image_content_type(&image_path) else {
-        return not_found();
-    };
-    match std::fs::read(&image_path) {
-        Ok(bytes) => (
-            "200 OK".to_string(),
-            bytes,
-            content_type.to_string(),
-            "helper.dream_skin_image_ok",
-        ),
-        Err(_) => not_found(),
     }
 }
 
@@ -6974,117 +6831,6 @@ pub fn build_packaged_activation(
     }
 }
 
-/// 打包版（MSIX/Store）多开：在包上下文里拉起一个带独立数据目录的 Codex 实例。
-///
-/// 返回 `Ok(None)` 表示「这次不该走包上下文」（例如 app_dir 根本不是已注册包、
-/// 或缺少可用的状态目录），调用方按原路径继续；返回 `Err` 表示包上下文这条路
-/// 试过但失败了，调用方记录诊断后同样退回按路径启动。
-///
-/// 成功返回的 `CodexLaunch::Process` 里带的 `debug_port` 是**脚本实际使用**的端口：
-/// wrapper 里重新校验过一次端口可用性，极端竞争下可能与入参不同，注入必须打到
-/// 真正监听的那个端口上。
-async fn launch_packaged_multi_instance(
-    app_dir: &Path,
-    debug_port: u16,
-    extra_args: &[String],
-    extra_env: &[(&str, String)],
-    state_dir: Option<&Path>,
-    codex_home: Option<&Path>,
-    sqlite_home: Option<&Path>,
-) -> anyhow::Result<Option<CodexLaunch>> {
-    let executable = crate::app_paths::build_codex_executable(app_dir);
-    // 只有「目录确实对应一个已注册的 MSIX 包」时才认为需要包上下文：
-    // 非打包安装（免安装/自解包）本来就能按路径直接启动，别把它拖进来。
-    let Some(app_user_model_id) = crate::app_paths::packaged_app_user_model_id(app_dir) else {
-        return Ok(None);
-    };
-    let Some(state_dir) = state_dir.filter(|dir| !dir.as_os_str().is_empty()) else {
-        anyhow::bail!("多开实例缺少状态目录，无法准备包上下文 wrapper");
-    };
-
-    let arguments = build_codex_arguments(debug_port, extra_args);
-    let user_data_dir = multi_instance_user_data_dir_from_args(&arguments)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| state_dir.join("user-data"));
-    let resolved_codex_home = codex_home
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| codex_plus_default_codex_home());
-    let resolved_sqlite_home = sqlite_home
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| resolved_codex_home.clone());
-
-    // 端口选择在写脚本之前定：脚本里的端口就是实例身份的一部分，必须能让调用方
-    // 知道（否则注入会打到旧端口）。
-    let known_ports = [debug_port, crate::ports::find_available_loopback_port()];
-    let wrapper = crate::packaged_launch::prepare_wrapper_script_with_port_and_env(
-        state_dir,
-        &executable,
-        &resolved_codex_home,
-        &resolved_sqlite_home,
-        &user_data_dir,
-        debug_port,
-        &known_ports,
-        extra_env,
-    )?;
-    let actual_port = wrapper.debug_port;
-    let wrapper_path = wrapper.path;
-    match crate::packaged_launch::activate_in_package_context(&app_user_model_id, &wrapper_path)
-        .await
-    {
-        Ok(process_id) => {
-            let process_id =
-                (process_id != crate::packaged_launch::UNKNOWN_PROCESS_ID).then_some(process_id);
-            let _ = crate::diagnostic_log::append_diagnostic_log(
-                "launcher.packaged_multi_instance_activated",
-                serde_json::json!({
-                    "app_user_model_id": app_user_model_id,
-                    "wrapper_path": wrapper_path,
-                    "debug_port": actual_port,
-                    "process_id": process_id,
-                }),
-            );
-            Ok(Some(CodexLaunch::Process {
-                command: std::iter::once(executable.to_string_lossy().to_string())
-                    .chain(build_codex_arguments(actual_port, extra_args))
-                    .collect(),
-                wait_strategy: ProcessWaitStrategy::ExternalWaitCommand,
-                macos_cleanup_policy: None,
-            }))
-        }
-        Err(error) => {
-            // 包上下文不可用时退回按路径启动：打包版上它很可能仍会失败，
-            // 但至少不比改动前更差，而且失败会由多开 worker 的就绪校验如实报出。
-            match crate::packaged_launch::fallback_direct_launch_with_env(
-                &executable,
-                &build_codex_arguments(actual_port, extra_args),
-                state_dir,
-                extra_env,
-            ) {
-                Ok(pid) => {
-                    let _ = crate::diagnostic_log::append_diagnostic_log(
-                        "launcher.packaged_multi_instance_direct_fallback",
-                        serde_json::json!({
-                            "process_id": pid,
-                            "debug_port": actual_port,
-                            "message": format!("{error:#}"),
-                        }),
-                    );
-                    Ok(Some(CodexLaunch::Process {
-                        command: std::iter::once(executable.to_string_lossy().to_string())
-                            .chain(build_codex_arguments(actual_port, extra_args))
-                            .collect(),
-                        wait_strategy: ProcessWaitStrategy::ExternalWaitCommand,
-                        macos_cleanup_policy: None,
-                    }))
-                }
-                Err(fallback_error) => Err(error.context(format!(
-                    "包上下文激活失败，按路径兜底启动也失败：{fallback_error:#}"
-                ))),
-            }
-        }
-    }
-}
-
 /// 包上下文兜底启动后等待调试端口就绪的上限。超过即报错，不再进入 90 秒注入预算。
 #[cfg_attr(not(windows), allow(dead_code))]
 const PACKAGED_CONTEXT_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -7647,17 +7393,13 @@ async fn launch_packaged_main_in_package_context(
     Ok(discovered_pid)
 }
 
-/// 从启动参数里取出实例自己的 `--user-data-dir`（多开由管理器注入）。
-fn multi_instance_user_data_dir_from_args(args: &[String]) -> Option<String> {
+/// 从用户的额外启动参数中读取显式指定的数据目录。
+fn user_data_dir_from_args(args: &[String]) -> Option<String> {
     args.iter()
         .find_map(|arg| arg.strip_prefix("--user-data-dir="))
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string)
-}
-
-fn codex_plus_default_codex_home() -> PathBuf {
-    crate::codex_home::default_codex_home_dir()
 }
 
 async fn retry_injection(debug_port: u16, helper_port: u16) -> anyhow::Result<()> {

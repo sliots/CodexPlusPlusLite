@@ -6,7 +6,7 @@ import vm from "node:vm";
 const renderer = readFileSync(new URL("../../../assets/inject/renderer-inject/30-service-tier.js", import.meta.url), "utf8");
 const source = renderer.slice(
   renderer.indexOf("  function codexManagedSessionConnection()"),
-  renderer.indexOf("  function codexRemoteSessionStartedThreadId("),
+  renderer.indexOf("  function installCodexManagedSessionListener("),
 );
 
 function runtime() {
@@ -401,19 +401,50 @@ describe("managed aggregate session connection", () => {
     api.window.location = { origin: "app://-" };
     api.window.addEventListener = () => {};
     api.window.removeEventListener = () => {};
-    const listenerSource = renderer.slice(renderer.indexOf("  function installCodexRemoteSessionRecoveryListener("),
-      renderer.indexOf("  function installCodexRemoteSessionDispatcherSubscription("));
-    new Function("window", "codexRemoteSessionRecoveryVersion", "observeCodexRemoteSessionNotification",
-      "sendCodexPlusDiagnostic", `${listenerSource}\ninstallCodexRemoteSessionRecoveryListener();`)(
-      api.window, "test", api.observeError, () => {});
+    const listenerSource = renderer.slice(renderer.indexOf("  function installCodexManagedSessionListener("),
+      renderer.indexOf("  function installCodexManagedSessionDispatcher("));
+    new Function("window", "observeCodexManagedSessionConnectionError",
+      `${listenerSource}\ninstallCodexManagedSessionListener();`)(api.window, api.observeError);
     const data = { type: "mcp-notification", hostId: "local", method: "error",
       params: { threadId: "thread", error: { message: "Reconnecting... waiting for network" } } };
-    const handler = api.window.__codexPlusRemoteSessionRecoveryMessageHandler;
+    const handler = api.window.__codexPlusManagedSessionListener.message;
     assert.equal(handler({ source: {}, origin: "https://foreign.invalid", data }), false);
     assert.equal(handler({ source: null, origin: "", data: { ...data, hostId: "remote" } }), false);
     assert.equal(api.window.__codexPlusManagedSessionStarts, undefined);
     assert.equal(handler({ source: null, origin: "", data }), true);
     assert.equal(api.window.__codexPlusManagedSessionStarts.get("thread").needsRecovery, true);
+  });
+
+  it("subscribes only to local connection events and cleans up on dispatcher changes", () => {
+    const api = runtime();
+    const source = renderer.slice(renderer.indexOf("  function installCodexManagedSessionDispatcher("),
+      renderer.indexOf("  function codexServiceTierRequestOverride("));
+    const bridge: unknown[] = [];
+    const install = new Function("window", "observeCodexManagedSessionConnectionError", "installCodexExtensionEventBridge",
+      `${source}\nreturn installCodexManagedSessionDispatcher;`)(
+      api.window, api.observeError, (dispatcher: unknown) => bridge.push(dispatcher));
+    function dispatcher() {
+      const handlers = new Map<string, (event: unknown) => void>();
+      return {
+        handlers,
+        subscribe(method: string, handler: (event: unknown) => void) {
+          assert.ok(!handlers.has(method), "duplicate " + method);
+          handlers.set(method, handler);
+          return () => handlers.delete(method);
+        },
+      };
+    }
+    const first = dispatcher();
+    install(first);
+    install(first);
+    assert.deepEqual([...first.handlers.keys()], ["error", "turn/completed"]);
+    first.handlers.get("error")!({ threadId: "local", error: { message: "Reconnecting... waiting for network" } });
+    assert.equal(api.window.__codexPlusManagedSessionStarts.get("local").needsRecovery, true);
+    const next = dispatcher();
+    install(next);
+    assert.equal(first.handlers.size, 0);
+    assert.equal(bridge.at(-1), next);
+    assert.deepEqual([...next.handlers.keys()], ["error", "turn/completed"]);
   });
 
   it("pins transport without changing model, context or unrelated configuration", () => {

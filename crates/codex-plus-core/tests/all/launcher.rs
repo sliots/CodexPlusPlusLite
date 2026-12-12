@@ -1500,7 +1500,6 @@ async fn official_mix_responses_profile_starts_fixed_protocol_proxy_without_enha
     handle.wait_for_codex_exit().await.unwrap();
 
     let events = events.lock().unwrap().clone();
-    assert!(!events.contains(&"remote-control-session-recovery".to_string()));
     assert!(!events.contains(&"provider-sync".to_string()));
     assert!(events.contains(&"select-helper:58123".to_string()));
     assert!(events.contains(&"start-helper:57321".to_string()));
@@ -1808,38 +1807,6 @@ async fn a_busy_floating_helper_port_respects_the_platform_retry_budget() {
             .unwrap()
             .iter()
             .any(|event| event.starts_with("launch:"))
-    );
-}
-
-#[tokio::test]
-async fn pending_remote_control_recovery_runs_without_an_official_mix_profile() {
-    let _state = crate::common::IsolatedTestState::new();
-    let temp = tempfile::tempdir().unwrap();
-    let app_dir = temp.path().join("Codex.app");
-    std::fs::create_dir_all(&app_dir).unwrap();
-    let status_store = StatusStore::new(temp.path().join("latest-status.json"));
-    let events = Arc::new(Mutex::new(Vec::<String>::new()));
-    let hooks = FakeHooks::new(events.clone()).with_pending_remote_control_session_recoveries();
-
-    let handle = launch_and_inject_with_hooks(
-        LaunchOptions {
-            app_dir: Some(app_dir),
-            debug_port: 9229,
-            helper_port: 58123,
-            status_store,
-            ..Default::default()
-        },
-        &hooks,
-    )
-    .await
-    .unwrap();
-    handle.wait_for_codex_exit().await.unwrap();
-
-    assert!(
-        events
-            .lock()
-            .unwrap()
-            .contains(&"remote-control-session-recovery".to_string())
     );
 }
 
@@ -2776,14 +2743,6 @@ async fn default_launch_hooks_provider_sync_enabled_returns_explicit_error() {
     );
 }
 
-#[test]
-fn paused_dream_skin_does_not_reapply_the_native_base_theme_on_launch() {
-    let source =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/launcher.rs")).unwrap();
-
-    assert!(source.contains("!settings.codex_app_dream_skin_paused"));
-}
-
 #[tokio::test]
 async fn native_browser_lifecycle_uses_one_settings_snapshot_and_stops_on_success_or_failure() {
     let _state = crate::common::IsolatedTestState::new();
@@ -2876,7 +2835,6 @@ struct FakeHooks {
     launch_error: Option<String>,
     inject_error: Option<String>,
     provider_sync_unsupported: bool,
-    has_pending_remote_control_session_recoveries: bool,
     /// 还需要让 `start_helper` 报几次「端口被占用」，用来模拟旧 helper 尚未交还监听。
     remaining_helper_bind_conflicts: Arc<Mutex<u32>>,
     /// 还需要让 `start_helper` 报几次 os error 10013。
@@ -2904,7 +2862,6 @@ impl FakeHooks {
             launch_error: None,
             inject_error: None,
             provider_sync_unsupported: false,
-            has_pending_remote_control_session_recoveries: false,
             remaining_helper_bind_conflicts: Arc::new(Mutex::new(0)),
             remaining_helper_bind_forbidden: Arc::new(Mutex::new(0)),
             helper_bind_other_error: None,
@@ -2956,11 +2913,6 @@ impl FakeHooks {
 
     fn with_provider_sync_unsupported(mut self) -> Self {
         self.provider_sync_unsupported = true;
-        self
-    }
-
-    fn with_pending_remote_control_session_recoveries(mut self) -> Self {
-        self.has_pending_remote_control_session_recoveries = true;
         self
     }
 
@@ -3033,15 +2985,6 @@ impl LaunchHooks for FakeHooks {
         if self.provider_sync_unsupported {
             anyhow::bail!("provider sync requires launcher hooks");
         }
-        Ok(())
-    }
-
-    fn has_pending_remote_control_session_recoveries(&self) -> bool {
-        self.has_pending_remote_control_session_recoveries
-    }
-
-    async fn run_remote_control_session_recovery(&self) -> anyhow::Result<()> {
-        self.event("remote-control-session-recovery");
         Ok(())
     }
 

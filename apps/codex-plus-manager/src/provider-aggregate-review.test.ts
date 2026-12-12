@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const renderer = new URL("../../../assets/inject/renderer-inject/", import.meta.url);
 const service = readFileSync(new URL("30-service-tier.js", renderer), "utf8");
-const serviceFragment = service.slice(0, service.indexOf("  function codexRemoteSessionStartedThreadId("));
+const serviceFragment = service.slice(0, service.indexOf("  function installCodexManagedSessionListener("));
 const catalog = readFileSync(new URL("70-model-catalog.js", renderer), "utf8");
 const requestWrapper = catalog.slice(
   catalog.indexOf("  function patchAppServerModelRequestClient("),

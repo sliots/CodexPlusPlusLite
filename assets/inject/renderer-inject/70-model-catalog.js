@@ -6,9 +6,6 @@
     const message = codexServiceTierRequestOverride({ ...(payload || {}), type });
     const nextType = message?.type || type;
     const { type: _type, ...nextPayload } = message || {};
-    if (nextType === "browser-use-session-route-capture") {
-      observeCodexRemoteSessionNotification({ type: nextType, params: nextPayload });
-    }
     return dispatcher.__codexServiceTierOriginalDispatchMessage(nextType, nextPayload);
   }
 
@@ -62,10 +59,6 @@
     window.__codexPlusServiceTierTest = {
       applyServiceTierOverride: (method, params, threadIdHint = "") => applyCodexServiceTierRequestOverride(method, params, threadIdHint),
       applyProviderOverride: (method, params) => applyCodexRemoteSessionProviderOverride(method, params),
-      remoteSessionStartedThreadId: (value) => codexRemoteSessionStartedThreadId(value),
-      observeRemoteSessionNotification: (value) => observeCodexRemoteSessionNotification(value),
-      installRemoteSessionRecoveryListener: () => installCodexRemoteSessionRecoveryListener(),
-      installRemoteSessionDispatcherSubscription: (dispatcher, assetPrefix = "test") => installCodexRemoteSessionDispatcherSubscription(dispatcher, assetPrefix),
       dispatchMessage: (dispatcher, type, payload) => dispatchCodexPlusMessage(dispatcher, type, payload),
       requestOverride: (message) => codexServiceTierRequestOverride(message),
       diagnostics: () => [...(window.__codexPlusServiceTierTestDiagnostics || [])],
@@ -124,15 +117,6 @@
   }
 
   function codexPlusModelNames() {
-    if (codexPlusBackendSettingsLoaded && codexPlusBackendSettings?.codexMultiInstance === true
-        && codexPlusBackendSettings?.relayProfilesEnabled === false) {
-      const profile = codexModelCatalogActiveProfile();
-      const profiles = Array.isArray(codexPlusBackendSettings.relayProfiles)
-        ? codexPlusBackendSettings.relayProfiles : [];
-      const active = profiles.filter((entry) => entry?.id === codexPlusBackendSettings.activeRelayId);
-      const official = active.length === 1 && active[0]?.relayMode === "official";
-      if (!official && (codexModelCatalog.status !== "ok" || !codexModelCatalogBelongsToProfile(profile))) return [];
-    }
     return uniqueValues([
       codexModelCatalog.default_model,
       codexModelCatalog.model,
@@ -547,14 +531,7 @@
   }
 
   function codexModelCatalogActiveProfile() {
-    const active = codexRemoteSessionActiveProfile();
-    if (active || !codexPlusBackendSettingsLoaded || codexPlusBackendSettings?.codexMultiInstance !== true
-        || codexPlusBackendSettings?.relayProfilesEnabled !== false) return active;
-    const profiles = Array.isArray(codexPlusBackendSettings.relayProfiles)
-      ? codexPlusBackendSettings.relayProfiles : [];
-    const id = String(codexPlusBackendSettings.activeRelayId || "");
-    const matches = profiles.filter((profile) => id && String(profile?.id || "") === id);
-    return matches.length === 1 && matches[0]?.relayMode === "pureApi" ? matches[0] : null;
+    return codexRemoteSessionActiveProfile();
   }
 
   function gatewayAgentDefaultSlug() {
@@ -608,9 +585,6 @@
     if (!codexPlusBackendSettingsLoaded) return "";
     const profile = codexModelCatalogActiveProfile();
     if (profile?.id !== "codex-plus-gateway") return undefined;
-    if (codexPlusBackendSettings.codexMultiInstance && codexModelCatalog.model_provider === profile.id) {
-      return codexModelCatalog.default_model;
-    }
     return codexPlusBackendSettings.activeRelayProfilePublic?.model ?? profile.model;
   };
 
@@ -1140,7 +1114,6 @@
 
   function codexPerModelContextEnabled() {
     const profile = codexRemoteSessionActiveProfile();
-    // 多开 worker 关闭供应商写入开关，但仍使用实例自己的受管目录。
     return !!window.__codexSessionDeleteBridge
       && (!!codexModelCatalog.runtimeContext || ["pureApi", "aggregate"].includes(profile?.relayMode));
   }

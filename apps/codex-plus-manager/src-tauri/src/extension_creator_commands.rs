@@ -1,6 +1,6 @@
 //! 「对话造拓展」的管理器入口：把拓展创作 MCP 接入 Codex，以及 MCP 进程本身。
 //!
-//! 接入流程与协作 MCP 共用 [`crate::agent_collaboration_commands::connect_codex`]：
+//! 通过托管 MCP 共用的事务接入 Codex：
 //! 先写 Codex++ 托管上下文（切换供应商时不会丢），再原子写 Codex live 配置，失败只回滚本条。
 //! 不造拓展时可以取消接入（条目置为 `enabled = false`），Codex 新对话就不再带上这组工具的说明。
 
@@ -22,14 +22,14 @@ pub async fn extension_creator_request(action: String) -> Result<Value, String> 
         let settings = SettingsStore::default();
         match action.as_str() {
             "status" => {}
-            "connect" => crate::agent_collaboration_commands::connect_codex(
+            "connect" => crate::managed_mcp_commands::connect_codex(
                 &extension_creator::SPEC,
                 &settings,
                 &home,
                 &executable,
                 &state_dir,
             )?,
-            "disconnect" => crate::agent_collaboration_commands::disconnect_codex(
+            "disconnect" => crate::managed_mcp_commands::disconnect_codex(
                 &extension_creator::SPEC,
                 &settings,
                 &home,
@@ -140,19 +140,13 @@ mod tests {
     }
 
     #[test]
-    fn extension_creator_coexists_with_collaboration_in_managed_context() {
+    fn extension_creator_preserves_other_managed_servers() {
         let dir = tempfile::tempdir().unwrap();
         let executable = std::env::current_exe().unwrap();
         let state_dir = dir.path().join("state");
-        let with_collaboration = codex_plus_core::agent_collaboration::integration::upsert_managed_context(
-            "[mcp_servers.other]\ncommand = 'x'\n",
-            &executable,
-            &state_dir,
-        )
-        .unwrap();
         let both = managed_mcp::upsert_managed_context(
             &extension_creator::SPEC,
-            &with_collaboration,
+            "[mcp_servers.other]\ncommand = 'x'\n",
             &executable,
             &state_dir,
         )
@@ -160,10 +154,6 @@ mod tests {
         let document: toml_edit::DocumentMut = both.parse().unwrap();
         let servers = &document["mcp_servers"];
         assert_eq!(servers["other"]["command"].as_str(), Some("x"));
-        assert_eq!(
-            servers["codex_plus_collaboration"]["args"][0].as_str(),
-            Some("--codex-plus-agent-mcp")
-        );
         assert_eq!(
             servers[extension_creator::SERVER_ID]["args"][0].as_str(),
             Some(extension_creator::MCP_FLAG)
@@ -192,7 +182,7 @@ mod tests {
 
     #[test]
     fn disconnect_disables_entry_in_managed_and_live_configuration() {
-        use crate::agent_collaboration_commands::{connect_codex, disconnect_codex};
+        use crate::managed_mcp_commands::{connect_codex, disconnect_codex};
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("codex-home");
         std::fs::create_dir(&home).unwrap();

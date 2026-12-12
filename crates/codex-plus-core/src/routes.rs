@@ -281,7 +281,6 @@ pub trait BridgeRuntimeService: Send + Sync {
     }
     async fn backend_status(&self) -> anyhow::Result<Value>;
     async fn codex_model_catalog(&self) -> anyhow::Result<Value>;
-    async fn ads(&self) -> anyhow::Result<Value>;
 }
 
 #[async_trait]
@@ -339,9 +338,6 @@ pub trait BridgeDataService: Send + Sync {
         &self,
         title: String,
     ) -> anyhow::Result<Option<SessionRef>>;
-    async fn recover_remote_control_session(&self, _thread_id: String) -> anyhow::Result<Value> {
-        anyhow::bail!("Remote Control session recovery is unavailable")
-    }
     async fn prepare_thread_provider(&self, _request: Value) -> anyhow::Result<Value> {
         Ok(json!({"status": "unavailable", "changed": false, "message": "Thread provider preparation is unavailable"}))
     }
@@ -572,36 +568,6 @@ pub async fn handle_bridge_request(
                 .map_err(anyhow::Error::from)
                 .and_then(|result| result)
         }
-        // Codex 页面里的「远程控制」页（46-remote-control-page.js）。不在拓展路由白名单里：能开关服务、管理设备。
-        // 启停要等监听线程就绪，放到阻塞线程池里跑。
-        "/remote-control" => {
-            if let Some(handler) = host_route(path) {
-                handler(payload.clone()).await
-            } else {
-                let payload = payload.clone();
-                tokio::task::spawn_blocking(move || crate::remote_control::bridge_route(&payload))
-                    .await
-                    .map_err(anyhow::Error::from)
-                    .and_then(|result| result)
-            }
-        }
-        // 同一页里的「钉钉与飞书通知」。不在拓展路由白名单里：能改机器人 Webhook、开关推送。
-        "/remote-control/robots" => {
-            if let Some(handler) = host_route(path) {
-                handler(payload.clone()).await
-            } else {
-                crate::remote_control::robots_bridge_route(&payload).await
-            }
-        }
-        // Codex 页面里的「微信连接」页（45-weixin-connect-page.js）。不在拓展路由白名单里：能扫码登录、启停连接、改微信设置。
-        // 扫码会话和运行中的连接都在管理器进程内存里，由管理器启动时登记成宿主路由（与它的 Tauri 命令共用实现）；
-        // bridge 不在管理器进程里时没有登记，照实提示，而不是报「未知路径」。
-        crate::connect::page::BRIDGE_ROUTE => match host_route(path) {
-            Some(handler) => handler(payload.clone()).await,
-            None => Err(anyhow::anyhow!(
-                "Codex++ 管理器未运行，暂时不能在 Codex 里操作微信连接；请先打开 Codex++。"
-            )),
-        },
         // Codex 页面里的「任务面板」（47-task-board-page.js）。不在拓展路由白名单里：能新建、改、删任务文件。
         "/task-board" => {
             let payload = payload.clone();
@@ -731,10 +697,8 @@ pub async fn handle_bridge_request(
             let status = ctx.runtime.backend_status().await;
             let settings = ctx.settings.get_settings().await;
             let home = ctx.settings.codex_home_dir();
-            let is_multi_instance = std::env::var_os("CODEX_PLUS_MULTI_INSTANCE").as_deref()
-                == Some(std::ffi::OsStr::new("1"));
             tokio::task::spawn_blocking(move || {
-                backend_status_value(status, settings, &home, is_multi_instance)
+                backend_status_value(status, settings, &home)
             })
             .await
             .map_err(anyhow::Error::from)
@@ -745,7 +709,6 @@ pub async fn handle_bridge_request(
         "/model-catalog/public" => ctx.runtime.codex_model_catalog().await.map(public_model_catalog_value),
         "/diagnostics/log" => diagnostic_log_value(payload.clone()),
         "/llm-proxy" => llm_proxy_value(payload.clone()).await,
-        "/ads" => ctx.runtime.ads().await,
         "/script-market/list" => ctx.runtime.script_market_list().await,
         "/script-market/install" => ctx.runtime.script_market_install(payload.clone()).await,
         // 精选 / 官方拓展包：prepare（下载校验、返回权限）→ install（用户确认后放进拓展目录）/ discard。
@@ -953,15 +916,6 @@ pub async fn handle_bridge_request(
                 .unwrap_or_default()
                 .to_string();
             archived_thread_value(ctx.data.find_archived_thread_by_title(title).await)
-        }
-        "/remote-control-session/recover" => {
-            let thread_id = payload
-                .get("thread_id")
-                .or_else(|| payload.get("threadId"))
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            ctx.data.recover_remote_control_session(thread_id).await
         }
         "/thread-provider/prepare" => {
             if payload.get("host_id").and_then(Value::as_str) != Some("local")
@@ -1380,10 +1334,6 @@ impl BridgeRuntimeService for CoreRuntimeService {
     async fn codex_model_catalog(&self) -> anyhow::Result<Value> {
         Ok(crate::model_catalog::read_codex_model_catalog().await)
     }
-
-    async fn ads(&self) -> anyhow::Result<Value> {
-        crate::ads::fetch_ad_list().await
-    }
 }
 
 struct UnavailableDataService;
@@ -1440,7 +1390,6 @@ impl BridgeDataService for UnavailableDataService {
 fn settings_payload_value(
     mut settings: BackendSettings,
     codex_app_version: String,
-    is_multi_instance: bool,
 ) -> anyhow::Result<Value> {
     let managed_session_connection = managed_session_connection(&settings);
     let active_relay_session_provider = settings.active_relay_session_provider();
@@ -1474,10 +1423,6 @@ fn settings_payload_value(
     }
     remove_named_keys(&mut value);
     if let Some(object) = value.as_object_mut() {
-        object.insert(
-            "weixinDesktopSync".to_string(),
-            serde_json::to_value(crate::connect::desktop_sync::pending())?,
-        );
         // Key 本身不回给页面，只告诉它「已配置」，设置页据此显示「已配置（留空不改）」。
         let stepwise_key_configured = object
             .remove("codexAppStepwiseApiKey")
@@ -1513,7 +1458,6 @@ fn settings_payload_value(
         object.insert("activeRelayProfilePublic".to_string(), active_relay_profile_public);
         object.insert("modelCatalogFingerprint".to_string(), Value::String(catalog_fingerprint));
         object.insert("modelCatalogSourceIdentity".to_string(), Value::String(catalog_source_identity));
-        object.insert("codexMultiInstance".to_string(), Value::Bool(is_multi_instance));
         object.insert(
             "nativeFastLocalApiConfigured".to_string(),
             Value::Bool(native_fast.native_fast_local_api_configured),
@@ -1571,9 +1515,7 @@ fn model_catalog_fingerprint(settings: &BackendSettings) -> String {
     };
     settings.relay_profiles_enabled.hash(&mut hasher);
     hash_profile(&profile, &mut hasher);
-    if profile.id == crate::gateway::apply::CODEX_GATEWAY_RELAY_ID
-        || std::env::var_os("CODEX_PLUS_MULTI_INSTANCE").as_deref() == Some(std::ffi::OsStr::new("1"))
-    {
+    if profile.id == crate::gateway::apply::CODEX_GATEWAY_RELAY_ID {
         crate::model_catalog::gateway_catalog_revision(&crate::codex_home::default_codex_home_dir())
             .hash(&mut hasher);
     }
@@ -1753,7 +1695,7 @@ mod dictation_privacy_tests {
     fn dictation_settings_bridge_removes_asr_key() {
         let mut settings = BackendSettings::default();
         settings.dictation.api_key = "fake-asr-private-key".to_string();
-        let result = settings_payload_value(settings, String::new(), false).unwrap();
+        let result = settings_payload_value(settings, String::new()).unwrap();
         assert!(result["dictation"].get("apiKey").is_none());
         assert_eq!(result["dictation"]["apiKeyConfigured"], true);
         assert!(!result.to_string().contains("fake-asr-private-key"));
@@ -1764,11 +1706,11 @@ mod dictation_privacy_tests {
         // Codex 设置页的「下一步建议服务」只拿到「已配置」，Key 本身不回页面。
         let mut settings = BackendSettings::default();
         settings.codex_app_stepwise_api_key = "fake-stepwise-private-key".to_string();
-        let result = settings_payload_value(settings, String::new(), false).unwrap();
+        let result = settings_payload_value(settings, String::new()).unwrap();
         assert!(result.get("codexAppStepwiseApiKey").is_none());
         assert_eq!(result["codexAppStepwiseApiKeyConfigured"], true);
         assert!(!result.to_string().contains("fake-stepwise-private-key"));
-        let empty = settings_payload_value(BackendSettings::default(), String::new(), false).unwrap();
+        let empty = settings_payload_value(BackendSettings::default(), String::new()).unwrap();
         assert_eq!(empty["codexAppStepwiseApiKeyConfigured"], false);
     }
 
@@ -1787,22 +1729,19 @@ mod dictation_privacy_tests {
         settings.relay_profiles[0].api_keys = vec![crate::settings::RelayApiKey {
             id: "backup".into(), name: "备用".into(), api_key: "fake-backup-secret".into(),
         }];
-        let result = settings_payload_value(settings, String::new(), false).unwrap();
+        let result = settings_payload_value(settings, String::new()).unwrap();
         assert!(result["relayProfiles"][0].get("apiKeys").is_none());
         assert!(!result.to_string().contains("fake-backup-secret"));
     }
 
     #[test]
-    fn settings_bridge_reports_multi_instance_without_enabling_relay_switching() {
+    fn lite_settings_bridge_has_no_multi_instance_override() {
         let mut settings = BackendSettings::default();
         settings.relay_profiles_enabled = false;
-        for is_multi_instance in [false, true] {
-            let result =
-                settings_payload_value(settings.clone(), String::new(), is_multi_instance).unwrap();
-            assert_eq!(result["codexMultiInstance"], is_multi_instance);
-            assert_eq!(result["relayProfilesEnabled"], false);
-            assert!(result["managedSessionConnection"].is_null());
-        }
+        let result = settings_payload_value(settings, String::new()).unwrap();
+        assert!(result.get("codexMultiInstance").is_none());
+        assert_eq!(result["relayProfilesEnabled"], false);
+        assert!(result["managedSessionConnection"].is_null());
     }
 
     #[test]
@@ -1813,15 +1752,19 @@ mod dictation_privacy_tests {
         std::fs::write(home.path().join("config.toml"),
             "model_catalog_json = 'model-catalogs/codex-plus-gateway.json'\n").unwrap();
         let mut settings = BackendSettings::default();
-        settings.active_relay_id = "previous-direct-provider".into();
-        settings.relay_profiles_enabled = false;
-        settings.settings_revision = "worker-snapshot".into();
-        let status = |is_multi_instance| {
-            backend_status_value(Ok(json!({"status":"ok"})), Ok(settings.clone()), home.path(), is_multi_instance).unwrap()
+        settings.settings_revision = "snapshot".into();
+        let status = |gateway: bool| {
+            let mut current = settings.clone();
+            if gateway {
+                current.active_relay_id = crate::gateway::apply::CODEX_GATEWAY_RELAY_ID.into();
+            } else {
+                current.active_relay_id = "previous-direct-provider".into();
+            }
+            backend_status_value(Ok(json!({"status":"ok"})), Ok(current), home.path()).unwrap()
         };
         std::fs::write(&path, r#"{"models":[{"slug":"old"}]}"#).unwrap();
         let before = status(true);
-        assert_eq!(status(false)["settingsRevision"], "worker-snapshot");
+        assert_eq!(status(false)["settingsRevision"], "snapshot");
         let metadata = std::fs::metadata(&path).unwrap();
         let modified = metadata.modified().unwrap();
         assert_eq!(status(true), before);
@@ -1831,7 +1774,7 @@ mod dictation_privacy_tests {
         assert_eq!(updated.modified().unwrap(), modified);
         assert_eq!(updated.len(), metadata.len());
         assert_ne!(status(true)["settingsRevision"], before["settingsRevision"]);
-        assert_eq!(status(false)["settingsRevision"], "worker-snapshot");
+        assert_eq!(status(false)["settingsRevision"], "snapshot");
     }
 
     #[test]
@@ -1840,7 +1783,7 @@ mod dictation_privacy_tests {
         settings.enhancements_enabled = false;
         settings.dictation.enabled = true;
         settings.dictation.api_key = "fake-asr-private-key".to_string();
-        let result = settings_payload_value(settings.clone(), String::new(), false).unwrap();
+        let result = settings_payload_value(settings.clone(), String::new()).unwrap();
         assert_eq!(result["dictation"]["enabled"], false);
         assert_eq!(result["dictation"]["apiKeyConfigured"], true);
         assert!(settings.dictation.enabled);
@@ -1854,18 +1797,13 @@ async fn settings_value(
 ) -> anyhow::Result<Value> {
     let settings = result?;
     let codex_app_version = ctx.settings.codex_app_version().await.unwrap_or_default();
-    settings_payload_value(
-        settings,
-        codex_app_version,
-        std::env::var_os("CODEX_PLUS_MULTI_INSTANCE").as_deref() == Some(std::ffi::OsStr::new("1")),
-    )
+    settings_payload_value(settings, codex_app_version)
 }
 
 fn backend_status_value(
     status: anyhow::Result<Value>,
     settings: anyhow::Result<BackendSettings>,
     home: &std::path::Path,
-    is_multi_instance: bool,
 ) -> anyhow::Result<Value> {
     let mut status = status?;
     if let Some(object) = status.as_object_mut() {
@@ -1880,8 +1818,7 @@ fn backend_status_value(
         let revision = settings
             .as_ref()
             .map(|settings| {
-                // 多开实例的设置独立保存，但 Agent 发布的网关目录仍可更新。
-                if (settings.active_relay_id == crate::gateway::apply::CODEX_GATEWAY_RELAY_ID || is_multi_instance)
+                if settings.active_relay_id == crate::gateway::apply::CODEX_GATEWAY_RELAY_ID
                     && let Some(catalog_revision) = crate::model_catalog::gateway_catalog_revision(home)
                 {
                     return format!("{}:{catalog_revision:016x}", settings.settings_revision);
@@ -1890,18 +1827,6 @@ fn backend_status_value(
             })
             .unwrap_or_default();
         object.insert("settingsRevision".to_string(), Value::from(revision));
-        match crate::connect::desktop_sync::revision(home) {
-            Ok(Some(revision)) => {
-                object.insert("weixinDesktopSyncRevision".to_string(), Value::from(revision));
-            }
-            Ok(None) => {}
-            Err(error) => {
-                let _ = crate::diagnostic_log::append_diagnostic_log(
-                    "weixin.desktop_sync_revision_failed",
-                    json!({"error": error.to_string()}),
-                );
-            }
-        }
     }
     Ok(status)
 }

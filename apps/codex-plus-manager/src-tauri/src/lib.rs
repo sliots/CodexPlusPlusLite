@@ -1,4 +1,4 @@
-mod agent_collaboration_commands;
+mod managed_mcp_commands;
 mod extension_creator_commands;
 mod deepseek_tools_commands;
 mod image_mcp_commands;
@@ -20,15 +20,11 @@ mod global_dictation;
 pub mod install;
 mod lightweight;
 mod provider_lookup_commands;
-mod remote_control_commands;
-mod remote_control_worker;
 mod runtime_health;
 mod session_retention;
 mod skill_backup_usage;
 mod tray_panel;
 mod shutdown_watchdog;
-pub mod weixin_connect_bridge;
-pub mod dream_skin_bridge;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -39,7 +35,7 @@ use tauri::{Emitter, Manager, WindowEvent};
 pub(crate) const TRAY_ID: &str = "codex_plus_tray";
 /// 主窗口的标签。轻量模式下主窗口会被销毁、按需重建（#2677），统一按这个标签查找。
 pub(crate) const MAIN_WINDOW_LABEL: &str = "main";
-/// 主窗口按需重建时加载的页面（启动时的 `?showUpdate=1` 只在首次启动用）。
+/// 主窗口按需重建时加载的页面。
 const MAIN_WINDOW_URL: &str = "/index.html";
 
 static APP_EXITING: AtomicBool = AtomicBool::new(false);
@@ -50,7 +46,7 @@ const SHUTDOWN_WATCHDOG: u64 = 10;
 const TRAY_MENU_SHOW: &str = "tray_show_main";
 const TRAY_MENU_QUIT: &str = "tray_quit_app";
 const MANAGER_NAVIGATION_EVENT: &str = "manager-navigation-requested";
-/// 网页链接存下待确认的供应商导入 / 一键换肤后通知界面读取。
+/// 网页链接存下待确认的供应商导入后通知界面读取。
 const PENDING_IMPORT_CHANGED_EVENT: &str = "manager-pending-import-changed";
 /// 主窗口 / 托盘面板隐藏或显示时通知前端暂停或恢复轮询（#3623）。
 pub(crate) const WINDOW_VISIBILITY_EVENT: &str = "codex-plus-window-visibility";
@@ -76,10 +72,6 @@ fn record_shutdown_entry(event: &'static str, detail: serde_json::Value) {
     shutdown_watchdog::record_best_effort(move || {
         let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(event, detail);
     });
-}
-
-pub fn run_agent_collaboration_mcp(args: &[std::ffi::OsString]) -> anyhow::Result<()> {
-    agent_collaboration_commands::run_mcp(args)
 }
 
 /// Codex 钩子分发：`--codex-plus-hook <事件>`，由 Codex 在对应时机经 shell 调用。
@@ -221,22 +213,16 @@ pub fn run_computer_use_cli(args: &[std::ffi::OsString]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Codex 拓展页的「社区 / 我发布的 / dsh 插件」分栏、Codex 里的「微信连接」页与「皮肤」分区：实现在管理器里，
+/// Codex 拓展页的「社区 / 我发布的 / dsh 插件」分栏：实现在管理器里，
 /// 经 helper 桥接分发给页面。helper 跑在本进程里，登记一次即可。
 fn register_codex_bridge_routes() {
     use codex_plus_core::routes::{HostRouteHandler, register_host_route};
     let community: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(extension_community_commands::bridge_request(payload)));
     let published: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(extension_publish_commands::bridge_request(payload)));
     let dsh: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(dsh_plugin_commands::bridge_request(payload)));
-    // 扫码会话和运行中的微信连接都在本进程内存里，与管理器微信页共用同一组命令函数。
-    let weixin: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(weixin_connect_bridge::bridge_request(payload)));
     register_host_route("/extension-market/community", community);
     register_host_route("/extension-market/published", published);
     register_host_route("/extension-market/dsh", dsh);
-    register_host_route(codex_plus_core::connect::page::BRIDGE_ROUTE, weixin);
-    // 皮肤只在 Codex 里有界面：主题库、市场、激活、恢复都调管理器原来的命令函数。
-    let dream_skin: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(dream_skin_bridge::bridge_request(payload)));
-    register_host_route("/dream-skin", dream_skin);
 }
 
 pub fn run() {
@@ -269,31 +255,6 @@ pub fn run() {
             }
         }
     }
-    // 清理以前自动更新留在 app 同级目录里的 .codex-plus-update-<uuid> 残留（#2774）。
-    // 删旧 app 备份要些时间，放后台线程；刚由旧版 helper 完成的更新会在 helper 退出后补跑清掉。
-    // 失败只记诊断日志，不影响启动。
-    #[cfg(target_os = "macos")]
-    std::thread::spawn(codex_plus_core::update::macos::cleanup_stale_update_transactions);
-    // 已经装上的版本不再需要安装包：删掉 updates/ 里不高于当前版本的安装包（#3094）。
-    std::thread::spawn(|| {
-        let removed = codex_plus_core::update::prune_installed_installers(
-            &codex_plus_core::paths::default_app_state_dir().join("updates"),
-            codex_plus_core::version::VERSION,
-        );
-        if !removed.is_empty() {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "update.installers_pruned",
-                serde_json::json!({
-                    "count": removed.len(),
-                    "files": removed
-                        .iter()
-                        .filter_map(|path| path.file_name())
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .collect::<Vec<_>>(),
-                }),
-            );
-        }
-    });
     // Codex++ 重启后在原端口恢复 Claude 仍挂接着的本地代理（后台做，不阻塞启动）。
     std::thread::spawn(|| {
         match codex_plus_core::claude_local_backend::resume_attached_proxy() {
@@ -319,19 +280,7 @@ pub fn run() {
         codex_plus_core::launcher::set_http_body_limit_bytes(
             settings.helper_max_request_body_bytes(),
         );
-        if let Err(error) = codex_plus_core::dream_skin::sync_default_dream_skin_base_theme(
-            settings.enhancements_enabled
-                && settings.codex_app_dream_skin_enabled
-                && !settings.codex_app_dream_skin_paused,
-            &settings.codex_app_dream_skin_theme_config,
-        ) {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "manager.dream_skin_base_theme_sync_failed",
-                serde_json::json!({ "message": error.to_string() }),
-            );
-        }
     }
-    let show_update = commands::startup_should_show_update();
     let autostart = std::env::args().any(|arg| arg == "--autostart");
     let start_minimized = autostart && codex_plus_core::watcher::watcher_start_minimized();
     let start_codex_at_login = autostart && codex_plus_core::watcher::watcher_start_codex();
@@ -339,13 +288,8 @@ pub fn run() {
     let app_result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            let url = if show_update {
-                "/index.html?showUpdate=1"
-            } else {
-                MAIN_WINDOW_URL
-            };
             lightweight::install_ready_listener(app.handle());
-            build_main_window(app.handle(), url, !start_minimized)?;
+            build_main_window(app.handle(), MAIN_WINDOW_URL, !start_minimized)?;
             install_tray(app)?;
             gateway_commands::set_app_handle(app.handle().clone());
             // Codex 钩子的分发条目里写的是程序绝对路径：程序换了位置（更新、换安装目录）后
@@ -378,9 +322,6 @@ pub fn run() {
             start_window_activation_listener(app.handle().clone());
             // Computer Use 操作后台应用时的悬浮预览（同 Codex 的画中画）。
             cu_pip::start(app.handle().clone());
-            commands::start_weixin_connect_from_saved_settings();
-            // 远程控制（默认关闭）：打开过就随管理器启动。
-            remote_control_commands::start_from_saved_state_in_background();
             commands::resume_existing_codex_background(
                 app.handle().clone(),
                 start_codex_at_login || start_codex_on_open,
@@ -403,7 +344,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            agent_collaboration_commands::agent_collaboration_request,
             dsh_plugin_commands::dsh_plugins_request,
             extension_community_commands::extension_community_request,
             extension_publish_commands::extension_publish_request,
@@ -412,17 +352,10 @@ pub fn run() {
             deepseek_tools_commands::deepseek_tools_request,
             image_mcp_commands::image_mcp_request,
             commands::backend_version,
-            commands::startup_options,
             commands::consume_pending_manager_navigation,
             commands::load_overview,
             commands::codex_app_running,
             commands::launch_codex_plus,
-            commands::launch_codex_multi_instance,
-            commands::list_codex_multi_instances,
-            commands::stop_codex_multi_instance,
-            commands::restart_codex_multi_instance,
-            commands::list_codex_multi_instance_options,
-            commands::set_codex_multi_instance_windows_sandbox,
             commands::get_full_access_lock_status,
             commands::set_full_access_lock,
             commands::restart_codex_plus,
@@ -430,8 +363,6 @@ pub fn run() {
             commands::load_settings,
             config_doctor_commands::config_doctor_request,
             codex_wsl_sync_commands::codex_wsl_sync_request,
-            remote_control_commands::remote_control_request,
-            remote_control_commands::chat_robot_request,
             commands::load_request_logs,
             commands::load_request_flow,
             commands::clear_request_logs,
@@ -603,22 +534,8 @@ pub fn run() {
             lightweight::set_lightweight_mode_enabled,
             lightweight::main_window_prepare,
             lightweight::main_window_release_when_hidden,
-            commands::weixin_connect_qr_start,
-            commands::weixin_connect_qr_status,
-            commands::weixin_connect_catalog,
-            commands::weixin_connect_projects,
-            commands::weixin_connect_reset_session,
-            commands::weixin_connect_status,
-            commands::weixin_connect_start,
-            commands::weixin_connect_stop,
-            commands::find_desktop_codex_cli,
             commands::query_builtin_model_metadata,
             commands::builtin_model_metadata_index,
-            commands::restore_dream_skin,
-            commands::load_pending_dream_skin_community,
-            commands::confirm_pending_dream_skin_community,
-            commands::dismiss_pending_dream_skin_community,
-            dream_skin_bridge::activate_installed_dream_skin_theme,
             commands::load_ccs_providers,
             commands::import_ccs_providers,
             commands::load_magpie_providers,
@@ -649,7 +566,6 @@ pub fn run() {
             commands::sync_providers_now,
             commands::load_provider_sync_recovery,
             commands::recover_provider_sync,
-            commands::load_ads,
             commands::refresh_script_market,
             commands::list_native_installed_plugins,
             commands::refresh_plugin_market,
@@ -700,10 +616,6 @@ pub fn run() {
             commands::delete_skill_repo,
             commands::open_external_url,
             commands::repair_shortcuts,
-            commands::check_update,
-            commands::skip_update_version,
-            commands::perform_update,
-            commands::download_update,
             commands::load_watcher_state,
             commands::set_watcher_enabled,
             commands::set_watcher_start_minimized,
@@ -808,10 +720,6 @@ pub fn run() {
                     let app = app_handle.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         session_retention::wait_for_mutations();
-                        // 退出前先等待自有 CLI 任务清理，避免进程退出后遗留执行器。
-                        tauri::async_runtime::block_on(
-                            codex_plus_core::agent_collaboration::executor::shutdown_owned_tasks(),
-                        );
                         if let Err(error) = codex_plus_launcher::shutdown() {
                             let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
                                 "app.shutdown_failed",
@@ -823,8 +731,6 @@ pub fn run() {
                         gateway_commands::restore_for_exit();
                         codex_plus_core::claude_local_backend::stop_backend();
                         codex_plus_core::resident_helper::stop_resident_helper();
-                        // 远程控制服务停掉侧车 app-server，别留孤儿进程。
-                        codex_plus_core::remote_control::shutdown();
                         SHUTDOWN_COMPLETE.store(true, Ordering::SeqCst);
                         app.exit(0);
                     });
@@ -834,9 +740,9 @@ pub fn run() {
             match event {
                 tauri::RunEvent::Opened { urls } => {
                     for url in urls {
-                        if handle_dream_skin_url(url.as_str()) || handle_extension_install_url(url.as_str()) || handle_provider_import_url(url.as_str()) {
+                        if handle_extension_install_url(url.as_str()) || handle_provider_import_url(url.as_str()) {
                             show_main_window(app_handle);
-                            // 界面收到后读一次待确认导入 / 一键换肤并弹确认框（不再轮询）。
+                            // 界面收到后读一次待确认导入并弹确认框（不再轮询）。
                             let _ = app_handle.emit(PENDING_IMPORT_CHANGED_EVENT, ());
                         }
                     }
@@ -917,28 +823,6 @@ pub fn handle_provider_import_url(url: &str) -> bool {
                 serde_json::json!({
                     "error": error.to_string()
                 }),
-            );
-            false
-        }
-    }
-}
-
-pub fn handle_dream_skin_url(url: &str) -> bool {
-    if !url.starts_with("dreamskin://") {
-        return false;
-    }
-    match codex_plus_core::dream_skin_community::save_pending_community_link(url) {
-        Ok(version_id) => {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "manager.dream_skin_link.pending",
-                serde_json::json!({ "versionId": version_id }),
-            );
-            true
-        }
-        Err(error) => {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "manager.dream_skin_link.failed",
-                serde_json::json!({ "error": error.to_string() }),
             );
             false
         }

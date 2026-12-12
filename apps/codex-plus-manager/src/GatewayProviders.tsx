@@ -85,7 +85,6 @@ import { takeGatewayJump, useGatewayViewState } from "./gateway-store";
 import { useEscapeLayer } from "./use-escape-layer";
 import { useModalShell } from "./use-modal-shell";
 import { MAGPIE_UPSTREAM_ID, togglePoolPick } from "./third-party-import-model";
-import { useSponsorPresets } from "./sponsor-store";
 
 /** 计算删除共享池供应商时受影响的 Agent 绑定与自定义模型组（无影响时返回空串）。 */
 export function poolProviderDeleteImpact(payload: GatewayPayload | null | undefined, entry: GatewayPoolEntry | null | undefined): string {
@@ -1458,8 +1457,7 @@ function ProviderCatalog({
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("all");
   const [importing, setImporting] = useState(false);
-  const sponsors = useSponsorPresets();
-  const presets = useMemo(() => gatewayPresets(sponsors), [sponsors]);
+  const presets = useMemo(() => gatewayPresets(), []);
   const needle = query.trim().toLowerCase();
   const hit = (...values: string[]) => !needle || values.some((value) => value.toLowerCase().includes(needle));
   const presetItems = (section: PresetSection): CatalogItem[] => presets
@@ -1510,7 +1508,6 @@ function ProviderCatalog({
       onClick: () => onLogin(item.kind),
     }));
   const allSections: Array<{ key: string; tabLabel: string; title: string; hint: string; items: CatalogItem[] }> = [
-    { key: "sponsor", tabLabel: t("赞助商"), title: t("赞助商"), hint: t("支持 Codex++ 的服务商"), items: presetItems("sponsor") },
     { key: "subscription", tabLabel: t("订阅登录"), title: t("订阅"), hint: t("登录即可，无需密钥；与 Codex 自己的登录互不影响"), items: subscriptions },
     { key: "vendor", tabLabel: t("模型厂商"), title: t("模型厂商"), hint: t("模型厂商的 API"), items: presetItems("vendor") },
     { key: "relay", tabLabel: t("中转"), title: t("中转"), hint: t("一个密钥用多家模型"), items: presetItems("relay") },

@@ -133,18 +133,12 @@ export const MANAGER_DATA_SOURCES: Record<string, { command: string; args: (para
   gatewayQuota: publicData("gatewayQuota"),
   installedSkills: publicData("installedSkills"),
   installedPlugins: publicData("installedPlugins"),
-  agentCollaboration: publicData("agentCollaboration"),
 };
 
 function publicData(name: string) {
   return {
     command: "extension_manager_data",
-    args: (params: Record<string, unknown>) => ({
-      name,
-      params: name === "agentCollaboration"
-        ? { limit: Math.min(200, Math.max(1, Math.floor(numberParam(params.limit) ?? 50))) }
-        : {},
-    }),
+    args: () => ({ name, params: {} }),
   };
 }
 

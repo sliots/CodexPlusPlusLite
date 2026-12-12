@@ -465,17 +465,12 @@
   const codexPlusSidebarNavId = "codex-plus-sidebar-nav";
   const codexPlusPageClass = "codex-plus-page-overlay";
   // 新版 Codex 在最左侧多出一条导航图标栏（navigation rail）。
-  // 三个入口分别挂进去：Codex++ 主页、「拓展」（原用户脚本）和「推荐内容」。
+  // 图标栏提供 Codex++ 主页、任务面板和拓展三个入口。
   // 三者各自是一个独立页面，不再作为弹窗里的二级 tab。
   const codexPlusRailNavId = "codex-plus-rail-nav";
   const codexPlusRailExtensionsId = "codex-plus-rail-extensions";
-  const codexPlusRailSponsorId = "codex-plus-rail-sponsor";
   // 「供应商」：在 Codex 里直接增删改切 Codex 的供应商（43-provider-page.js）。
   const codexPlusRailProviderId = "codex-plus-rail-provider";
-  // 「远程控制」：在 Codex 里开关远程控制、给手机配对、管理设备（45-remote-control-page.js）。
-  const codexPlusRailRemoteId = "codex-plus-rail-remote";
-  // 「微信连接」：在 Codex 里扫码登录、启停微信连接、改常用设置（45-weixin-connect-page.js）。
-  const codexPlusRailWeixinId = "codex-plus-rail-weixin";
   // 「任务面板」：记下要做什么、看清每件事到了哪一步（47-task-board-page.js）。
   const codexPlusRailTasksId = "codex-plus-rail-tasks";
   const codexPlusRailPluginMarketId = "codex-plus-rail-plugin-market";
@@ -483,10 +478,7 @@
   const codexPlusRailSelector = "nav[data-app-navigation-rail]";
   const codexPlusRailDestinationSelector = "[data-sidebar-destination]";
   const codexPlusExtensionsTab = "extensions";
-  const codexPlusSponsorTab = "sponsor";
   const codexPlusProviderTab = "provider";
-  const codexPlusRemoteControlTab = "remote-control";
-  const codexPlusWeixinConnectTab = "weixin-connect";
   const codexPlusTaskBoardTab = "task-board";
   // Codex 的界面缩放是给内层布局节点设 CSS zoom，不是改 documentElement。
   // 我们的 overlay 挂在 body 下、落在那棵缩放子树之外，只能自己读这个变量跟随。
@@ -509,7 +501,6 @@
   const codexAppServerModelRequestPatchVersion = "51";
   const codexAppServerClientCaptureMarker = "AppServerRequestClient is missing a message dispatcher";
   const codexAppServerClientCaptureAnchor = "async sendRequest(";
-  const codexRemoteSessionRecoveryVersion = "8";
   const codexPluginMarketplaceUnlockVersion = "17";
   const codexThreadScrollMaxEntries = 120;
   const codexThreadScrollAnchorBlocks = "p, pre, li, h1, h2, h3, h4, h5, h6, table, blockquote";
@@ -523,9 +514,6 @@
   const codexThreadScrollRouteHooksVersion = "dispatcher:3";
   const codexThreadScrollListenerVersion = "6";
   const codexThreadScrollUserIntentVersion = "dispatcher:2";
-  const codexPlusDreamSkinStyleId = "codex-dream-skin-style";
-  const codexPlusDreamSkinPlatform = String(window.__CODEX_PLUS_DREAM_SKIN_PLATFORM__ || "macos");
-  const codexPlusDreamSkinRevision = String(window.__CODEX_PLUS_DREAM_SKIN_REVISION__ || "1");
   clearTimeout(window.__codexThreadScrollSaveTimer);
   window.__codexThreadScrollSaveTimer = null;
   (window.__codexThreadScrollRestoreTimers || []).forEach((timer) => clearTimeout(timer));
@@ -876,10 +864,7 @@
       typeof codexPlusSidebarNavId === "string" ? `#${codexPlusSidebarNavId}` : null,
       typeof codexPlusRailNavId === "string" ? `#${codexPlusRailNavId}` : null,
       typeof codexPlusRailExtensionsId === "string" ? `#${codexPlusRailExtensionsId}` : null,
-      typeof codexPlusRailSponsorId === "string" ? `#${codexPlusRailSponsorId}` : null,
       typeof codexPlusRailProviderId === "string" ? `#${codexPlusRailProviderId}` : null,
-      typeof codexPlusRailRemoteId === "string" ? `#${codexPlusRailRemoteId}` : null,
-      typeof codexPlusRailWeixinId === "string" ? `#${codexPlusRailWeixinId}` : null,
       typeof codexPlusRailTasksId === "string" ? `#${codexPlusRailTasksId}` : null,
       typeof capacityAutoRetryChipId === "string" ? `#${capacityAutoRetryChipId}` : null,
     ].filter(Boolean).join(", ");

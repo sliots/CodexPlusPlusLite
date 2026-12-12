@@ -926,164 +926,20 @@ fn rejects_cdp_websocket_with_wrong_scheme_or_missing_port() {
 }
 
 #[test]
-fn injection_script_installs_dream_skin_from_backend_settings() {
-    let mut settings = codex_plus_core::settings::BackendSettings {
-        codex_app_dream_skin_enabled: true,
-        codex_app_dream_skin_paused: false,
-        codex_app_dream_skin_theme_config: codex_plus_core::settings::DreamSkinThemeConfig {
-            name: "Upstream Theme".to_string(),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    settings
-        .codex_app_dream_skin_theme_config
-        .extra_fields
-        .insert(
-            "companion".to_string(),
-            serde_json::json!({
-                "dataUrl": "data:image/webp;base64,UklGRg==",
-                "width": 96,
-                "side": "right"
-            }),
-        );
-    let script = assets::injection_script_with_settings(57321, &settings);
-
-    assert!(script.contains("dreamSkinEnabled: \"codexAppDreamSkinEnabled\""));
-    assert!(script.contains("dreamSkinPaused: \"codexAppDreamSkinPaused\""));
-    assert!(script.contains("dreamSkinThemeConfig: \"codexAppDreamSkinThemeConfig\""));
-    assert!(script.contains("dreamSkinImagePath: \"codexAppDreamSkinImagePath\""));
-    assert!(!script.contains("window.__CODEX_PLUS_DREAM_SKIN_STYLES__ ="));
-    assert!(!script.contains("window.__CODEX_PLUS_DREAM_SKIN_CSS__"));
-    assert!(script.contains("window.__CODEX_PLUS_DREAM_SKIN_PLATFORM__"));
-    assert!(script.contains("window.__CODEX_PLUS_DREAM_SKIN_REVISION__"));
-    assert!(script.contains("window.__CODEX_PLUS_DREAM_SKIN_ART__"));
-    assert!(script.contains(if cfg!(windows) {
-        "data:image/jpeg;base64,"
-    } else {
-        "data:image/png;base64,"
-    }));
-    assert!(script.contains("codex-dream-skin-style"));
-    assert!(script.contains("codex-dream-skin-chrome"));
-    assert!(script.contains("URL.createObjectURL(new Blob"));
-    assert!(script.contains("URL.revokeObjectURL(state.artUrl)"));
-    assert!(!script.contains("/dream-skin/image?v="));
-    assert!(script.contains("window.__CODEX_PLUS_EXTERNAL_DREAM_SKIN_RUNTIME__ = true"));
-    assert!(script.contains("window.__CODEX_PLUS_CLEAR_DREAM_SKIN__?.();"));
-    assert!(script.contains("window.__CODEX_PLUS_DREAM_SKIN_TARGET_ENGINE__"));
-    assert!(script.contains("state.version = `codex-plus:"));
-    assert!(!script.contains("state.observer?.disconnect?.()"));
-    assert!(!script.contains("if (state.timer) clearInterval(state.timer)"));
-    assert!(script.contains("window.__CODEX_PLUS_DREAM_SKIN_PAYLOAD_SIGNATURE__"));
-    assert!(script.contains("window.__CODEX_PLUS_DREAM_SKIN_THEME__"));
-    assert!(script.contains("data:image/webp;base64,UklGRg=="));
-    assert!(script.contains("codex-dream-skin-companion"));
-    assert!(script.contains("removeDreamSkinCompanion"));
-    if cfg!(windows) {
-        assert!(script.contains("data-dream-skin=\\\"active\\\""));
-        assert!(!script.contains("薛凯琪专属定制皮肤"));
-    }
-    assert!(script.contains(".group\\\\/home-suggestions"));
-    assert!(script.contains("--dream-skin-art"));
-    assert!(script.contains("--dream-art"));
-    assert!(script.contains("function refreshDreamSkin()"));
-    // 外部运行时：设置读到且明确关闭 / 暂停才清理；没读到时不清理（#2680）。
-    assert!(script.contains("function dreamSkinRefreshAction("));
-    assert!(script.contains(
-        "if (backendLoaded) return enabled && !paused ? \"ensure\" : \"cleanup\";"
-    ));
-    assert!(script.contains("if (action === \"cleanup\") {"));
-    assert!(script.contains("window.__CODEX_PLUS_DREAM_SKIN_RUNTIME_REVISION__"));
-    assert!(script.contains("window.__CODEX_PLUS_DREAM_SKIN_ART_SIGNATURE__"));
-    assert!(!script.contains(
-        "attributeFilter: [\"class\", \"data-theme\", \"data-appearance\", \"data-color-mode\", \"style\"]"
-    ));
-    assert!(script.contains("codexAppDreamSkinEnabled"));
-    assert!(script.contains("codexAppDreamSkinPaused"));
-    assert!(script.contains("codexAppDreamSkinThemeConfig"));
-    assert!(script.contains("Upstream Theme"));
-    assert!(script.contains("codexAppDreamSkinImagePath"));
-    assert!(script.contains("const STATE_KEY = \"__CODEX_DREAM_SKIN_STATE__\""));
-    assert!(!script.contains("artDataUrl.slice(-64)"));
-    assert!(!script.contains("luckyGod:"));
-}
-
-#[test]
-fn dream_skin_live_update_script_excludes_the_full_renderer_runtime() {
-    let settings = codex_plus_core::settings::BackendSettings {
-        codex_app_dream_skin_enabled: true,
-        codex_app_dream_skin_theme_config: codex_plus_core::settings::DreamSkinThemeConfig {
-            name: "Lightweight Theme".to_string(),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-
-    let probe = assets::dream_skin_live_update_probe_script();
-    let update = assets::dream_skin_live_update_script(&settings, true);
-    let metadata_only_update = assets::dream_skin_live_update_script(&settings, false);
-    let full = assets::injection_script_with_settings(57321, &settings);
-
-    assert!(probe.contains("__CODEX_PLUS_DREAM_SKIN_RUNTIME_REVISION__"));
-    assert!(probe.contains("payloadSignature"));
-    assert!(probe.contains("__CODEX_DREAM_SKIN_STATE__"));
-    assert!(probe.contains("__CODEX_GLASS_VISION_SKIN_STATE__"));
-    assert!(update.contains("Lightweight Theme"));
-    assert!(update.contains("__CODEX_PLUS_DREAM_SKIN_ART_SIGNATURE__"));
-    assert!(update.contains(if cfg!(windows) {
-        "data:image/jpeg;base64,"
-    } else {
-        "data:image/png;base64,"
-    }));
-    assert!(!metadata_only_update.contains("base64,"));
-    assert!(!update.contains("__CODEX_PLUS_SPONSOR_IMAGES__"));
-    assert!(!update.contains("__codexSessionDeleteObserver"));
-    assert!(!update.contains("function refreshDreamSkin()"));
-    assert!(metadata_only_update.len() < full.len());
-}
-
-#[test]
-fn dream_skin_style_presets_select_their_original_target_engines() {
-    for (id, expected_engine) in [
-        ("caishen-lite", "dream-skin"),
-        ("preset-midnight-aurora", "cidala-tiger"),
-        ("codex-snow-skin", "snow"),
-        ("glass-vision", "glass-vision"),
+fn lite_injection_excludes_retired_features() {
+    let script = assets::injection_script(57321);
+    for marker in [
+        "ads.codexpp.cc",
+        "directFetchCodexPlusAds",
+        "/remote-control",
+        "/weixin-connect",
+        "dreamskin://",
+        "codexAppDreamSkinEnabled",
+        "codexRemoteSessionStartedThreadId",
     ] {
-        let settings = codex_plus_core::settings::BackendSettings {
-            codex_app_dream_skin_enabled: true,
-            codex_app_dream_skin_theme_config: codex_plus_core::settings::DreamSkinThemeConfig {
-                id: id.to_string(),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let script = assets::dream_skin_live_update_script(&settings, true);
-
-        assert!(
-            script.contains(&format!(
-                "window.__CODEX_PLUS_DREAM_SKIN_TARGET_ENGINE__ = \"{expected_engine}\""
-            )),
-            "wrong target engine for {id}"
-        );
-        assert!(!script.contains("__DREAM_"));
-        assert!(!script.contains("__GLASS_VISION_"));
+        assert!(!script.contains(marker), "unexpected renderer code: {marker}");
     }
-}
-
-#[test]
-fn dream_skin_bundles_a_real_default_image() {
-    let (content_type, image) = assets::dream_skin_default_image();
-
-    if cfg!(windows) {
-        assert_eq!(content_type, "image/jpeg");
-        assert!(image.len() > 600_000);
-        assert_eq!(&image[..3], b"\xFF\xD8\xFF");
-    } else {
-        assert_eq!(content_type, "image/png");
-        assert!(image.len() > 1_000_000);
-        assert_eq!(&image[..8], b"\x89PNG\r\n\x1a\n");
-    }
+    assert!(script.contains("installCodexExtensionEventBridge"));
 }
 
 #[test]
@@ -1094,17 +950,6 @@ fn injection_script_marks_diagnostic_build_and_reports_script_loaded() {
     assert!(script.contains(codex_plus_core::assets::DIAGNOSTIC_BUILD_ID));
     assert!(script.contains("script_loaded"));
     assert!(script.contains("data-codex-plus-build"));
-}
-
-#[test]
-fn injection_script_fetches_ads_without_bridge() {
-    let script = assets::injection_script(57321);
-
-    assert!(script.contains("directFetchCodexPlusAds"));
-    assert!(script.contains("cacheBustCodexPlusAdUrl"));
-    assert!(script.contains("Date.now()"));
-    assert!(script.contains("ads.codexpp.cc/ads.json"));
-    assert!(!script.contains("codexPlusAds = normalizeCodexPlusAds(await postJson(\"/ads\", {}));"));
 }
 
 #[test]
@@ -3724,38 +3569,7 @@ fn injection_script_preserves_native_tiers_and_shared_provider_contracts() {
         "vendor_alpha"
     );
     assert_eq!(cases["appServerProviderOverride"], "vendor_alpha");
-    assert_eq!(cases["directThreadStartedId"], "thread-mobile-direct");
-    assert_eq!(cases["nestedThreadStartedId"], "thread-mobile-nested");
-    assert_eq!(
-        cases["browserUseRouteThreadId"],
-        "thread-mobile-browser-route"
-    );
-    assert_eq!(cases["inactiveBrowserUseUnscheduled"], true);
-    assert_eq!(cases["remoteRecoveryScheduled"], true);
-    assert_eq!(cases["remoteRecoveryThreadId"], "thread-mobile-notify");
-    assert_eq!(cases["remoteRecoveryCallCountAfterSuccess"], 1);
-    assert_eq!(cases["remoteRecoveryDispatcherInstalled"], true);
-    assert_eq!(
-        cases["remoteRecoveryDispatcherThreadId"],
-        "thread-mobile-dispatcher"
-    );
-    assert_eq!(
-        cases["remoteRecoveryBrowserUseDispatcherThreadId"],
-        "thread-mobile-browser-dispatcher"
-    );
-    assert_eq!(
-        cases["remoteRecoveryOutboundRouteThreadId"],
-        "thread-mobile-browser-outbound"
-    );
-    assert_eq!(cases["remoteRecoveryListenerInstalled"], true);
-    assert_eq!(
-        cases["remoteRecoveryViewEventThreadId"],
-        "thread-mobile-view-event"
-    );
-    assert_eq!(cases["remoteRecoveryRetried"], true);
-    assert_eq!(cases["remoteRecoveryRetryAttempts"], json!([0, 1]));
     assert_eq!(cases["openAiSessionProviderUnchanged"], true);
-    assert_eq!(cases["openAiRecoveryUnscheduled"], true);
     assert_eq!(cases["openAiPatchRemainsInstalled"], true);
     assert_eq!(cases["openAiNormalizationDisabled"], true);
     assert_eq!(cases["refreshedCustomProviderOverride"], "refreshed_vendor");
@@ -3766,7 +3580,6 @@ fn injection_script_preserves_native_tiers_and_shared_provider_contracts() {
     assert_eq!(cases["syncDisabledModelAbsent"], true);
     assert_eq!(cases["failedRefreshProviderUnchanged"], "openai");
     assert_eq!(cases["missingActiveProviderUnchanged"], true);
-    assert_eq!(cases["missingActiveRecoveryUnscheduled"], true);
     assert_eq!(cases["pureApiThreadStartProvider"], "custom");
     assert_eq!(cases["pureApiThreadResumeProvider"], "custom");
     assert_eq!(cases["pureApiNativeResumePreserved"], true);
@@ -3775,7 +3588,6 @@ fn injection_script_preserves_native_tiers_and_shared_provider_contracts() {
     assert_eq!(cases["pureApiTurnStartProvider"], "custom");
     assert_eq!(cases["pureApiTurnWithoutProviderUnchanged"], true);
     assert_eq!(cases["pureApiOtherProviderUnchanged"], true);
-    assert_eq!(cases["pureApiRecoveryUnscheduled"], true);
     assert_eq!(cases["pureOfficialProviderUnchanged"], true);
     assert_eq!(
         cases["modelSwitchCallOrder"],
@@ -4159,104 +3971,6 @@ const providerWithLegacyControlsIgnored = api.requestOverride({{
 }});
 await appServerClient.sendRequest("thread/start", {{ cwd: "C:/mobile", modelProvider: "openai" }}, {{ signal: "mobile" }});
 const appServerProviderOverride = appServerCalls[2]?.params?.modelProvider;
-const directThreadStartedId = api.remoteSessionStartedThreadId({{
-  method: "thread/started",
-  params: {{ thread: {{ id: "thread-mobile-direct" }} }},
-}});
-const nestedThreadStartedId = api.remoteSessionStartedThreadId({{
-  type: "mcp-response",
-  message: {{ method: "thread/started", params: {{ thread: {{ id: "thread-mobile-nested" }} }} }},
-}});
-const browserUseRouteThreadId = api.remoteSessionStartedThreadId({{
-  type: "browser-use-session-route-capture",
-  conversationId: "thread-mobile-browser-route",
-}});
-const inactiveBrowserUseUnscheduled = api.observeRemoteSessionNotification({{
-  type: "browser-sidebar-browser-use-state",
-  conversationId: "thread-mobile-browser-inactive",
-  isActive: false,
-}}) === false;
-const remoteRecoveryCalls = [];
-const remoteRecoveryDispatcherHandlers = new Map();
-const remoteRecoveryDispatcher = {{
-  subscribe(type, callback) {{
-    remoteRecoveryDispatcherHandlers.set(type, callback);
-    return () => remoteRecoveryDispatcherHandlers.delete(type);
-  }},
-}};
-window.__CODEX_PLUS_TEST_REMOTE_RECOVERY__ = (payload, attempt) => {{
-  remoteRecoveryCalls.push({{ payload, attempt }});
-  return {{ status: "synced", message: "Remote Control session catalog recovery complete" }};
-}};
-const remoteRecoveryScheduled = api.observeRemoteSessionNotification({{
-  response: {{ method: "thread/started", params: {{ thread: {{ id: "thread-mobile-notify" }} }} }},
-}});
-await new Promise((resolve) => setTimeout(resolve, 500));
-const remoteRecoveryCallCountAfterSuccess = remoteRecoveryCalls.length;
-const remoteRecoveryDispatcherCalls = [];
-window.__CODEX_PLUS_TEST_REMOTE_RECOVERY__ = (payload, attempt) => {{
-  remoteRecoveryDispatcherCalls.push({{ payload, attempt }});
-  return {{ status: "synced", message: "Remote Control session catalog recovery complete" }};
-}};
-const remoteRecoveryDispatcherInstalled = api.installRemoteSessionDispatcherSubscription(remoteRecoveryDispatcher);
-remoteRecoveryDispatcherHandlers.get("thread/started")?.({{ id: "thread-mobile-dispatcher" }});
-await new Promise((resolve) => setTimeout(resolve, 500));
-const remoteRecoveryDispatcherThreadId = remoteRecoveryDispatcherCalls[0]?.payload?.thread_id || "";
-const remoteRecoveryBrowserUseDispatcherCalls = [];
-window.__CODEX_PLUS_TEST_REMOTE_RECOVERY__ = (payload, attempt) => {{
-  remoteRecoveryBrowserUseDispatcherCalls.push({{ payload, attempt }});
-  return {{ status: "synced", message: "Remote Control session catalog recovery complete" }};
-}};
-remoteRecoveryDispatcherHandlers.get("browser-sidebar-browser-use-state")?.({{
-  conversationId: "thread-mobile-browser-dispatcher",
-  isActive: true,
-}});
-await new Promise((resolve) => setTimeout(resolve, 500));
-const remoteRecoveryBrowserUseDispatcherThreadId = remoteRecoveryBrowserUseDispatcherCalls[0]?.payload?.thread_id || "";
-const remoteRecoveryOutboundRouteCalls = [];
-window.__CODEX_PLUS_TEST_REMOTE_RECOVERY__ = (payload, attempt) => {{
-  remoteRecoveryOutboundRouteCalls.push({{ payload, attempt }});
-  return {{ status: "synced", message: "Remote Control session catalog recovery complete" }};
-}};
-const outboundDispatcherMessages = [];
-const outboundDispatcher = {{
-  __codexServiceTierOriginalDispatchMessage(type, payload) {{
-    outboundDispatcherMessages.push({{ type, payload }});
-    return true;
-  }},
-}};
-api.dispatchMessage(outboundDispatcher, "browser-use-session-route-capture", {{
-  conversationId: "thread-mobile-browser-outbound",
-}});
-await new Promise((resolve) => setTimeout(resolve, 500));
-const remoteRecoveryOutboundRouteThreadId = remoteRecoveryOutboundRouteCalls[0]?.payload?.thread_id || "";
-const remoteRecoveryViewEventCalls = [];
-window.__CODEX_PLUS_TEST_REMOTE_RECOVERY__ = (payload, attempt) => {{
-  remoteRecoveryViewEventCalls.push({{ payload, attempt }});
-  return {{ status: "synced", message: "Remote Control session catalog recovery complete" }};
-}};
-const remoteRecoveryListenerInstalled = api.installRemoteSessionRecoveryListener();
-windowListeners.get("codex-message-from-view")?.({{
-  detail: {{
-    type: "browser-use-session-route-capture",
-    conversationId: "thread-mobile-view-event",
-  }},
-}});
-await new Promise((resolve) => setTimeout(resolve, 500));
-const remoteRecoveryViewEventThreadId = remoteRecoveryViewEventCalls[0]?.payload?.thread_id || "";
-const remoteRecoveryRetryCalls = [];
-window.__CODEX_PLUS_TEST_REMOTE_RECOVERY__ = (payload, attempt) => {{
-  remoteRecoveryRetryCalls.push({{ payload, attempt }});
-  if (attempt === 0) {{
-    return {{ status: "synced", message: "Remote Control session recovery already up to date" }};
-  }}
-  return {{ status: "synced", message: "Remote Control session recovery complete" }};
-}};
-const remoteRecoveryRetried = api.observeRemoteSessionNotification({{
-  response: {{ method: "thread/started", params: {{ thread: {{ id: "thread-mobile-retry" }} }} }},
-}});
-await new Promise((resolve) => setTimeout(resolve, 500));
-const remoteRecoveryRetryAttempts = remoteRecoveryRetryCalls.map((call) => call.attempt);
 api.setBackendSettings({{
   relayProfilesEnabled: true,
   activeRelayId: "openai-relay",
@@ -4273,10 +3987,6 @@ api.setModelCatalog({{
 }});
 const openAiSessionParams = {{ cwd: "C:/mobile", modelProvider: "openai" }};
 const openAiSessionProviderUnchanged = api.applyProviderOverride("thread/start", openAiSessionParams) === openAiSessionParams;
-const openAiRecoveryUnscheduled = api.observeRemoteSessionNotification({{
-  method: "thread/started",
-  params: {{ thread: {{ id: "thread-mobile-openai" }} }},
-}}) === false;
 const openAiPatchRemainsInstalled = api.providerPatchEnabled();
 const openAiNormalizationDisabled = !api.providerNormalizationEnabled();
 api.setBackendSettings({{
@@ -4399,10 +4109,6 @@ api.setBackendSettings({{
 }});
 const missingActiveParams = {{ cwd: "C:/mobile", modelProvider: "openai" }};
 const missingActiveProviderUnchanged = api.applyProviderOverride("thread/start", missingActiveParams) === missingActiveParams;
-const missingActiveRecoveryUnscheduled = api.observeRemoteSessionNotification({{
-  method: "thread/started",
-  params: {{ thread: {{ id: "thread-mobile-missing-active" }} }},
-}}) === false;
 api.setBackendSettings({{
   relayProfilesEnabled: true,
   activeRelayId: "pure-api",
@@ -4427,10 +4133,6 @@ const pureApiTurnWithoutProvider = {{ threadId: "thread-mobile-pure-api", model:
 const pureApiTurnWithoutProviderUnchanged = api.applyProviderOverride("turn/start", pureApiTurnWithoutProvider) === pureApiTurnWithoutProvider;
 const pureApiOtherProvider = {{ threadId: "thread-mobile-pure-api", modelProvider: "other" }};
 const pureApiOtherProviderUnchanged = api.applyProviderOverride("turn/start", pureApiOtherProvider) === pureApiOtherProvider;
-const pureApiRecoveryUnscheduled = api.observeRemoteSessionNotification({{
-  method: "thread/started",
-  params: {{ thread: {{ id: "thread-mobile-pure-api" }} }},
-}}) === false;
 api.setBackendSettings({{
   relayProfilesEnabled: true,
   activeRelayId: "official",
@@ -4703,23 +4405,7 @@ process.stdout.write(JSON.stringify({{
   nonThreadProviderUnchanged,
   providerWithLegacyControlsIgnored,
   appServerProviderOverride,
-  directThreadStartedId,
-  nestedThreadStartedId,
-  browserUseRouteThreadId,
-  inactiveBrowserUseUnscheduled,
-  remoteRecoveryScheduled,
-  remoteRecoveryThreadId: remoteRecoveryCalls[0]?.payload?.thread_id || "",
-  remoteRecoveryCallCountAfterSuccess,
-  remoteRecoveryDispatcherInstalled,
-  remoteRecoveryDispatcherThreadId,
-  remoteRecoveryBrowserUseDispatcherThreadId,
-  remoteRecoveryOutboundRouteThreadId,
-  remoteRecoveryListenerInstalled,
-  remoteRecoveryViewEventThreadId,
-  remoteRecoveryRetried,
-  remoteRecoveryRetryAttempts,
   openAiSessionProviderUnchanged,
-  openAiRecoveryUnscheduled,
   openAiPatchRemainsInstalled,
   openAiNormalizationDisabled,
   refreshedCustomProviderOverride,
@@ -4730,7 +4416,6 @@ process.stdout.write(JSON.stringify({{
   syncDisabledModelAbsent,
   failedRefreshProviderUnchanged,
   missingActiveProviderUnchanged,
-  missingActiveRecoveryUnscheduled,
   pureApiThreadStartProvider,
   pureApiThreadResumeProvider,
   pureApiNativeResumePreserved,
@@ -4739,7 +4424,6 @@ process.stdout.write(JSON.stringify({{
   pureApiTurnStartProvider,
   pureApiTurnWithoutProviderUnchanged,
   pureApiOtherProviderUnchanged,
-  pureApiRecoveryUnscheduled,
   pureOfficialProviderUnchanged,
   modelSwitchCallOrder,
   hungSettingsForwarded,

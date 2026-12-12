@@ -1,26 +1,16 @@
-# Codex++
+# CodexPlusPlus Lite
 
-<p align="center">
-  <img src="docs/images/codex-plus-plus.png" alt="Codex++ icon" width="160">
-</p>
+[中文](README.md) · [Build and sync instructions](docs/LITE.md) · [Upstream project](https://github.com/BigPizzaV3/CodexPlusPlus) · [License](LICENSE)
 
-<p align="center">
-  <a href="README.md">中文</a> | English
-</p>
+The `codex/lite` branch keeps provider management, per-model context windows, the local gateway, sessions, MCP, Skills and extensions. It removes ads and sponsor recommendations, skins, agent collaboration, application updates, multiple Codex instances, remote control and WeChat integration.
 
-<p align="center">
-  <img alt="Release" src="https://img.shields.io/github/v/release/BigPizzaV3/CodexPlusPlus">
-  <img alt="Stars" src="https://img.shields.io/github/stars/BigPizzaV3/CodexPlusPlus">
-  <img alt="License" src="https://img.shields.io/github/license/BigPizzaV3/CodexPlusPlus">
-  <img alt="Rust" src="https://img.shields.io/badge/rust-1.85%2B-orange">
-  <img alt="Tauri" src="https://img.shields.io/badge/tauri-2.x-24C8DB">
-</p>
+Build Lite from this branch. The upstream release packages contain the full application. To update Lite, merge upstream changes and rebuild.
 
 Codex++ is a unified manager for AI coding agents, built on an everything-is-an-extension architecture: UI, commands, tools for the model, agent-loop hooks, and the requests and replies sent to models can all be taken over by extensions. No code required: say “turn the send button into a dog” in a Codex chat and the agent writes the extension, hot-reloads it, and confirms with a screenshot.
 
 It also ships a local service (a local gateway): Codex, Claude Code, Claude Desktop, Gemini CLI, OpenCode, Zed, and 50+ other agents share one provider list, requests are routed by model name, and traffic moves to the next provider automatically when a key cools down or a provider trips. ChatGPT, GitHub Copilot, Cursor, and other subscriptions can be signed in as well, and one provider can hold several accounts or keys. At the top of each agent's provider page you pick **Aggregate** or **Direct**: Aggregate goes through the local service and uses the providers you switch on together; Direct works as before (click **Use** on one provider), with official login, official login + API, and pure API all still there.
 
-There is also session management, Codex UI enhancements, Claude Desktop enhancements, Computer Use sharing across agents, and sub-agent collaboration. The top of the manager's sidebar holds Home, MCP & Skills, Session, Usage, and Local service; below are the three agents, Codex, Claude Code, and Claude Desktop, each with its pages listed under it; the gear opens Settings. Double-click to open its window and launch each app from there. It never modifies any official app's installation files.
+The manager also provides session management, Codex and Claude Desktop enhancements, and Computer Use across agents.
 
 <p align="center">
   <img src="docs/images/readme-preview/extension-chat.png" alt="Real session: in a Codex chat the agent turned the send button into a dog and the context ring into a rainbow progress bar, both live" width="720">
@@ -29,13 +19,7 @@ There is also session management, Codex UI enhancements, Claude Desktop enhancem
 
 ## Quick Start
 
-Download the latest installer from [GitHub Releases](https://github.com/BigPizzaV3/CodexPlusPlus/releases):
-
-- Windows: `CodexPlusPlus-*-windows-x64-setup.exe`
-- Windows on ARM (from 2.9.1): `CodexPlusPlus-*-windows-arm64-setup.exe`
-- macOS Intel and Apple Silicon: `CodexPlusPlus-*-macos-universal.dmg`
-
-After installation, one `Codex++` entry is available. Double-click it to open the window, then:
+Build and run the application using the [Lite guide](docs/LITE.md).
 
 The first launch shows a two-step setup (connect a model, launch Codex). You can skip it and do this yourself:
 
@@ -43,30 +27,18 @@ The first launch shows a two-step setup (connect a model, launch Codex). You can
 2. **Pick a connection** — choose **Aggregate** or **Direct** at the top of the page. With Aggregate, switch on the providers you want and pick the default model (a model group works too); with Direct, click **Use** on one provider. Claude Code works the same way on its own **Provider** page; Grok and other agents connect under **Local service → Service & Agents** and keep working in your terminal as usual.
 3. **Launch Codex** — click **Launch Codex** on the Codex page or the start button next to Codex in the sidebar. Settings that rely on injection (most enhancements, Fast unlock) take effect after restarting Codex from Codex++.
 
-See the full [guide](https://codexpp.cc/guide.html) (Chinese) on the website.
-
-The Windows installer creates Desktop and Start Menu shortcuts. On macOS, drag `Codex++.app` from the DMG into Applications.
-
-**Upgrading an older macOS version:** The old two-app updater cannot install the new single-app package. Quit both old apps, then drag `Codex++.app` from the new DMG into Applications and replace the old app with the same name. Remove the old `Codex++ 管理工具.app`. Existing settings and session data are preserved.
-
-## Community and Support
-
-Join <a href="https://qm.qq.com/q/5h3pxpxg7S">Codex++ community group 4 (QQ group: 1127858981)</a> to report issues, share feedback, or suggest features.
-
-Telegram: <https://t.me/CodexPlusPlus>
-
-Friendly link: <a href="https://linux.do">LINUX DO</a>
+The [upstream guide](https://codexpp.cc/guide.html) covers connection options in the full application.
 
 ## Current Features
 
 | Agent | What Codex++ does |
 | --- | --- |
-| **Codex desktop** | Providers in Aggregate (through the local service) or Direct mode, protocol conversion, request shock absorption (off by default), session management, UI enhancements, Codex plugins, multi-launch, extensions, and the Agent pet |
+| **Codex desktop** | Providers in Aggregate (through the local service) or Direct mode, protocol conversion, request shock absorption (off by default), session management, UI enhancements, Codex plugins, extensions, and the Agent pet |
 | **Claude Code** | In Aggregate mode, providers of any protocol through the local service (Anthropic requests are converted to Chat / Responses / Gemini); in Direct mode, Anthropic-protocol providers are written straight into its own settings; Computer Use connection |
 | **Claude Desktop** | Always through the local service; full-feature mode (Chinese UI, dictation, Cowork), a patched copy, extensions, and Computer Use connection |
 | **Grok CLI** | Connected under **Local service → Service & Agents**, including SuperGrok subscriptions |
 | **Gemini CLI, OpenCode, Zed, VS Code, and 50+ more** | The shared provider list through the local service, with Anthropic / Chat / Responses / Gemini conversion |
-| **DeepSeek Harness and more** | Computer Use connection; callable as a sub-agent from Codex chats; dsh plugins can be imported into Codex |
+| **DeepSeek Harness and more** | Connect Computer Use and import dsh plugins |
 
 | Area | Capabilities |
 | --- | --- |
@@ -83,12 +55,10 @@ Friendly link: <a href="https://linux.do">LINUX DO</a>
 | Computer Use sharing | Expose the Computer Use and Chrome browser control built into the Codex desktop app (ChatGPT.app) over MCP to Claude Code, BaoCode, Antigravity, Claude Desktop, Codex CLI, DeepSeek Harness, ZCode, WorkBuddy, and Devin, with a selectable approval policy (macOS) |
 | Claude Desktop | Full-feature mode launches the official Claude through the local service with Chinese UI, dictation, Cowork, and page extensions; or use a patched copy. The official app's files stay untouched |
 | Session management | Codex, Claude Code, and Grok sessions in one list; bulk deletion with undo, Markdown export, project move, thread IDs, opt-in [turn rewind](docs/turn-rewind.md), and side chats saved as ordinary conversations |
-| Codex multi-launch | Start an isolated Codex instance per provider identity, each with its own config, sessions, and user data directory; restart or stop each one individually |
-| Sub-agent collaboration | Delegate in natural language from a Codex chat to Codex CLI, DeepSeek Harness (dsh), Claude Code, or Google Antigravity (`agy`) and receive results in the same chat; tasks for a busy agent run concurrently up to a limit, then queue |
-| Codex enhancements | Built-in extensions switched on Codex's own **Codex++** settings page: plugin marketplace and model whitelist handling, session actions, paste fix, dictation with a global hotkey, native composer predictions, conversation width and scroll restore, native Fast unlock, Goals, next-step suggestions, skins, and image overlays |
+| Codex enhancements | Built-in extensions switched on Codex's own **Codex++** settings page: plugin marketplace and model whitelist handling, session actions, paste fix, dictation with a global hotkey, native composer predictions, conversation width and scroll restore, native Fast unlock, Goals, next-step suggestions, and image overlays |
 | Usage status line | Output throughput, cache hit rate, and context usage below the composer, read from local Codex session records |
-| Tray panel and WeChat | A tray quick panel to switch models and check usage and recent requests; QR login connects personal WeChat to local Codex sessions |
-| Maintenance | MCP and Skills per agent (Skills can be exported to another machine), Codex plugins without a ChatGPT login, user scripts, cache cleanup (Codex, Claude, Codex++), app detection, launch at login, settings export / import, logs, diagnostics, and Release updates downloaded in the background |
+| Tray panel | Switch models and inspect usage and recent requests |
+| Maintenance | MCP and Skills per agent (Skills can be exported to another machine), Codex plugins without a ChatGPT login, user scripts, cache cleanup (Codex, Claude, Codex++), app detection, launch at login, settings export / import, logs and diagnostics |
 
 Every UI enhancement is independently configurable. Turning off the **Enable built-in extensions** master switch still leaves Codex++ available as a provider and launch manager.
 
@@ -170,18 +140,6 @@ Every UI enhancement is independently configurable. Turning off the **Enable bui
   <img src="docs/images/usage-statusline.png" alt="Usage status line below the composer: output throughput, cache hit rate, and context usage" width="100%">
 </p>
 
-**Codex multi-launch**
-
-<p align="center">
-  <img src="docs/images/readme-preview/codex-multi-launch-en.webp" alt="Codex multi-launch: the main Codex and two provider instances running, each with restart and stop actions" width="100%">
-</p>
-
-**Sub-agent collaboration** — say “Have DeepSeek implement this feature” in a Codex chat; see the [guide](docs/agent-collaboration.md).
-
-<p align="center">
-  <img src="docs/images/agent-collaboration.png" alt="Verified DeepSeek example: ask what 1+1 equals and receive 2 through the Codex Plus Collaboration integration" width="100%">
-</p>
-
 **Agent pet:** an optional clickable desktop pet for Codex that squishes with a sound effect when clicked. Pick an image from the built-in gallery (Fluent Emoji, fetched at runtime) or use your own https image URL, and import your own sounds. You can also pick the “Big fat fish (DeepSeek whale)” pet type, the original usage widget with balance, price and usage statistics, bubble editor and sounds. Turn it on with **Settings** on its row under **Everything is an extension → Local extensions**; see the [Agent pet guide](docs/agent-pet.md) and the [whale widget guide](docs/whale-widget.md).
 
 **Whale widget source and credits:** The original features, complete UI engine, character, built-in sounds and animations come from [MeteorNOX/DeepSeek-Balance-Whale-Widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget), adapted here as a built-in Codex++ feature. The Codex desktop architecture also references [Yang-huai406/Codex-Whale-Public](https://github.com/Yang-huai406/Codex-Whale-Public). The upstream [LICENSE](assets/inject/upstream/whale-widget/LICENSE) and [PROVENANCE.md](assets/inject/upstream/whale-widget/PROVENANCE.md) are preserved; the media assets are not claimed as original work by this project.
@@ -229,7 +187,6 @@ Provider switching saves the current profile before applying the target profile.
 - Dictation: use an independent OpenAI-compatible service or the local SenseVoiceSmall INT8 model (downloaded manually from the voice settings and run on-device), then record and insert or send the text.
 - Conversation width, scroll restoration, thread IDs, native Fast unlock, and Goals.
 - Next-step suggestions: manage toggles, API, model, item count, and timeout together on the Codex++ settings page in Codex.
-- Skin management: search, preview, install, and image replacement for Dream Skin community themes.
 - Custom image overlays and user scripts.
 
 These are built-in extensions, switched on Codex's own **Codex++** settings page; another extension can take one over. Settings that depend on renderer injection generally require saving and restarting Codex from the Codex++ window.
@@ -247,12 +204,6 @@ These are built-in extensions, switched on Codex's own **Codex++** settings page
 3. Save the enhancement settings and restart Codex from Codex++. Open the model or reasoning-effort menu and select **⚡ Fast**, or select **Standard** to switch back.
 
 Availability, speed improvements, and pricing depend on the provider. Enabling this feature does not automatically speed up every model. Disable the option and restart Codex to restore its original authentication checks.
-
-## Updates and Packages
-
-Codex++ publishes installers through GitHub Releases. Windows builds an NSIS installer, while macOS builds one universal DMG for Intel and Apple Silicon Macs. Each package contains one application executable.
-
-When a new version is found, Codex++ downloads the installer in the background and shows its progress in a card at the bottom of the sidebar; nothing is installed until you click **Install**. You can also check for updates under **Settings → Version & updates**. Older macOS two-app versions require the manual migration described above.
 
 ## Data Locations
 
@@ -286,11 +237,11 @@ In Aggregate mode agents keep pointing at the local service, which only runs whi
 
 Yes. Turning off the **Enable built-in extensions** master switch and keeping only providers + launch management is a supported, long-term setup.
 
-- **Still works**: providers and the model catalog (written to `model_catalog_json` in `config.toml`, which official Codex reads at startup), protocol conversion and the local service, ChatGPT login plus third-party models, MCP & Skills, usage tracking, multi-instance and launch management. If a provider needs the local proxy, Codex++ still starts it, but nothing is injected into the Codex window.
+- **Still works**: providers and the model catalog (written to `model_catalog_json` in `config.toml`, which official Codex reads at startup), protocol conversion and the local service, ChatGPT login plus third-party models, MCP & Skills, usage tracking, and launch management. If a provider needs the local proxy, Codex++ still starts it, but nothing is injected into the Codex window.
 - **What you lose**: the in-Codex UI add-ons, such as hot-refreshing and provider grouping in the model picker, hover-to-delete for threads, Markdown export, automatic retry on capacity errors, the Codex++ settings page and extensions inside Codex, and the agent pet. With enhancements off, restart Codex once after adding or removing models in Codex++ so the model list updates.
 - **Opening official Codex yourself** from the Start menu or Dock also works: in aggregate mode Codex++ only needs to be running (the local service must be listening); direct providers that do not need the local proxy keep working even after you quit Codex++.
 
-If Codex feels slow with enhancements on, first turn off the heaviest page add-ons (the Dream Skin theme, built-in extensions such as the agent pet, and your own user scripts) and check again.
+If Codex feels slow, try disabling the agent pet or any installed user scripts and compare performance.
 
 ### Does it support Intel Macs?
 
@@ -302,16 +253,18 @@ Restart the client after connecting. Fully quit Claude Desktop before connecting
 
 ## Development
 
-```bash
-cd apps/codex-plus-manager
-npm ci
-npm run check
-npm run vite:build
+Install Node.js, Rust and the platform build tools for Tauri. From the repository root, run the following commands in PowerShell.
 
-cd ../..
-cargo fmt --all -- --check
-cargo test
-cargo build --release
+```powershell
+npm --prefix apps/codex-plus-manager ci
+node scripts/assemble-provider-editing.mjs --check
+node scripts/assemble-inject-i18n.mjs --check
+node scripts/assemble-renderer-inject.mjs --check
+npm --prefix apps/codex-plus-manager run check
+npm --prefix apps/codex-plus-manager test
+npm --prefix apps/codex-plus-manager run vite:build
+cargo test --locked --workspace -- --test-threads=1
+cargo build --release --locked -p codex-plus-manager
 ```
 
 Project structure:

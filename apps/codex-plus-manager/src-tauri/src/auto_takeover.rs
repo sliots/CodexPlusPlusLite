@@ -240,7 +240,7 @@ pub fn take_over_now() -> Result<(), String> {
         return Err("当前会话注入已降级，请先重试注入。".to_string());
     }
     if inputs.multi_instance_running {
-        return Err("检测到 Codex 多开实例，已跳过自动接管。".to_string());
+        return Err("检测到另一个 Codex 实例，已跳过自动接管。".to_string());
     }
     if inputs.takeover_in_progress {
         return Err("已有启动/重启正在进行，请稍候。".to_string());

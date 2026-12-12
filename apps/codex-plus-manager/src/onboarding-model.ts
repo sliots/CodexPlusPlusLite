@@ -42,7 +42,7 @@ export const TOUR_STEPS: TourStep[] = [
     id: "settings",
     target: "settings",
     title: "设置",
-    body: "主题、版本更新、日志诊断和各项高级设置都在齿轮里。想再看一遍这个导览，在「设置 → 通用」里重新打开。",
+    body: "主题、日志诊断和各项高级设置都在齿轮里。想再看一遍这个导览，在「设置 → 通用」里重新打开。",
   },
 ];
 

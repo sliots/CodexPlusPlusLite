@@ -1,4 +1,4 @@
-// 供应商详情与编辑器（Codex 连接页、多开页共用）：普通 / 聚合供应商编辑、模型窗口、VLM 测试、配置文件编辑、供应商体检。
+// 供应商详情与编辑器：普通 / 聚合供应商编辑、模型窗口、VLM 测试、配置文件编辑、供应商体检。
 import {
   closestCenter,
   DndContext,
@@ -981,7 +981,7 @@ export function RelayProfileDetail({
                   <UiBadge variant="secondary">{aggregateModeRequired ? t("聚合")
                     : draft.aggregate?.modelAggregationEnabled === true ? t("模型聚合") : t("故障转移")}</UiBadge>
                 ) : isNew || form.activeRelayId === CODEX_GATEWAY_RELAY_ID ? null : (
-                  // 网关接管期间（从多开页进来编辑）不给「设为当前」：切走会绕过「断开并还原」（#2801）。
+                  // 网关接管期间不给「设为当前」：切走会绕过「断开并还原」（#2801）。
                   <Button
                     disabled={actions.relaySwitching}
                     onClick={switchDraft}

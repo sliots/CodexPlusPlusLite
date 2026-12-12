@@ -4,8 +4,8 @@ import test from "node:test";
 
 // 不常用的页面按需加载：主界面（App 及其静态依赖）里不能再静态引入它们，否则 Vite 会把它们打回主包。
 const LAZY_MODULES = [
-  "GatewayPage", "HubOverview", "SkillsPage", "ComputerUsePage", "AgentCollaborationPage", "PluginMarketScreen",
-  "RemoteControlPage", "ClaudeDesktopPage", "WeixinPage", "ExtensionsPage", "ExtensionManagerPanel",
+  "GatewayPage", "HubOverview", "SkillsPage", "ComputerUsePage", "PluginMarketScreen",
+  "ClaudeDesktopPage", "ExtensionsPage", "ExtensionManagerPanel",
   "SettingsScreens", "agent-cache", "OnboardingTour", "RequestLogScreen",
   // 只被上面这些页面用到的大模块，也要跟着按需加载。
   "GatewayProviders", "GatewayAgents", "GatewayUsage", "ComputerUsePreview", "DshPluginsPanel",
@@ -55,7 +55,7 @@ test("App 用 React.lazy 引入这些页面，内容区有 Suspense 兜底", () 
   const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
   for (const [component, module] of [
     ["GatewayPage", "GatewayPage"], ["SkillsPage", "SkillsPage"], ["ClaudeLocalizationScreen", "ClaudeDesktopPage"],
-    ["WeixinConnectScreen", "WeixinPage"], ["UserScriptsScreen", "ExtensionsPage"], ["GlobalSettingsScreen", "SettingsScreens"],
+    ["UserScriptsScreen", "ExtensionsPage"], ["GlobalSettingsScreen", "SettingsScreens"],
     ["OnboardingTour", "OnboardingTour"], ["RequestLogScreen", "RequestLogScreen"],
   ]) {
     assert.ok(app.includes(`const ${component} = lazyNamed(() => import("./${module}"), "${component}");`), component);

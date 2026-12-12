@@ -13,7 +13,7 @@
  * 写回分片后需再跑 node scripts/assemble-renderer-inject.mjs 重新组装单体产物。
  */
 import { createRequire } from "node:module";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -89,9 +89,10 @@ const catalogForbiddenDescriptions = new Set(
     .filter(Boolean),
 );
 
-const fragmentFiles = (await readdir(fragmentDir, { withFileTypes: true }))
-  .filter((entry) => entry.isFile() && entry.name.endsWith(".js") && entry.name !== "01-i18n-en.generated.js")
-  .map((entry) => entry.name)
+const manifest = JSON.parse(await readFile(path.join(fragmentDir, "manifest.json"), "utf8"));
+const fragmentFiles = manifest.fragments
+  .map(({ name }) => name)
+  .filter((name) => name !== "01-i18n-en.generated.js")
   .sort();
 
 const referenced = new Set();

@@ -4,7 +4,7 @@
  *
  * 为什么保留单体产物：
  *   - crates/codex-plus-core/src/assets.rs 用 include_str! 按路径读取
- *   - apps/codex-plus-manager/src/renderer-inject.test.ts（19 处）、dream-skin.test.ts（4 处）
+ *   - apps/codex-plus-manager/src/renderer-inject.test.ts 等回归测试
  *     也按路径读取，改成读分片要动大量既有断言
  * 所以分片是唯一真实来源，单体文件是生成物；漂移由 `assemble --check` 与
  * renderer-inject.test.ts 里的 drift 用例把守。
@@ -30,7 +30,11 @@ if (!Array.isArray(manifest.fragments) || manifest.fragments.length === 0) {
 }
 
 // 不能只检查已登记的分片：合并时同时漏掉清单项与生成代码也会看似一致。
-const fragmentNames = manifest.fragments.map((fragment) => fragment.name);
+// Lite 保留上游独立分片的源码，未打包的分片也必须逐个登记并校验。
+if ("excluded" in manifest && !Array.isArray(manifest.excluded)) {
+  throw new Error("manifest.json 的 excluded 必须是分片文件名数组");
+}
+const fragmentNames = [...manifest.fragments.map((fragment) => fragment.name), ...(manifest.excluded ?? [])];
 if (fragmentNames.some((name) => typeof name !== "string" || !/^[^/\\]+\.js$/.test(name))) {
   throw new Error("manifest.json 的分片名必须是当前目录内的 .js 文件名");
 }
@@ -47,7 +51,7 @@ if (unlisted.length || missing.length) {
     "manifest.json 与分片目录不一致\n" +
       (unlisted.length ? `  未登记的分片: ${unlisted.join(", ")}\n` : "") +
       (missing.length ? `  不存在的分片: ${missing.join(", ")}\n` : "") +
-      "  合并时请保留两侧新增分片，确认顺序后重新组装；移除功能时同步移除源码分片。",
+      "  合并时请保留两侧新增分片，确认顺序后重新组装。Lite 停用的分片放在 excluded 中。",
   );
 }
 

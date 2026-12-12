@@ -140,7 +140,7 @@ Type=Application
 Categories=Development;Utility;
 Terminal=false
 StartupNotify=true
-MimeType=x-scheme-handler/codexplusplus;x-scheme-handler/dreamskin;
+MimeType=x-scheme-handler/codexplusplus;
 EOF
 
     cat > "$RPM_TOPDIR/SPECS/${PACKAGE_NAME}.spec" <<EOF

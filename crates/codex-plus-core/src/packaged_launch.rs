@@ -1,4 +1,4 @@
-//! Windows 上「以 MSIX 包上下文启动一个新的 Codex 桌面实例」的启动机制。
+//! Windows 上在 MSIX 包上下文中启动 Codex 主实例。
 //!
 //! # 为什么必须留在包上下文里
 //!
@@ -10,10 +10,8 @@
 //! 身份：`GetCurrentPackageFullName` 返回 `APPMODEL_ERROR_NO_PACKAGE`(15700)，包目录读取
 //! 被 ACL 拒绝（Access denied），实例根本起不来。
 //!
-//! 多开又不能直接用「AUMID 激活」：`ActivateApplication` 只会把已经存在（或共享用户数据）
-//! 的主实例拉到前台，起不出彼此隔离的第二份。所以这里走「包上下文里先起 cmd.exe，再由它
-//! 拉起 exe」：`Invoke-CommandInDesktopPackage -PreventBreakaway` 让被创建进程**及其所有
-//! 子进程**都带上该 AppId 的包身份，`cmd.exe` 里 `start` 出来的 Codex 因而仍有包身份。
+//! AUMID 激活失败时，通过 `Invoke-CommandInDesktopPackage -PreventBreakaway`
+//! 在包上下文内执行启动脚本，让 Codex 进程继承 AppId 的包身份。
 //!
 //! # 依赖的是非契约接口
 //!
@@ -25,19 +23,13 @@
 //!   on any specific side-effects of using this command, as they're undefined and subject to
 //!   change」。
 //!
-//! 也就是说它不是受支持的启动契约，Windows 更新后参数或行为都可能变；这条路径只能在实机上
-//! 验证，不能当成「确定可用」。因此本模块的定位是：**只负责包上下文这一条路径**，并把
-//! 「失败怎么办」交给调用方，形成明确的 fallback 策略：
-//! - [`activate_in_package_context`] 失败（命令报错 / 超时 / 非 Windows）→ 调用方退回
-//!   [`fallback_direct_launch`]，保留现有按路径启动行为，至少不比现状更差；
-//! - 激活成功但 [`wait_for_instance_ready`] 超时 → 同样允许退回按路径启动，但调用方必须先
-//!   确认没有别的实例已经占住该调试端口，否则会双开。
+//! Windows 更新后参数或行为可能变化。包上下文激活或就绪检查失败时由主启动器处理。
 //!
 //! # 平台约定
 //!
 //! 包上下文是 MSIX 专有机制，因此 [`activate_in_package_context`] 在非 Windows 平台**返回
 //! Err**（而不是等价 no-op）。no-op 会让调用方误判「包上下文激活成功」，把失败推迟到就绪
-//! 探测超时之后才暴露。其余函数（wrapper 拼装、就绪探测、按路径兜底启动）都是平台无关的。
+//! 探测超时之后才暴露。其余函数（wrapper 拼装、就绪探测）都是平台无关的。
 //!
 //! # 必须实机确认的点（本机 macOS 无法验证）
 //!
@@ -62,15 +54,11 @@
 //! 以上任何一条都不要当成已验证；`cargo test` 只覆盖纯函数与 CDP 探测这两块。
 
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
-
-use crate::paths::STATE_DIR_ENV;
-
-/// 包上下文 wrapper 的文件名（写在实例状态目录里）。
-pub const WRAPPER_FILE_NAME: &str = "packaged-launch.cmd";
 
 /// `Invoke-CommandInDesktopPackage` 没有报回进程 PID 时的返回值。
 ///
@@ -226,27 +214,6 @@ pub fn aumid_activation_timed_out_message(seconds: u64, executable_name: &str) -
 /// CDP 就绪轮询间隔。
 const READY_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
-/// 包上下文启动的结果。
-///
-/// 本模块不持有全局状态，字段由调用方组装/读取。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PackagedContextLaunch {
-    /// 实际使用的 AUMID（`<PackageFamilyName>!<AppId>`）。
-    pub app_user_model_id: String,
-    /// 写在实例目录里的 wrapper 脚本路径。
-    pub wrapper_path: PathBuf,
-    /// 激活时 cmdlet 报回的 PID；报不回来时是 `Some`/`None` 由调用方决定如何填，
-    /// 见 [`PackagedContextLaunch::known_process_id`] 与 [`UNKNOWN_PROCESS_ID`]。
-    pub process_id: Option<u32>,
-}
-
-impl PackagedContextLaunch {
-    /// 只有拿到真实 PID 时才返回 `Some`：用于过滤 cmdlet 未报回时的哨兵值。
-    pub fn known_process_id(&self) -> Option<u32> {
-        self.process_id.filter(|id| *id != UNKNOWN_PROCESS_ID)
-    }
-}
-
 /// 拆出 AUMID 里的 PackageFamilyName 与 Application Id。
 ///
 /// AUMID 的形状是 `<PackageFamilyName>!<AppId>`（见 `app_paths::packaged_app_user_model_id`）。
@@ -264,260 +231,13 @@ pub fn split_app_user_model_id(app_user_model_id: &str) -> anyhow::Result<(Strin
     Ok((package_family_name.to_string(), app_id.to_string()))
 }
 
-/// 挑选 wrapper 要用的回环调试端口。
-///
-/// 顺序（与 `ports::select_packaged_codex_debug_port` 的判据一致：能绑定，或该端口上已经是
-/// Codex 自己的 CDP 端点）：
-/// 1. `preferred` 非 0 且可用 → 用它。调用方的选择是权威的，脚本端口必须与调用方注入的端口
-///    一致，否则注入会打到别的端口上；
-/// 2. 否则按 `known_ports` 顺序取第一个可用端口；
-/// 3. 再否则让系统分配一个空闲回环端口。
-///
-/// 返回 `None` 只代表连系统分配都失败（正常情况下不会发生）。
-pub fn select_debug_port(preferred: u16, known_ports: &[u16]) -> Option<u16> {
-    select_debug_port_with(
-        preferred,
-        known_ports,
-        crate::ports::can_bind_loopback_port,
-        crate::cdp::endpoint_available,
-        crate::ports::find_available_loopback_port,
-    )
-}
-
-/// [`select_debug_port`] 的核心。探测函数以闭包注入，便于在 macOS 上确定性地单测
-/// （与 `ports::select_packaged_codex_debug_port_with` 同一风格），也避免测试真的占端口。
-fn select_debug_port_with(
-    preferred: u16,
-    known_ports: &[u16],
-    can_bind: impl Fn(u16) -> bool,
-    is_existing_cdp: impl Fn(u16) -> bool,
-    find_available: impl Fn() -> u16,
-) -> Option<u16> {
-    if preferred != 0 && (can_bind(preferred) || is_existing_cdp(preferred)) {
-        return Some(preferred);
-    }
-    for port in known_ports.iter().copied() {
-        if port == 0 || port == preferred {
-            continue;
-        }
-        if can_bind(port) {
-            return Some(port);
-        }
-    }
-    let fallback = find_available();
-    (fallback != 0).then_some(fallback)
-}
-
-/// 生成包上下文 wrapper 脚本内容（纯函数，可在 macOS 上单测）。
-///
-/// 脚本由 `cmd.exe /d /c "<wrapper>"` 在包上下文里执行，负责：
-/// 1. 设置实例环境变量 `CODEX_HOME` / `CODEX_SQLITE_HOME` / `CODEX_PLUS_STATE_DIR` /
-///    `CODEX_PLUS_MULTI_INSTANCE=1`（与多开 worker 的实例身份一致，见 `paths::STATE_DIR_ENV`）；
-/// 2. `start "" /b "<exe>"` 拉起包内 exe，并带上调试端口与实例用户数据目录。
-///
-/// 只有路径与端口会进脚本，不放任何凭据；脚本一律 CRLF——`.cmd` 用 LF 时 cmd.exe 的行为
-/// 不可靠（尤其 `start` 一行）。
-///
-/// `known_ports` 的语义见 [`select_debug_port`]。注意调用方若需要知道实际端口，应先用
-/// [`select_debug_port`] 算好再传进来（本函数内部会重新校验一次，极端竞争下可能改选，
-/// 那时脚本内的端口才是权威）。
-pub fn build_wrapper_script(
-    state_dir: &Path,
-    executable: &Path,
-    codex_home: &Path,
-    sqlite_home: &Path,
-    user_data_dir: &Path,
-    debug_port: u16,
-    known_ports: &[u16],
-) -> anyhow::Result<String> {
-    let port = select_debug_port(debug_port, known_ports).ok_or_else(|| {
-        anyhow::anyhow!("找不到可用的回环调试端口（请求 {debug_port}，候选 {known_ports:?}）")
-    })?;
-
-    build_wrapper_script_for_port(
-        state_dir,
-        executable,
-        codex_home,
-        sqlite_home,
-        user_data_dir,
-        port,
-    )
-}
-
-fn build_wrapper_script_for_port(
-    state_dir: &Path,
-    executable: &Path,
-    codex_home: &Path,
-    sqlite_home: &Path,
-    user_data_dir: &Path,
-    port: u16,
-) -> anyhow::Result<String> {
-    build_wrapper_script_for_port_with_env(
-        state_dir,
-        executable,
-        codex_home,
-        sqlite_home,
-        user_data_dir,
-        port,
-        &[],
-    )
-}
-
-fn build_wrapper_script_for_port_with_env(
-    state_dir: &Path,
-    executable: &Path,
-    codex_home: &Path,
-    sqlite_home: &Path,
-    user_data_dir: &Path,
-    port: u16,
-    extra_env: &[(&str, String)],
-) -> anyhow::Result<String> {
-    let state_dir_literal = batch_path_literal(state_dir)?;
-    let executable_literal = batch_path_literal(executable)?;
-    let codex_home_literal = batch_path_literal(codex_home)?;
-    let sqlite_home_literal = batch_path_literal(sqlite_home)?;
-    let user_data_dir_literal = batch_path_literal(user_data_dir)?;
-    let executable_dir = executable
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .map(batch_path_literal)
-        .transpose()?;
-
-    let mut script = String::new();
-    script.push_str("@echo off\r\n");
-    // 只 setlocal，不开 delayedexpansion：路径里的 `!` 在 delayedexpansion 下会被吃掉。
-    script.push_str("setlocal\r\n");
-    push_env_scrub_lines(&mut script);
-    push_no_proxy_line(&mut script, &crate::proxy::codex_launch_no_proxy());
-    push_extra_env_lines(&mut script, extra_env)?;
-    script.push_str(&format!("set \"CODEX_HOME={codex_home_literal}\"\r\n"));
-    script.push_str(&format!(
-        "set \"CODEX_SQLITE_HOME={sqlite_home_literal}\"\r\n"
-    ));
-    // Electron 自身也会读取此变量，须与 Chromium 参数使用同一隔离目录。
-    script.push_str(&format!(
-        "set \"CODEX_ELECTRON_USER_DATA_PATH={user_data_dir_literal}\"\r\n"
-    ));
-    script.push_str(&format!("set \"{STATE_DIR_ENV}={state_dir_literal}\"\r\n"));
-    script.push_str("set \"CODEX_PLUS_MULTI_INSTANCE=1\"\r\n");
-    if let Some(dir) = executable_dir {
-        // 尽力把工作目录设到包内 exe 所在目录：Electron 会用相对 cwd 找资源。
-        // 失败（ACL 拒绝）时 cmd 只打印错误并继续下一行，不影响启动。
-        script.push_str(&format!("cd /d \"{dir}\"\r\n"));
-    }
-    // `start` 的第一个参数是窗口标题，必须是空标题，否则含空格的 exe 路径会被当成标题。
-    // `/b` 不新建控制台窗口；`start` 立即返回，cmd 退出后应用继续跑。
-    script.push_str(&format!(
-        "start \"\" /b \"{executable_literal}\" --remote-debugging-port={port} \
-         --remote-allow-origins=http://127.0.0.1:{port} --user-data-dir=\"{user_data_dir_literal}\"\r\n"
-    ));
-    script.push_str("endlocal\r\n");
-    Ok(script)
-}
-
-/// 把 wrapper 内容写进 `<state_dir>/packaged-launch.cmd`，返回脚本路径。
-pub fn write_wrapper_script(state_dir: &Path, script: &str) -> anyhow::Result<PathBuf> {
-    std::fs::create_dir_all(state_dir)
-        .with_context(|| format!("创建实例状态目录失败：{}", state_dir.display()))?;
-    let path = state_dir.join(WRAPPER_FILE_NAME);
-    std::fs::write(&path, script.as_bytes())
-        .with_context(|| format!("写入包上下文 wrapper 失败：{}", path.display()))?;
-    Ok(path)
-}
-
-/// [`build_wrapper_script`] + [`write_wrapper_script`] 的组合，调用方最常用的一步。
-pub fn prepare_wrapper_script(
-    state_dir: &Path,
-    executable: &Path,
-    codex_home: &Path,
-    sqlite_home: &Path,
-    user_data_dir: &Path,
-    debug_port: u16,
-    known_ports: &[u16],
-) -> anyhow::Result<PathBuf> {
-    Ok(prepare_wrapper_script_with_port(
-        state_dir,
-        executable,
-        codex_home,
-        sqlite_home,
-        user_data_dir,
-        debug_port,
-        known_ports,
-    )?
-    .path)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PreparedWrapper {
-    pub path: PathBuf,
-    pub debug_port: u16,
-}
-
-/// 端口只选择一次，并与写入的脚本一起返回；调用方必须传播这个最终端口。
-pub fn prepare_wrapper_script_with_port(
-    state_dir: &Path,
-    executable: &Path,
-    codex_home: &Path,
-    sqlite_home: &Path,
-    user_data_dir: &Path,
-    debug_port: u16,
-    known_ports: &[u16],
-) -> anyhow::Result<PreparedWrapper> {
-    prepare_wrapper_script_with_port_and_env(
-        state_dir,
-        executable,
-        codex_home,
-        sqlite_home,
-        user_data_dir,
-        debug_port,
-        known_ports,
-        &[],
-    )
-}
-
-pub fn prepare_wrapper_script_with_port_and_env(
-    state_dir: &Path,
-    executable: &Path,
-    codex_home: &Path,
-    sqlite_home: &Path,
-    user_data_dir: &Path,
-    debug_port: u16,
-    known_ports: &[u16],
-    extra_env: &[(&str, String)],
-) -> anyhow::Result<PreparedWrapper> {
-    // 新实例不能复用一个已经监听的 CDP；那可能属于另一实例。
-    let debug_port = select_debug_port_with(
-        debug_port,
-        known_ports,
-        crate::ports::can_bind_loopback_port,
-        |_| false,
-        || crate::ports::find_available_loopback_port(),
-    )
-    .context("找不到可用的回环调试端口")?;
-    let script = build_wrapper_script_for_port_with_env(
-        state_dir,
-        executable,
-        codex_home,
-        sqlite_home,
-        user_data_dir,
-        debug_port,
-        extra_env,
-    )?;
-    Ok(PreparedWrapper {
-        path: write_wrapper_script(state_dir, &script)?,
-        debug_port,
-    })
-}
-
-/// 主实例包上下文 wrapper 的文件名（与多开的 [`WRAPPER_FILE_NAME`] 分开，互不覆盖）。
+/// 主实例的包上下文启动脚本文件名。
 pub const MAIN_WRAPPER_FILE_NAME: &str = "packaged-launch-main.cmd";
 
 /// 生成主实例的包上下文 wrapper 脚本（纯函数，可在 macOS 上单测）。
 ///
 /// 用于 AUMID 激活失败后的兜底（issue #2700：Codex 26.1021 起，带调试参数的 AUMID
-/// 激活会让进程立即退出）。与多开 wrapper 的区别：
-/// - 不设置 `CODEX_HOME` / `CODEX_PLUS_STATE_DIR` / `CODEX_PLUS_MULTI_INSTANCE`，主实例沿用
-///   默认数据目录与实例身份；
+/// 激活会让进程立即退出）。主实例沿用默认数据目录与实例身份。
 /// - 参数原样取自 AUMID 激活要用的那份（调试端口 + 用户附加参数），保证两条路径启动出的
 ///   实例一致；
 /// - 只清掉 [`SCRUBBED_CODEX_ENV_VARS`]（issue #2764），并给 `NO_PROXY` 补上回环地址
@@ -559,7 +279,7 @@ pub fn build_main_instance_wrapper_script_with_env(
     push_no_proxy_line(&mut script, &crate::proxy::codex_launch_no_proxy());
     push_extra_env_lines(&mut script, extra_env)?;
     if let Some(dir) = executable_dir {
-        // 与多开 wrapper 一致：尽力切到 exe 所在目录，失败时 cmd 继续执行下一行。
+        // 尽力切到 exe 所在目录，失败时 cmd 继续执行下一行。
         script.push_str(&format!("cd /d \"{dir}\"\r\n"));
     }
     let mut start_line = format!("start \"\" /b \"{executable_literal}\"");
@@ -1371,81 +1091,6 @@ fn wait_for_instance_ready_with(
     }
 }
 
-/// 兜底：包上下文激活失败或就绪超时后，退回按路径直接启动（保留 launcher 现有行为）。
-///
-/// 返回子进程 PID；`Err` 表示连兜底都起不来，调用方必须如实报错，不能静默成功。
-///
-/// 环境变量与 wrapper 保持一致（`CODEX_PLUS_STATE_DIR` + `CODEX_PLUS_MULTI_INSTANCE=1`）：
-/// 两条路径如果实例身份不一致，兜底会落到主实例的状态目录上——正是 `paths::STATE_DIR_ENV`
-/// 文档里记录过的坑。注意按路径启动的进程没有 MSIX 包身份，在打包版上它很可能立刻退出，
-/// 所以这只是「至少不比现状更差」的兜底，不是等价替代。
-pub fn fallback_direct_launch(
-    executable: &Path,
-    args: &[String],
-    state_dir: &Path,
-) -> anyhow::Result<u32> {
-    fallback_direct_launch_with_env(executable, args, state_dir, &[])
-}
-
-pub fn fallback_direct_launch_with_env(
-    executable: &Path,
-    args: &[String],
-    state_dir: &Path,
-    extra_env: &[(&str, String)],
-) -> anyhow::Result<u32> {
-    let child = direct_launch_command_with_env(executable, args, state_dir, extra_env)
-        .spawn()
-        .with_context(|| format!("按路径启动 Codex 失败：{}", executable.display()))?;
-    // 句柄直接丢弃：子进程继续跑（std 的 Child drop 不会杀进程），调用方按 PID 跟踪。
-    Ok(child.id())
-}
-
-#[allow(dead_code)]
-fn direct_launch_command(executable: &Path, args: &[String], state_dir: &Path) -> Command {
-    direct_launch_command_with_env(executable, args, state_dir, &[])
-}
-
-fn direct_launch_command_with_env(
-    executable: &Path,
-    args: &[String],
-    state_dir: &Path,
-    extra_env: &[(&str, String)],
-) -> Command {
-    let mut command = Command::new(executable);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(crate::windows_integration::CREATE_NO_WINDOW);
-    }
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .env(STATE_DIR_ENV, state_dir)
-        .env("CODEX_PLUS_MULTI_INSTANCE", "1")
-        // 与 wrapper 一致：回环地址不走系统代理（issue #3131）。
-        .envs(crate::proxy::codex_launch_no_proxy_env())
-        .envs(extra_env.iter().map(|(k, v)| (*k, v.as_str())));
-    if let Some(user_data_dir) = args
-        .iter()
-        .find_map(|arg| arg.strip_prefix("--user-data-dir="))
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        command.env("CODEX_ELECTRON_USER_DATA_PATH", user_data_dir);
-    } else {
-        command.env_remove("CODEX_ELECTRON_USER_DATA_PATH");
-    }
-    if let Some(dir) = executable
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-    {
-        command.current_dir(dir);
-    }
-    command
-}
-
 /// 路径写进 `.cmd` 的字面量：`%` 必须写成 `%%`，否则 cmd 会当变量展开。
 ///
 /// 双引号/换行是 Windows 路径的非法字符，出现即拒绝，避免脚本被注入（也避免赋值的引号
@@ -1533,275 +1178,13 @@ fn truncate_chars(text: &str, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths::STATE_DIR_ENV;
     use std::cell::Cell;
     use std::io::{Read, Write};
     use std::net::{Ipv4Addr, TcpListener};
     use std::thread;
 
-    #[test]
-    fn prepared_wrapper_receipt_matches_reselected_script_port() {
-        let temp = tempfile::tempdir().unwrap();
-        let busy = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let preferred = busy.local_addr().unwrap().port();
-        let wrapper = prepare_wrapper_script_with_port(
-            temp.path(),
-            Path::new("/app/ChatGPT.exe"),
-            &temp.path().join("home"),
-            &temp.path().join("sqlite"),
-            &temp.path().join("user data"),
-            preferred,
-            &[],
-        )
-        .unwrap();
-        assert_ne!(wrapper.debug_port, preferred);
-        let script = std::fs::read_to_string(wrapper.path).unwrap();
-        assert!(script.contains(&format!("--remote-debugging-port={}", wrapper.debug_port)));
-        assert!(script.contains(&format!(
-            "--remote-allow-origins=http://127.0.0.1:{}",
-            wrapper.debug_port
-        )));
-        assert!(!script.contains(&format!("--remote-debugging-port={preferred}")));
-    }
-
     const AUMID: &str = "OpenAI.Codex_2p2nqsd0c76g0!App";
-    /// Windows 形式的路径只在字面量断言里用：macOS 上 `Path::parent()` 按 `/` 切分，
-    /// 对 `C:\a\b.exe` 取不到目录，所以涉及 `cd /d` 的用例一律用 `/` 分隔的路径。
-    const WINDOWS_EXE: &str =
-        r"C:\Program Files\WindowsApps\OpenAI.Codex_1.2.3_x64__2p2nqsd0c76g0\app\ChatGPT.exe";
-
-    /// 写死端口号会让测试在「该端口恰好被并行跑的其它测试/进程占着」时假失败，
-    /// 所以每次现取一个空闲回环端口。
-    fn free_port() -> u16 {
-        let port = crate::ports::find_available_loopback_port();
-        assert!(port > 0, "测试环境应能分配空闲回环端口");
-        port
-    }
-
-    #[test]
-    fn wrapper_script_carries_instance_identity_ports_and_user_data_dir() {
-        let temp = tempfile::tempdir().unwrap();
-        let state_dir = temp.path().join("instance 1").join(".codex-session-delete");
-        let executable = Path::new("/Applications/Codex App/Contents/app/ChatGPT.exe");
-        let codex_home = Path::new("/Users/a b/.codex");
-        let sqlite_home = Path::new("/Users/a b/.codex-sqlite");
-        let user_data_dir = Path::new("/Users/a b/Codex++/instance 1/user-data");
-        let port = free_port();
-
-        let script = build_wrapper_script(
-            &state_dir,
-            executable,
-            codex_home,
-            sqlite_home,
-            user_data_dir,
-            port,
-            &[],
-        )
-        .unwrap();
-
-        assert!(script.starts_with("@echo off\r\n"));
-        assert!(script.ends_with("endlocal\r\n"));
-        assert!(script.contains("setlocal\r\n"));
-        assert!(script.contains("set \"CODEX_HOME=/Users/a b/.codex\"\r\n"));
-        assert!(script.contains("set \"CODEX_SQLITE_HOME=/Users/a b/.codex-sqlite\"\r\n"));
-        assert!(script.contains(
-            "set \"CODEX_ELECTRON_USER_DATA_PATH=/Users/a b/Codex++/instance 1/user-data\"\r\n"
-        ));
-        assert!(script.contains(&format!(
-            "set \"CODEX_PLUS_STATE_DIR={}\"\r\n",
-            state_dir.display()
-        )));
-        assert!(script.contains("set \"CODEX_PLUS_MULTI_INSTANCE=1\"\r\n"));
-        assert!(script.contains(&format!("--remote-debugging-port={port}")));
-        assert!(script.contains(&format!("--remote-allow-origins=http://127.0.0.1:{port}")));
-        assert!(script.contains("--user-data-dir=\"/Users/a b/Codex++/instance 1/user-data\""));
-        // start 的第一个参数必须是空标题，否则含空格的 exe 路径会被当成窗口标题。
-        assert!(script.contains(&format!(
-            "start \"\" /b \"/Applications/Codex App/Contents/app/ChatGPT.exe\" \
-             --remote-debugging-port={port}"
-        )));
-        assert!(script.contains("cd /d \"/Applications/Codex App/Contents/app\"\r\n"));
-        // .cmd 一律 CRLF：LF 的批处理在 cmd.exe 上行为不可靠。
-        // （不能用 `str::lines()`：它会顺手把 `\r` 吃掉。）
-        assert!(
-            script
-                .split('\n')
-                .all(|line| line.is_empty() || line.ends_with('\r'))
-        );
-    }
-
-    #[test]
-    fn wrapper_script_quotes_windows_style_paths_with_spaces() {
-        let script = build_wrapper_script(
-            Path::new(r"C:\Users\a b\.codex-session-delete"),
-            Path::new(WINDOWS_EXE),
-            Path::new(r"C:\Users\a b\.codex"),
-            Path::new(r"C:\Users\a b\.codex-sqlite"),
-            Path::new(r"C:\Users\a b\AppData\Local\Codex++\instance 1\user data"),
-            free_port(),
-            &[],
-        )
-        .unwrap();
-
-        assert!(script.contains(&format!("start \"\" /b \"{WINDOWS_EXE}\"")));
-        assert!(script.contains(
-            "--user-data-dir=\"C:\\Users\\a b\\AppData\\Local\\Codex++\\instance 1\\user data\""
-        ));
-        assert!(script.contains("set \"CODEX_HOME=C:\\Users\\a b\\.codex\""));
-        assert!(script.contains(
-            "set \"CODEX_ELECTRON_USER_DATA_PATH=C:\\Users\\a b\\AppData\\Local\\Codex++\\instance 1\\user data\""
-        ));
-    }
-
-    #[test]
-    fn wrapper_script_escapes_percent_signs_for_batch() {
-        let script = build_wrapper_script(
-            Path::new(r"C:\state\%TEMP%\1"),
-            Path::new(r"C:\app\ChatGPT.exe"),
-            Path::new(r"C:\codex 100%"),
-            Path::new(r"C:\sqlite"),
-            Path::new(r"C:\user data"),
-            9401,
-            &[],
-        )
-        .unwrap();
-        assert!(script.contains("set \"CODEX_ELECTRON_USER_DATA_PATH=C:\\user data\"\r\n"));
-
-        // `%` 不转义会被 cmd 当成变量展开，实例路径就被改写了。
-        assert!(script.contains("set \"CODEX_HOME=C:\\codex 100%%\""));
-        assert!(script.contains("set \"CODEX_PLUS_STATE_DIR=C:\\state\\%%TEMP%%\\1\""));
-    }
-
-    #[test]
-    fn wrapper_script_rejects_paths_that_would_break_out_of_quotes() {
-        let error = build_wrapper_script(
-            Path::new("C:\\state\" & calc & \""),
-            Path::new(r"C:\app\ChatGPT.exe"),
-            Path::new(r"C:\codex"),
-            Path::new(r"C:\sqlite"),
-            Path::new(r"C:\user data"),
-            9401,
-            &[],
-        )
-        .unwrap_err();
-
-        assert!(error.to_string().contains("无法写进启动脚本"));
-    }
-
-    #[test]
-    fn wrapper_script_omits_working_directory_when_executable_has_no_parent() {
-        let script = build_wrapper_script(
-            Path::new("state"),
-            Path::new("ChatGPT.exe"),
-            Path::new("codex"),
-            Path::new("sqlite"),
-            Path::new("user-data"),
-            9401,
-            &[],
-        )
-        .unwrap();
-
-        assert!(!script.contains("cd /d"));
-    }
-
-    #[test]
-    fn wrapper_script_uses_available_port_from_the_known_pool() {
-        // 请求的端口被真实占用（且不是 Codex CDP 端点）时，退回候选池里的可用端口。
-        let busy = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let busy_port = busy.local_addr().unwrap().port();
-        let free_port = crate::ports::find_available_loopback_port();
-        assert_ne!(busy_port, free_port);
-
-        let script = build_wrapper_script(
-            Path::new("/state"),
-            Path::new("/app/ChatGPT.exe"),
-            Path::new("/codex"),
-            Path::new("/sqlite"),
-            Path::new("/user-data"),
-            busy_port,
-            &[free_port],
-        )
-        .unwrap();
-
-        assert!(script.contains(&format!("--remote-debugging-port={free_port}")));
-        assert!(script.contains(&format!(
-            "--remote-allow-origins=http://127.0.0.1:{free_port}"
-        )));
-    }
-
-    #[test]
-    fn debug_port_prefers_the_requested_port_when_usable() {
-        // 能绑定 → 直接用。
-        assert_eq!(
-            select_debug_port_with(9229, &[9301], |port| port == 9229, |_| false, || 9400),
-            Some(9229)
-        );
-        // 已被 Codex 自己的 CDP 端点占用 → 也沿用（否则注入会打到另一个端口）。
-        assert_eq!(
-            select_debug_port_with(9229, &[9301], |_| false, |port| port == 9229, || 9400),
-            Some(9229)
-        );
-    }
-
-    #[test]
-    fn debug_port_falls_back_to_known_pool_then_to_system_choice() {
-        assert_eq!(
-            select_debug_port_with(
-                9229,
-                &[0, 9229, 9301, 9302],
-                |port| port == 9302,
-                |_| false,
-                || 9400
-            ),
-            Some(9302)
-        );
-        assert_eq!(
-            select_debug_port_with(0, &[], |_| false, |_| false, || 9400),
-            Some(9400)
-        );
-        // 连系统分配都拿不到端口时如实返回 None，让调用方报错而不是拿 0 去启动。
-        assert_eq!(
-            select_debug_port_with(0, &[0], |_| false, |_| false, || 0),
-            None
-        );
-    }
-
-    #[test]
-    fn write_wrapper_script_uses_a_fixed_name_inside_the_state_dir() {
-        let temp = tempfile::tempdir().unwrap();
-        let state_dir = temp.path().join("instance").join("state");
-
-        let path = write_wrapper_script(&state_dir, "@echo off\r\nendlocal\r\n").unwrap();
-
-        assert_eq!(path, state_dir.join(WRAPPER_FILE_NAME));
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "@echo off\r\nendlocal\r\n"
-        );
-    }
-
-    #[test]
-    fn prepare_wrapper_script_builds_and_writes_in_one_step() {
-        let temp = tempfile::tempdir().unwrap();
-        let state_dir = temp.path().join("instance state");
-        let port = free_port();
-
-        let path = prepare_wrapper_script(
-            &state_dir,
-            Path::new("/app dir/ChatGPT.exe"),
-            Path::new("/codex"),
-            Path::new("/sqlite"),
-            Path::new("/user data"),
-            port,
-            &[],
-        )
-        .unwrap();
-
-        assert_eq!(path, state_dir.join(WRAPPER_FILE_NAME));
-        let content = std::fs::read_to_string(&path).unwrap();
-        assert!(content.contains(&format!("--remote-debugging-port={port}")));
-        assert!(content.contains("--user-data-dir=\"/user data\""));
-    }
-
     #[test]
     fn activation_script_targets_the_package_family_name_and_app_id() {
         let script =
@@ -1869,7 +1252,7 @@ mod tests {
         assert!(script.contains("\"ERROR=$($_.Exception.GetType().FullName) 0x$('{0:X8}' -f"));
         assert!(script.contains("exit 1 }"));
         assert!(script.contains("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8"));
-        // 多开路径不要求宿主等端口：激活后立即退出，保持原行为。
+        // 未指定端口时，宿主在激活后立即退出。
         assert!(!script.contains("PORT_READY"));
         assert!(!script.contains("TcpClient"));
         assert!(script.ends_with("if ($created -and $created.Id) { \"PID=$($created.Id)\" }"));
@@ -1928,10 +1311,6 @@ mod tests {
         assert_eq!(
             activation_log_path(&wrapper),
             Path::new("state").join("packaged-launch-main.activation.log")
-        );
-        assert_eq!(
-            activation_log_path(&Path::new("state").join(WRAPPER_FILE_NAME)),
-            Path::new("state").join("packaged-launch.activation.log")
         );
     }
 
@@ -2066,60 +1445,38 @@ mod tests {
     }
 
     #[test]
-    fn both_wrappers_clear_the_scrubbed_env_vars_before_starting_codex() {
-        let main = build_main_instance_wrapper_script(
+    fn main_wrapper_clears_scrubbed_env_vars_before_starting_codex() {
+        let script = build_main_instance_wrapper_script(
             Path::new(r"C:\app\ChatGPT.exe"),
             &["--remote-debugging-port=9229".to_string()],
         )
         .unwrap();
-        let multi = build_wrapper_script_for_port(
-            Path::new(r"C:\state"),
-            Path::new(r"C:\app\ChatGPT.exe"),
-            Path::new(r"C:\home"),
-            Path::new(r"C:\home"),
-            Path::new(r"C:\user-data"),
-            9333,
-        )
-        .unwrap();
-        for script in [&main, &multi] {
-            let start = script.find("start \"\" /b").unwrap();
-            for name in SCRUBBED_CODEX_ENV_VARS {
-                let clear = script
-                    .find(&format!("set \"{name}=\"\r\n"))
-                    .unwrap_or_else(|| panic!("缺少清除 {name}：{script}"));
-                assert!(clear < start, "{name} 必须在 start 之前清掉");
-            }
+        let start = script.find("start \"\" /b").unwrap();
+        for name in SCRUBBED_CODEX_ENV_VARS {
+            let clear = script
+                .find(&format!("set \"{name}=\"\r\n"))
+                .unwrap_or_else(|| panic!("缺少清除 {name}：{script}"));
+            assert!(clear < start, "{name} 必须在 start 之前清掉");
         }
     }
 
     #[test]
-    fn both_wrappers_bypass_proxies_for_loopback_before_starting_codex() {
+    fn main_wrapper_bypasses_proxies_for_loopback_before_starting_codex() {
         // issue #3131：包视图里的失效系统代理不能拦走发往本地网关的请求。
-        let main = build_main_instance_wrapper_script(
+        let script = build_main_instance_wrapper_script(
             Path::new(r"C:\app\ChatGPT.exe"),
             &["--remote-debugging-port=9229".to_string()],
         )
         .unwrap();
-        let multi = build_wrapper_script_for_port(
-            Path::new(r"C:\state"),
-            Path::new(r"C:\app\ChatGPT.exe"),
-            Path::new(r"C:\home"),
-            Path::new(r"C:\home"),
-            Path::new(r"C:\user-data"),
-            9333,
-        )
-        .unwrap();
-        for script in [&main, &multi] {
-            let start = script.find("start \"\" /b").unwrap();
-            let set = script
-                .find("set \"NO_PROXY=")
-                .unwrap_or_else(|| panic!("缺少 NO_PROXY：{script}"));
-            assert!(set < start, "NO_PROXY 必须在 start 之前设置");
-            let line = script[set..].lines().next().unwrap();
-            // 继承的 NO_PROXY 因测试环境而异，只要求回环三项都在。
-            for host in ["localhost", "127.0.0.1", "::1"] {
-                assert!(line.split(['=', ',', '"']).any(|entry| entry == host), "{line}");
-            }
+        let start = script.find("start \"\" /b").unwrap();
+        let set = script
+            .find("set \"NO_PROXY=")
+            .unwrap_or_else(|| panic!("缺少 NO_PROXY：{script}"));
+        assert!(set < start, "NO_PROXY 必须在 start 之前设置");
+        let line = script[set..].lines().next().unwrap();
+        // 继承的 NO_PROXY 因测试环境而异，只要求回环三项都在。
+        for host in ["localhost", "127.0.0.1", "::1"] {
+            assert!(line.split(['=', ',', '"']).any(|entry| entry == host), "{line}");
         }
     }
 
@@ -2154,22 +1511,6 @@ mod tests {
             Some("激活失败".to_string())
         );
         assert_eq!(first_non_empty_line("   \r\n"), None);
-    }
-
-    #[test]
-    fn known_process_id_filters_the_unknown_sentinel() {
-        let launch = PackagedContextLaunch {
-            app_user_model_id: AUMID.to_string(),
-            wrapper_path: PathBuf::from("w.cmd"),
-            process_id: Some(UNKNOWN_PROCESS_ID),
-        };
-        assert_eq!(launch.known_process_id(), None);
-
-        let launch = PackagedContextLaunch {
-            process_id: Some(4242),
-            ..launch
-        };
-        assert_eq!(launch.known_process_id(), Some(4242));
     }
 
     #[test]
@@ -2271,76 +1612,6 @@ mod tests {
     }
 
     #[test]
-    fn direct_launch_command_carries_the_instance_identity() {
-        let state_dir = Path::new("/state/instance 1");
-        let args = vec![
-            "--remote-debugging-port=9401".to_string(),
-            "--user-data-dir=/user data".to_string(),
-        ];
-
-        let command = direct_launch_command(
-            Path::new("/Applications/Codex App/ChatGPT.exe"),
-            &args,
-            state_dir,
-        );
-
-        assert_eq!(
-            command.get_program(),
-            std::ffi::OsStr::new("/Applications/Codex App/ChatGPT.exe")
-        );
-        assert_eq!(
-            command.get_args().collect::<Vec<_>>(),
-            args.iter().map(std::ffi::OsStr::new).collect::<Vec<_>>()
-        );
-        assert_eq!(
-            command.get_current_dir(),
-            Some(Path::new("/Applications/Codex App"))
-        );
-        let envs = command.get_envs().collect::<Vec<_>>();
-        assert!(envs.contains(&(
-            std::ffi::OsStr::new("CODEX_PLUS_STATE_DIR"),
-            Some(std::ffi::OsStr::new("/state/instance 1"))
-        )));
-        assert!(envs.contains(&(
-            std::ffi::OsStr::new("CODEX_PLUS_MULTI_INSTANCE"),
-            Some(std::ffi::OsStr::new("1"))
-        )));
-        assert!(envs.contains(&(
-            std::ffi::OsStr::new("CODEX_ELECTRON_USER_DATA_PATH"),
-            Some(std::ffi::OsStr::new("/user data"))
-        )));
-    }
-
-    #[test]
-    fn direct_launch_command_clears_inherited_electron_user_data_without_an_override() {
-        let command = direct_launch_command(
-            Path::new("/Applications/Codex App/ChatGPT.exe"),
-            &[],
-            Path::new("/state/instance 1"),
-        );
-
-        let envs = command.get_envs().collect::<Vec<_>>();
-        assert!(envs.contains(&(
-            std::ffi::OsStr::new("CODEX_ELECTRON_USER_DATA_PATH"),
-            None
-        )));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn fallback_direct_launch_spawns_the_executable_and_reports_its_pid() {
-        let executable = Path::new("/usr/bin/true");
-        if !executable.exists() {
-            return;
-        }
-        let temp = tempfile::tempdir().unwrap();
-
-        let pid = fallback_direct_launch(executable, &[], temp.path()).unwrap();
-
-        assert!(pid > 0);
-    }
-
-    #[test]
     fn main_instance_wrapper_starts_exe_with_debug_args_and_no_instance_env() {
         let script = build_main_instance_wrapper_script(
             Path::new(r"C:\Program Files\WindowsApps\OpenAI.Codex_1_x64__p\app\ChatGPT.exe"),
@@ -2383,7 +1654,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(path, temp.path().join(MAIN_WRAPPER_FILE_NAME));
-        assert_ne!(MAIN_WRAPPER_FILE_NAME, WRAPPER_FILE_NAME);
         assert!(
             std::fs::read_to_string(path)
                 .unwrap()
@@ -2825,7 +2095,7 @@ mod tests {
             activation_script_watching(AUMID, Path::new(r"C:\s\w.cmd"), Some(9229), Some("a'b"))
                 .unwrap();
         assert!(quoted.contains("Get-Process -Name 'a''b'"));
-        // 不等端口（多开）时不观察。
+        // 不等端口时不观察。
         let no_wait =
             activation_script_watching(AUMID, Path::new(r"C:\s\w.cmd"), None, Some("ChatGPT"))
                 .unwrap();
@@ -2880,18 +2150,6 @@ mod tests {
         )
         .unwrap();
         assert!(main_script.contains("set \"CODEX_APP_SERVER_FORCE_CLI=1\"\r\n"));
-
-        let multi_script = build_wrapper_script_for_port_with_env(
-            Path::new(r"C:\state"),
-            Path::new(r"C:\app\ChatGPT.exe"),
-            Path::new(r"C:\codex"),
-            Path::new(r"C:\codex"),
-            Path::new(r"C:\userdata"),
-            9230,
-            &env,
-        )
-        .unwrap();
-        assert!(multi_script.contains("set \"CODEX_APP_SERVER_FORCE_CLI=1\"\r\n"));
 
         assert!(build_main_instance_wrapper_script_with_env(
             Path::new(r"C:\app\ChatGPT.exe"),

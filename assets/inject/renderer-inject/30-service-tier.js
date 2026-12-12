@@ -1194,216 +1194,42 @@
     }
   }
 
-  function codexRemoteSessionStartedThreadId(value) {
-    const queue = [{ value, depth: 0 }];
-    const seen = new WeakSet();
-    while (queue.length > 0) {
-      const current = queue.shift();
-      const candidate = current?.value;
-      if (!candidate || typeof candidate !== "object") continue;
-      if (seen.has(candidate)) continue;
-      seen.add(candidate);
-      const method = String(candidate.method || candidate.type || "");
-      if (method === "thread/started") {
-        const thread = candidate.params?.thread || candidate.thread || candidate.payload?.thread;
-        const threadId = String(thread?.id || candidate.params?.threadId || candidate.threadId || "").trim();
-        if (threadId) return threadId;
-      }
-      if (method === "browser-use-session-route-capture") {
-        const threadId = String(
-          candidate.params?.conversationId
-          || candidate.params?.conversation_id
-          || candidate.conversationId
-          || candidate.conversation_id
-          || ""
-        ).trim();
-        if (threadId) return threadId;
-      }
-      if (method === "browser-sidebar-browser-use-state") {
-        const isActive = candidate.params?.isActive ?? candidate.params?.is_active
-          ?? candidate.isActive ?? candidate.is_active;
-        if (isActive !== true) continue;
-        const threadId = String(
-          candidate.params?.conversationId
-          || candidate.params?.conversation_id
-          || candidate.conversationId
-          || candidate.conversation_id
-          || ""
-        ).trim();
-        if (threadId) return threadId;
-      }
-      if (current.depth >= 4) continue;
-      for (const key of ["message", "response", "detail", "data", "payload", "params", "request"]) {
-        const nested = candidate[key];
-        if (nested && typeof nested === "object") {
-          queue.push({ value: nested, depth: current.depth + 1 });
-        }
-      }
+  // 仅订阅本地会话的连接错误和完成事件。重新注入时替换旧回调。
+  function installCodexManagedSessionListener() {
+    const previous = window.__codexPlusManagedSessionListener;
+    if (previous?.observe === observeCodexManagedSessionConnectionError) return;
+    if (previous) {
+      window.removeEventListener("message", previous.message, true);
+      window.removeEventListener("codex-message-from-view", previous.view, true);
     }
-    return "";
-  }
-
-  function requestCodexRemoteSessionRecovery(threadId, attempt) {
-    const payload = { thread_id: threadId };
-    const testHook = window.__CODEX_PLUS_TEST_REMOTE_RECOVERY__;
-    const request = typeof testHook === "function"
-      ? Promise.resolve(testHook(payload, attempt))
-      : postJson("/remote-control-session/recover", payload);
-    return request.then((result) => {
-      if (attempt === 0
-        || result?.message === "Remote Control session recovery complete"
-        || result?.message === "Remote Control session catalog recovery complete") {
-        sendCodexPlusDiagnostic("remote_session_recovery_requested", {
-          threadId,
-          attempt,
-          status: result?.status || "",
-          message: result?.message || "",
-          changedSessionFiles: result?.changed_session_files || 0,
-          catalogRowsInserted: result?.sqlite_catalog_rows_inserted || 0,
-        });
-      }
-      return result;
-    }).catch((error) => {
-      if (attempt === 0) {
-        sendCodexPlusDiagnostic("remote_session_recovery_failed", {
-          threadId,
-          attempt,
-          errorName: error?.name || "",
-          errorMessage: error?.message || String(error),
-        });
-      }
-      return null;
-    });
-  }
-
-  function scheduleCodexRemoteSessionRecovery(threadId) {
-    if (!codexRemoteSessionProviderNormalizationEnabled()) return false;
-    const normalizedThreadId = String(threadId || "").trim();
-    if (!normalizedThreadId || normalizedThreadId.length > 128) return false;
-    window.__codexPlusRemoteSessionRecoveryPending = window.__codexPlusRemoteSessionRecoveryPending || new Map();
-    const pending = window.__codexPlusRemoteSessionRecoveryPending;
-    if (pending.has(normalizedThreadId)) return false;
-    const retryOffsets = [100, 350, 800, 1600, 3000];
-    const state = { timer: 0 };
-    const finish = () => {
-      if (state.timer) window.clearTimeout(state.timer);
-      state.timer = 0;
-      if (pending.get(normalizedThreadId) === state) pending.delete(normalizedThreadId);
-    };
-    const runAttempt = async (attempt) => {
-      state.timer = 0;
-      if (!codexRemoteSessionProviderNormalizationEnabled()) {
-        finish();
-        return;
-      }
-      const result = await requestCodexRemoteSessionRecovery(normalizedThreadId, attempt);
-      const message = String(result?.message || "");
-      if (message === "Remote Control session recovery complete"
-        || message === "Remote Control session catalog recovery complete"
-        || message === "Remote Control session recovery is disabled for the active profile") {
-        finish();
-        return;
-      }
-      const nextAttempt = attempt + 1;
-      if (nextAttempt >= retryOffsets.length) {
-        finish();
-        return;
-      }
-      const nextDelay = retryOffsets[nextAttempt] - retryOffsets[attempt];
-      state.timer = window.setTimeout(() => void runAttempt(nextAttempt), nextDelay);
-    };
-    state.timer = window.setTimeout(() => void runAttempt(0), retryOffsets[0]);
-    pending.set(normalizedThreadId, state);
-    return true;
-  }
-
-  function observeCodexRemoteSessionNotification(value) {
-    observeCodexManagedSessionConnectionError(value);
-    const threadId = codexRemoteSessionStartedThreadId(value);
-    return threadId ? scheduleCodexRemoteSessionRecovery(threadId) : false;
-  }
-
-  function installCodexRemoteSessionRecoveryListener() {
-    if (window.__codexPlusRemoteSessionRecoveryInstalled === codexRemoteSessionRecoveryVersion) return true;
-    if (window.__codexPlusRemoteSessionRecoveryMessageHandler) {
-      window.removeEventListener("message", window.__codexPlusRemoteSessionRecoveryMessageHandler, true);
-    }
-    if (window.__codexPlusRemoteSessionRecoveryViewHandler) {
-      window.removeEventListener("codex-message-from-view", window.__codexPlusRemoteSessionRecoveryViewHandler, true);
-    }
-    const messageHandler = (event) => {
+    const message = (event) => {
       const origin = String(event?.origin || "");
-      // 桌面原生桥通过 MessageEvent 投递，source=null、origin=""。
-      const nativeLocalNotification = event?.source == null && !origin
+      // 桌面原生桥投递的本地通知 source=null、origin=""。
+      const nativeLocal = event?.source == null && !origin
         && event?.data?.type === "mcp-notification" && event.data.hostId === "local";
-      if (!nativeLocalNotification) {
+      if (!nativeLocal) {
         if (event?.source !== window) return false;
         if (origin && origin !== "null" && origin !== window.location.origin) return false;
       }
-      return observeCodexRemoteSessionNotification(event?.data);
+      return observeCodexManagedSessionConnectionError(event?.data);
     };
-    const viewHandler = (event) => observeCodexRemoteSessionNotification(event?.detail);
-    window.__codexPlusRemoteSessionRecoveryMessageHandler = messageHandler;
-    window.__codexPlusRemoteSessionRecoveryViewHandler = viewHandler;
-    window.addEventListener("message", messageHandler, true);
-    window.addEventListener("codex-message-from-view", viewHandler, true);
-    window.__codexPlusRemoteSessionRecoveryInstalled = codexRemoteSessionRecoveryVersion;
-    sendCodexPlusDiagnostic("remote_session_recovery_listener_installed", {
-      version: codexRemoteSessionRecoveryVersion,
-    });
-    return true;
+    const view = (event) => observeCodexManagedSessionConnectionError(event?.detail);
+    window.addEventListener("message", message, true);
+    window.addEventListener("codex-message-from-view", view, true);
+    window.__codexPlusManagedSessionListener = { message, view, observe: observeCodexManagedSessionConnectionError };
   }
 
-  function installCodexRemoteSessionDispatcherSubscription(dispatcher, assetPrefix = "") {
-    if (!dispatcher || typeof dispatcher.subscribe !== "function") return false;
-    // 拓展的会话事件也挂在同一个分发器上（幂等，分发器不变时不重复订阅）。
-    if (typeof installCodexExtensionEventBridge === "function") installCodexExtensionEventBridge(dispatcher);
-    if (window.__codexPlusRemoteSessionRecoveryDispatcher === dispatcher
-        && window.__codexPlusRemoteSessionRecoveryDispatcherVersion === codexRemoteSessionRecoveryVersion) {
-      return true;
+  function installCodexManagedSessionDispatcher(dispatcher) {
+    if (typeof dispatcher?.subscribe !== "function") return;
+    installCodexExtensionEventBridge(dispatcher);
+    const previous = window.__codexPlusManagedSessionDispatcher;
+    if (previous?.dispatcher === dispatcher && previous.observe === observeCodexManagedSessionConnectionError) return;
+    for (const unsubscribe of previous?.subscriptions || []) {
+      try { unsubscribe?.(); } catch {}
     }
-    if (typeof window.__codexPlusRemoteSessionRecoveryDispatcherUnsubscribe === "function") {
-      try {
-        window.__codexPlusRemoteSessionRecoveryDispatcherUnsubscribe();
-      } catch {
-      }
-    }
-    const handler = (payload) => {
-      if (observeCodexRemoteSessionNotification(payload)) return true;
-      const params = payload && typeof payload === "object" ? payload : {};
-      if (observeCodexRemoteSessionNotification({
-        method: "thread/started",
-        params,
-      })) return true;
-      return observeCodexRemoteSessionNotification({
-        method: "thread/started",
-        params: { thread: params },
-      });
-    };
-    const browserUseHandler = (payload) => observeCodexRemoteSessionNotification({
-      type: "browser-sidebar-browser-use-state",
-      params: payload && typeof payload === "object" ? payload : {},
-    });
-    const unsubscribers = [
-      dispatcher.subscribe("thread/started", handler),
-      dispatcher.subscribe("error", (params) => observeCodexManagedSessionConnectionError({ method: "error", params })),
-      dispatcher.subscribe("turn/completed", (params) => observeCodexManagedSessionConnectionError({ method: "turn/completed", params })),
-      dispatcher.subscribe("browser-sidebar-browser-use-state", browserUseHandler),
-    ];
-    window.__codexPlusRemoteSessionRecoveryDispatcher = dispatcher;
-    window.__codexPlusRemoteSessionRecoveryDispatcherHandler = handler;
-    window.__codexPlusRemoteSessionRecoveryDispatcherUnsubscribe = () => {
-      for (const unsubscribe of unsubscribers) {
-        if (typeof unsubscribe !== "function") continue;
-        try {
-          unsubscribe();
-        } catch {
-        }
-      }
-    };
-    window.__codexPlusRemoteSessionRecoveryDispatcherVersion = codexRemoteSessionRecoveryVersion;
-    sendCodexPlusDiagnostic("remote_session_dispatcher_subscription_installed", { assetPrefix });
-    return true;
+    const subscriptions = ["error", "turn/completed"].map((method) =>
+      dispatcher.subscribe(method, (params) => observeCodexManagedSessionConnectionError({ method, params })));
+    window.__codexPlusManagedSessionDispatcher = { dispatcher, subscriptions, observe: observeCodexManagedSessionConnectionError };
   }
 
   function codexServiceTierRequestOverride(message, skipFetchEnvelope = false) {
@@ -1560,7 +1386,8 @@
           return dispatchCodexPlusMessage(dispatcher, type, payload);
         };
         if (typeof codexPlusTraceStackOverflow === "function") codexPlusTraceStackOverflow(dispatcher, "dispatchMessage", "dispatcher.dispatchMessage");
-        installCodexRemoteSessionDispatcherSubscription(dispatcher, assetPrefix);
+        // 重新注入时沿用当前分发器，让拓展事件桥继续接收会话事件。
+        installCodexManagedSessionDispatcher(dispatcher);
         window.__codexServiceTierRequestOverrideInstalled = codexServiceTierRequestOverrideVersion;
         serviceTierDispatcherPatchMissCount = 0;
         sendCodexPlusDiagnostic("service_tier_dispatcher_patch_installed", { assetPrefix });

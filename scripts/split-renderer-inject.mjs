@@ -54,7 +54,8 @@ for (const [name, description, count] of plan) {
 // 校验一：分片逐个必须是顶层声明开头，不允许从函数体中间下刀
 for (const fragment of fragments) {
   if (fragment.name === "99-tail.js" || fragment.name === "zz-paste-fix.js") continue;
-  const first = fragment.body.split("\n")[0];
+  // 声明之前允许顶格的说明行，如本地轮次回退控制器。仍然校验第一行代码的缩进。
+  const first = fragment.body.split("\n").find(line => !line.startsWith("//")) ?? "";
   if (first.startsWith("  ")) continue;
   if (first === "(() => {") continue;
   throw new Error(`分片 ${fragment.name} 未从顶层声明开始: ${first.slice(0, 80)}`);
@@ -80,7 +81,7 @@ for (const fragment of fragments) {
 }
 await writeFile(
   path.join(outDir, "manifest.json"),
-  `${JSON.stringify({ fragments: manifest }, null, 2)}\n`,
+  `${JSON.stringify({ ...manifestSource, fragments: manifest }, null, 2)}\n`,
   "utf8",
 );
 

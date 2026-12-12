@@ -4,7 +4,6 @@ use std::sync::{Mutex, MutexGuard, Once, TryLockError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, ensure};
-use codex_plus_core::agent_collaboration::{self, Store};
 use codex_plus_core::codex_sqlite::default_codex_home_dir;
 use codex_plus_core::settings::SettingsStore;
 use codex_plus_data::{
@@ -279,25 +278,6 @@ pub(crate) fn status() -> SessionRetentionStatusPayload {
     RUNTIME.status(state)
 }
 
-fn collaboration_tasks_active(store: &Store) -> anyhow::Result<bool> {
-    if missing_entry(store.path())? {
-        return Ok(false);
-    }
-    // snapshot keeps all nonterminal tasks, including queued tasks that have
-    // not started a CLI process yet. The extension summary is capped and stale in WAL mode.
-    let snapshot = store.snapshot()?;
-    let tasks = snapshot["tasks"]
-        .as_array()
-        .context("invalid collaboration task snapshot")?;
-    for task in tasks {
-        let status = task["status"].as_str().context("missing task status")?;
-        if !agent_collaboration::is_terminal(status) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 fn run_if_enabled(
     settings: &SettingsStore,
     sweep: impl FnOnce() -> anyhow::Result<SweepSummary>,
@@ -336,7 +316,7 @@ fn sweep_once() {
                 RetentionSweepLimits::default(),
                 || {
                     ensure!(!RUNTIME.is_shutting_down(), SHUTTING_DOWN);
-                    collaboration_tasks_active(&Store::default())
+                    Ok(false)
                 },
             )
         })
@@ -570,41 +550,6 @@ mod tests {
         RetentionRuntime::new().reconcile(&home, &store).unwrap();
         assert!(store.load().unwrap().records.is_empty());
         assert!(!backups.exists());
-    }
-
-    #[test]
-    fn collaboration_probe_detects_queued_and_running_codex_tasks() {
-        use agent_collaboration::{CollaborationConfig, TaskRequest};
-
-        let temp = tempfile::tempdir().unwrap();
-        let store = Store::new(temp.path().join("collaboration.sqlite3"));
-        assert!(!collaboration_tasks_active(&store).unwrap());
-        assert!(!store.path().exists());
-        let mut config = CollaborationConfig {
-            enabled: true,
-            ..CollaborationConfig::default()
-        };
-        let codex = config
-            .agents
-            .iter_mut()
-            .find(|agent| agent.id == "codex")
-            .unwrap();
-        codex.enabled = true;
-        codex.executable = std::env::current_exe().unwrap().to_str().unwrap().into();
-        store.save_config(config).unwrap();
-        let task = store
-            .submit(TaskRequest {
-                agent_id: "codex".into(),
-                prompt: "retention test".into(),
-                cwd: temp.path().to_str().unwrap().into(),
-                continue_task_id: None,
-            })
-            .unwrap();
-        assert!(collaboration_tasks_active(&store).unwrap());
-        assert!(store.claim(&task.id).unwrap());
-        assert!(collaboration_tasks_active(&store).unwrap());
-        store.finish(&task.id, "completed", "", "", "").unwrap();
-        assert!(!collaboration_tasks_active(&store).unwrap());
     }
 
     #[test]

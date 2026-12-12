@@ -4,8 +4,7 @@ use std::process::Command;
 fn renderer_and_manager_ui_behaviors() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let output = Command::new("node")
-        .arg("--test")
-        .arg("src/*.test.ts")
+        .arg("../../scripts/test-lite.mjs")
         .current_dir(root.join("apps/codex-plus-manager"))
         .output()
         .expect("node is required for renderer and manager UI tests");

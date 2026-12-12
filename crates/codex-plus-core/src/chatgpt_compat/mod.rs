@@ -13,6 +13,7 @@
 
 pub mod account_settings;
 pub mod plugins;
+pub mod tls;
 mod recordings;
 
 use std::collections::HashMap;
@@ -568,8 +569,8 @@ pub fn cert_path() -> PathBuf {
 }
 
 /// 确保证书存在并覆盖 `localhost`，返回 PEM。
-pub fn ensure_certificate() -> anyhow::Result<crate::remote_control::tls::StoredCertificate> {
-    crate::remote_control::tls::ensure_certificate_at(&cert_path(), &[])
+pub fn ensure_certificate() -> anyhow::Result<tls::StoredCertificate> {
+    tls::ensure_certificate_at(&cert_path())
 }
 
 /// 证书公钥的 SHA-256（base64），给 Chromium 的 `--ignore-certificate-errors-spki-list`：
@@ -631,7 +632,7 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 /// 每次启动都当成「已经在跑」直接返回。这里总是先绑端口，绑到了才算启动。
 pub async fn start() -> anyhow::Result<()> {
     let cert = ensure_certificate()?;
-    let mut config = (*crate::remote_control::tls::server_config(&cert)?).clone();
+    let mut config = (*tls::server_config(&cert)?).clone();
     // 只说 HTTP/1.1：Chromium 默认先协商 h2，这里只会按 HTTP/1.1 应答。
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(config));
@@ -1181,8 +1182,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn server_answers_over_tls_with_the_embedded_recordings() {
         let dir = tempfile::tempdir().unwrap();
-        let cert = crate::remote_control::tls::ensure_certificate_at(&dir.path().join("c.json"), &[]).unwrap();
-        let mut config = (*crate::remote_control::tls::server_config(&cert).unwrap()).clone();
+        let cert = tls::ensure_certificate_at(&dir.path().join("c.json")).unwrap();
+        let mut config = (*tls::server_config(&cert).unwrap()).clone();
         config.alpn_protocols = vec![b"http/1.1".to_vec()];
         let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(config));
         let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await else { return };

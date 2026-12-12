@@ -2910,11 +2910,10 @@ fn preserve_unmanaged_context_table(
 
 /// 以目标（模板）为准、不被 live 同 id 旧副本覆盖的 `[mcp_servers.<id>]`：
 /// Codex 桌面版自己的 `codex_app`（端口随实例生成），以及 Codex++ 托管的 MCP 条目
-/// （协作 / dsh 插件 / 拓展创作 / 电脑控制，各自的 `ManagedMcp.server_id`）——
+/// （dsh 插件 / 拓展创作 / 电脑控制，各自的 `ManagedMcp.server_id`）——
 /// 这些条目由生成方按当前实例补全，live 里的旧端口 / 旧路径是过期值（#3016）。
 const CODEX_PLUS_OWNED_MCP_SERVER_IDS: &[&str] = &[
     "codex_app",
-    crate::agent_collaboration::integration::SERVER_ID,
     crate::dsh_plugins::SERVER_ID,
     crate::extension_creator::SERVER_ID,
     crate::extension_creator::LEGACY_SERVER_ID,

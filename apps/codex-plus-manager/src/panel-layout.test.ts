@@ -207,7 +207,7 @@ it("floats each rail entry's own sidebar card like the native sidebar peek while
     return button;
   };
   const currentEntry = railButton("codex-plus-rail-remote", true);
-  const otherEntry = railButton("codex-plus-rail-weixin", false);
+  const otherEntry = railButton("codex-plus-rail-extensions", false);
   const unsupportedEntry = railButton("codex-plus-rail-provider", false);
   const nativeEntry: Record<string, unknown> = node({ closest: (selector: string) => (selector === "[data-sidebar-destination]" ? nativeEntry : null) });
   const elsewhere = node({ closest: () => null });
@@ -264,7 +264,7 @@ it("floats each rail entry's own sidebar card like the native sidebar peek while
   assert.equal(overlay.dataset.codexPlusNavPeek, "true", "the card stays while the pointer is on it");
   move(otherEntry, 26);
   await wait(20);
-  assert.deepEqual(shown, ["codex-plus-rail-weixin"], "another entry swaps in its own card at once, like the native rail");
+  assert.deepEqual(shown, ["codex-plus-rail-extensions"], "another entry swaps in its own card at once, like the native rail");
   assert.equal(peek.dataset.open, "true");
   assert.equal(overlay.dataset.codexPlusNavPeek, undefined, "the page's column steps aside");
   assert.deepEqual(snaps, [true], "swapping from one floating card to another is instant, like the native rail");
@@ -419,32 +419,29 @@ it("cleans up the previous extension before opening another extension page", () 
 });
 
 it("lights the Codex++ rail entry for its own page and the pages folded into it, the other entries for their own page", () => {
-  const buttons = Array.from({ length: 5 }, () => ({
+  const buttons = Array.from({ length: 4 }, () => ({
     dataset: {} as Record<string, string>,
     attributes: new Map<string, string>(),
     setAttribute(name: string, value: string) { this.attributes.set(name, value); },
     removeAttribute(name: string) { this.attributes.delete(name); },
   }));
-  const ids = ["home", "extensions", "sponsor", "provider", "remote", "weixin", "tasks"];
+  const ids = ["home", "extensions", "provider", "tasks"];
   const document = {
     getElementById: (id: string) => {
       assert.equal(id, "sidebar", "retired plugin navigation must not be queried");
       return { querySelector: () => buttons[0] };
     },
-    // 图标栏上的四个入口：buttons[1..4]。
-    querySelector: (selector: string) => buttons[["home", "tasks", "extensions", "sponsor"].findIndex(id => selector === `#${id} > button`) + 1],
+    // 图标栏上的三个入口为 buttons[1..3]。
+    querySelector: (selector: string) => buttons[["home", "tasks", "extensions"].findIndex(id => selector === `#${id} > button`) + 1],
   };
   const active = new Function("document", `
     const codexPlusSidebarNavId = "sidebar";
     const codexPlusRailNavId = "home";
     const codexPlusRailExtensionsId = "extensions";
-    const codexPlusRailSponsorId = "sponsor";
     const codexPlusRailProviderId = "provider";
-    const codexPlusRailRemoteId = "remote";
-    const codexPlusRailWeixinId = "weixin";
     const codexPlusRailTasksId = "tasks";
     function syncCodexPlusRailNativeSelection() {}
-    function codexPlusFoldedPages() { return ["provider", "remote", "weixin"].map((entry) => ({ entry })); }
+    function codexPlusFoldedPages() { return ["provider"].map((entry) => ({ entry })); }
     ${functionSource("setCodexPlusSidebarNavActive")}
     return setCodexPlusSidebarNavActive;
   `)(document);
@@ -452,8 +449,8 @@ it("lights the Codex++ rail entry for its own page and the pages folded into it,
     active(true, entry);
     // buttons[0] 是旧外壳的侧栏入口（只认设置页）。
     assert.equal(buttons[0].attributes.get("aria-current"), entry === "home" ? "page" : undefined);
-    const owner = ["home", "provider", "remote", "weixin"].includes(entry) ? "home" : entry;
-    ["home", "tasks", "extensions", "sponsor"].forEach((id, index) => {
+    const owner = ["home", "provider"].includes(entry) ? "home" : entry;
+    ["home", "tasks", "extensions"].forEach((id, index) => {
       const lit = id === owner && ids.includes(entry);
       assert.equal(buttons[index + 1].attributes.get("aria-current"), lit ? "page" : undefined, `${entry} → ${id}`);
       assert.equal(buttons[index + 1].dataset.active, String(lit));

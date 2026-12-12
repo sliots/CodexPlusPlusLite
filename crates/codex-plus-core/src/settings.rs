@@ -848,127 +848,6 @@ pub enum RelayMode {
     Aggregate,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DreamSkinColors {
-    pub background: String,
-    pub panel: String,
-    pub panel_alt: String,
-    pub accent: String,
-    pub accent_alt: String,
-    pub secondary: String,
-    pub highlight: String,
-    pub text: String,
-    pub muted: String,
-    pub line: String,
-}
-
-impl Default for DreamSkinColors {
-    fn default() -> Self {
-        Self {
-            background: "#F7F4F5".to_string(),
-            panel: "#FFFFFF".to_string(),
-            panel_alt: "#FFF7F8".to_string(),
-            accent: "#E25563".to_string(),
-            accent_alt: "#F07A86".to_string(),
-            secondary: "#F3A8AF".to_string(),
-            highlight: "#C93D4C".to_string(),
-            text: "#2B2224".to_string(),
-            muted: "#8A7A7D".to_string(),
-            line: "rgba(196, 120, 128, .22)".to_string(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DreamSkinThemeConfig {
-    #[serde(default = "default_dream_skin_schema_version")]
-    pub schema_version: u8,
-    #[serde(default = "default_dream_skin_id")]
-    pub id: String,
-    #[serde(default = "default_dream_skin_name")]
-    pub name: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub style_preset: String,
-    #[serde(default = "default_dream_skin_brand_subtitle")]
-    pub brand_subtitle: String,
-    #[serde(default = "default_dream_skin_tagline")]
-    pub tagline: String,
-    #[serde(default = "default_dream_skin_project_prefix")]
-    pub project_prefix: String,
-    #[serde(default = "default_dream_skin_project_label")]
-    pub project_label: String,
-    #[serde(default = "default_dream_skin_status_text")]
-    pub status_text: String,
-    #[serde(default = "default_dream_skin_quote")]
-    pub quote: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub colors: Option<DreamSkinColors>,
-    #[serde(flatten)]
-    pub extra_fields: Map<String, Value>,
-}
-
-impl Default for DreamSkinThemeConfig {
-    fn default() -> Self {
-        let mut extra_fields = Map::new();
-        #[cfg(windows)]
-        {
-            extra_fields.insert(
-                "image".to_string(),
-                Value::String("dream-reference.jpg".to_string()),
-            );
-            extra_fields.insert("appearance".to_string(), Value::String("auto".to_string()));
-            extra_fields.insert(
-                "art".to_string(),
-                serde_json::json!({
-                    "focusX": 0.72,
-                    "focusY": 0.45,
-                    "safeArea": "left",
-                    "taskMode": "ambient"
-                }),
-            );
-        }
-        #[cfg(not(windows))]
-        {
-            extra_fields.insert(
-                "image".to_string(),
-                Value::String("portal-hero.png".to_string()),
-            );
-            extra_fields.insert(
-                "promoTitle".to_string(),
-                Value::String("感谢 Passion8 赞助".to_string()),
-            );
-            extra_fields.insert(
-                "promoSub".to_string(),
-                Value::String("passion8.cc".to_string()),
-            );
-            extra_fields.insert(
-                "promoUrl".to_string(),
-                Value::String("https://passion8.cc/register?aff=TuPe".to_string()),
-            );
-        }
-        Self {
-            schema_version: default_dream_skin_schema_version(),
-            id: default_dream_skin_id(),
-            name: default_dream_skin_name(),
-            style_preset: String::new(),
-            brand_subtitle: default_dream_skin_brand_subtitle(),
-            tagline: default_dream_skin_tagline(),
-            project_prefix: default_dream_skin_project_prefix(),
-            project_label: default_dream_skin_project_label(),
-            status_text: default_dream_skin_status_text(),
-            quote: default_dream_skin_quote(),
-            colors: if cfg!(windows) {
-                None
-            } else {
-                Some(DreamSkinColors::default())
-            },
-            extra_fields,
-        }
-    }
-}
-
 /// 独立的听写服务配置；不复用编码供应商的密钥。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -1420,28 +1299,6 @@ pub struct BackendSettings {
     /// 管理器界面语言偏好（"zh" / "en" / "" 跟随宿主）；同步给 Codex 注入页使用。
     #[serde(rename = "uiLanguage", default, skip_serializing_if = "String::is_empty")]
     pub ui_language: String,
-    /// 管理器启动时及运行期间自动检查 Codex++ 更新（#1272）。默认开；
-    /// 关闭后只在用户手动点「检查更新」时联网检查。
-    #[serde(rename = "updateAutoCheck", default = "default_true")]
-    pub update_auto_check: bool,
-    /// 检查到新版本时在后台把安装包下好，但不安装；用户点「安装」才安装。默认开。
-    #[serde(rename = "updateAutoDownload", default = "default_true")]
-    pub update_auto_download: bool,
-    /// 用户在更新提示里选择「跳过此版本」的版本号（#1272）。只压制该版本及更低版本的自动提示，
-    /// 出现更高版本时重新提示；手动检查不受影响。空串表示没有跳过。
-    #[serde(rename = "updateSkippedVersion", default)]
-    pub update_skipped_version: String,
-    /// 更新通道（#3461）：空串或 `"stable"` 只接收正式稳定版；`"beta"` 同时接收预发布（Beta / RC）版本。
-    #[serde(rename = "updateChannel", default, skip_serializing_if = "String::is_empty")]
-    pub update_channel: String,
-    /// 可选的安装包下载镜像源（#3567）：支持 `https://` 加速前缀或含 `{url}` 占位符模板；
-    /// 仅用于下载安装包，哈希始终对照 GitHub 官方 `SHA256SUMS.txt` 校验。空串表示 GitHub 官方直连。
-    #[serde(
-        rename = "updateDownloadMirror",
-        default,
-        skip_serializing_if = "String::is_empty"
-    )]
-    pub update_download_mirror: String,
     #[serde(rename = "codexAppStandaloneQuotaUnlock", default)]
     pub codex_app_standalone_quota_unlock: bool,
     /// 纯 API 供应商下启动前把详情模式写回 Codex 视图，避开 Work 视图要求 ChatGPT 账号（#2632）。
@@ -1730,111 +1587,11 @@ pub struct BackendSettings {
         deserialize_with = "deserialize_image_overlay_fit_mode"
     )]
     pub codex_app_image_overlay_fit_mode: String,
-    #[serde(rename = "codexAppDreamSkinEnabled", default)]
-    pub codex_app_dream_skin_enabled: bool,
-    #[serde(rename = "codexAppDreamSkinPaused", default)]
-    pub codex_app_dream_skin_paused: bool,
-    #[serde(
-        rename = "codexAppDreamSkinTheme",
-        default = "default_dream_skin_theme",
-        deserialize_with = "deserialize_dream_skin_theme"
-    )]
-    pub codex_app_dream_skin_theme: String,
-    #[serde(rename = "codexAppDreamSkinThemeConfig", default)]
-    pub codex_app_dream_skin_theme_config: DreamSkinThemeConfig,
-    #[serde(rename = "codexAppDreamSkinImagePath", default)]
-    pub codex_app_dream_skin_image_path: String,
-    /// 皮肤面板透出壁纸的百分比（0–100，#3233）。是用户偏好，不写进主题包：
-    /// 注入时作为 `userTransparency` 并进交给上游渲染器的主题配置。
-    /// None 表示跟随主题（主题配色自带透明度就用它，否则上游默认透出 30%）。
-    #[serde(
-        rename = "codexAppDreamSkinUserTransparency",
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_dream_skin_user_transparency"
-    )]
-    pub codex_app_dream_skin_user_transparency: Option<u8>,
-    /// 皮肤壁纸模糊半径（#3234）：0–24 px，None 或 0 表示不额外模糊。
-    #[serde(
-        rename = "codexAppDreamSkinWallpaperBlur",
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_dream_skin_wallpaper_blur"
-    )]
-    pub codex_app_dream_skin_wallpaper_blur: Option<u8>,
-    /// 皮肤壁纸缩放比例（#3234）：100–200%，None 或 100 表示原始尺寸。
-    #[serde(
-        rename = "codexAppDreamSkinWallpaperScale",
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_dream_skin_wallpaper_scale"
-    )]
-    pub codex_app_dream_skin_wallpaper_scale: Option<u16>,
-    /// 皮肤壁纸水平偏移（#3234）：0–100%，None 表示跟随主题焦点。
-    #[serde(
-        rename = "codexAppDreamSkinWallpaperOffsetX",
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_dream_skin_user_transparency"
-    )]
-    pub codex_app_dream_skin_wallpaper_offset_x: Option<u8>,
-    /// 皮肤壁纸垂直偏移（#3234）：0–100%，None 表示跟随主题焦点。
-    #[serde(
-        rename = "codexAppDreamSkinWallpaperOffsetY",
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_dream_skin_user_transparency"
-    )]
-    pub codex_app_dream_skin_wallpaper_offset_y: Option<u8>,
     #[serde(rename = "codexGoalsEnabled", default)]
     pub codex_goals_enabled: bool,
     /// 「工作位置：WSL」配置同步，默认关闭（#3235）。
     #[serde(rename = "codexWslSync", default)]
     pub codex_wsl_sync: CodexWslSyncSettings,
-    #[serde(rename = "weixinConnectEnabled", default)]
-    pub weixin_connect_enabled: bool,
-    #[serde(
-        rename = "weixinConnectBaseUrl",
-        default = "default_weixin_connect_base_url"
-    )]
-    pub weixin_connect_base_url: String,
-    #[serde(rename = "weixinConnectToken", default)]
-    pub weixin_connect_token: String,
-    #[serde(rename = "weixinConnectAccountId", default)]
-    pub weixin_connect_account_id: String,
-    #[serde(rename = "weixinConnectAllowFrom", default)]
-    pub weixin_connect_allow_from: String,
-    #[serde(rename = "weixinConnectAllowOutboundAttachments", default)]
-    pub weixin_connect_allow_outbound_attachments: bool,
-    #[serde(rename = "weixinConnectRouteTag", default)]
-    pub weixin_connect_route_tag: String,
-    #[serde(rename = "weixinConnectWorkDir", default)]
-    pub weixin_connect_work_dir: String,
-    #[serde(rename = "weixinConnectModel", default)]
-    pub weixin_connect_model: String,
-    #[serde(rename = "weixinConnectReasoningEffort", default)]
-    pub weixin_connect_reasoning_effort: String,
-    #[serde(rename = "weixinConnectProjectId", default)]
-    pub weixin_connect_project_id: String,
-    #[serde(
-        rename = "weixinConnectSandbox",
-        default = "default_weixin_connect_sandbox"
-    )]
-    pub weixin_connect_sandbox: String,
-    #[serde(rename = "weixinConnectCodexPath", default)]
-    pub weixin_connect_codex_path: String,
-    /// 扫码绑定的本人（微信 ilink_user_id）：只有本人能在微信里用加加、审批。
-    #[serde(rename = "weixinConnectLinkedUserId", default)]
-    pub weixin_connect_linked_user_id: String,
-    /// 微信联系人没自己选过模式时用哪种：`jiajia`（加加，默认）或 `direct`（直连 Codex 会话）。
-    #[serde(
-        rename = "weixinConnectDefaultMode",
-        default = "default_weixin_connect_mode"
-    )]
-    pub weixin_connect_default_mode: String,
-    /// 加加的事件（等审批、出错、跑完）在没在对话时也推到微信。默认关。
-    #[serde(rename = "weixinConnectPushToWeixin", default)]
-    pub weixin_connect_push_to_weixin: bool,
     #[serde(rename = "relayBaseUrl", default = "default_relay_base_url")]
     pub relay_base_url: String,
     #[serde(rename = "relayApiKey", default)]
@@ -1969,11 +1726,6 @@ impl Default for BackendSettings {
             relay_profiles_enabled: true,
             enhancements_enabled: true,
             ui_language: String::new(),
-            update_auto_check: true,
-            update_auto_download: true,
-            update_skipped_version: String::new(),
-            update_channel: String::new(),
-            update_download_mirror: String::new(),
             codex_app_standalone_quota_unlock: false,
             codex_app_disable_work_view: false,
             codex_app_skip_cloud_session: false,
@@ -2050,34 +1802,8 @@ impl Default for BackendSettings {
             codex_app_image_overlay_path: String::new(),
             codex_app_image_overlay_opacity: default_image_overlay_opacity(),
             codex_app_image_overlay_fit_mode: default_image_overlay_fit_mode(),
-            codex_app_dream_skin_enabled: false,
-            codex_app_dream_skin_paused: false,
-            codex_app_dream_skin_theme: default_dream_skin_theme(),
-            codex_app_dream_skin_theme_config: DreamSkinThemeConfig::default(),
-            codex_app_dream_skin_image_path: String::new(),
-            codex_app_dream_skin_user_transparency: None,
-            codex_app_dream_skin_wallpaper_blur: None,
-            codex_app_dream_skin_wallpaper_scale: None,
-            codex_app_dream_skin_wallpaper_offset_x: None,
-            codex_app_dream_skin_wallpaper_offset_y: None,
             codex_goals_enabled: false,
             codex_wsl_sync: CodexWslSyncSettings::default(),
-            weixin_connect_enabled: false,
-            weixin_connect_base_url: default_weixin_connect_base_url(),
-            weixin_connect_token: String::new(),
-            weixin_connect_account_id: String::new(),
-            weixin_connect_allow_from: String::new(),
-            weixin_connect_allow_outbound_attachments: false,
-            weixin_connect_route_tag: String::new(),
-            weixin_connect_work_dir: String::new(),
-            weixin_connect_model: String::new(),
-            weixin_connect_reasoning_effort: String::new(),
-            weixin_connect_project_id: String::new(),
-            weixin_connect_sandbox: default_weixin_connect_sandbox(),
-            weixin_connect_codex_path: String::new(),
-            weixin_connect_linked_user_id: String::new(),
-            weixin_connect_default_mode: default_weixin_connect_mode(),
-            weixin_connect_push_to_weixin: false,
             relay_base_url: default_relay_base_url(),
             relay_api_key: String::new(),
             relay_profiles: default_relay_profiles(),
@@ -2425,109 +2151,6 @@ fn normalize_image_overlay_fit_mode(value: &str) -> String {
     }
 }
 
-pub fn default_dream_skin_theme() -> String {
-    "pink".to_string()
-}
-
-fn default_dream_skin_schema_version() -> u8 {
-    1
-}
-
-#[cfg(windows)]
-fn default_dream_skin_id() -> String {
-    "preset-arina-hashimoto".to_string()
-}
-
-#[cfg(not(windows))]
-fn default_dream_skin_id() -> String {
-    "custom-1784123441349".to_string()
-}
-
-#[cfg(windows)]
-fn default_dream_skin_name() -> String {
-    "桥本有菜".to_string()
-}
-
-#[cfg(not(windows))]
-fn default_dream_skin_name() -> String {
-    "Dream Skin".to_string()
-}
-
-pub fn resolve_dream_skin_style_preset(id: &str, style_preset: &str) -> String {
-    let style_preset = style_preset.trim();
-    if !style_preset.is_empty() && style_preset != "dream-original" {
-        return style_preset.to_string();
-    }
-
-    match id.trim() {
-        "caishen-lite" => "caishen-lite",
-        "caishen-max" => "caishen-max",
-        "caishen-readable" => "caishen-readable",
-        "export-night" => "export-night",
-        "global-founder-bright" => "global-founder-bright",
-        "mythic-guardian-noir" => "mythic-guardian-noir",
-        "codex-snow-skin" => "codex-snow",
-        "glass-vision" => "glass-vision",
-        "preset-midnight-aurora" => "midnight-aurora",
-        "preset-amber-dusk" => "amber-dusk",
-        "preset-forest-mist" => "forest-mist",
-        "preset-cyber-neon" => "cyber-neon",
-        "preset-sakura-dawn" => "sakura-dawn",
-        _ => "dream-original",
-    }
-    .to_string()
-}
-
-fn default_dream_skin_brand_subtitle() -> String {
-    "CODEX DREAM SKIN".to_string()
-}
-
-#[cfg(windows)]
-fn default_dream_skin_tagline() -> String {
-    "把柔光与玫瑰带进今天的工作台。".to_string()
-}
-
-#[cfg(not(windows))]
-fn default_dream_skin_tagline() -> String {
-    "把喜欢的画面变成可交互的 Codex 工作台。".to_string()
-}
-
-fn default_dream_skin_project_prefix() -> String {
-    "选择项目 · ".to_string()
-}
-
-fn default_dream_skin_project_label() -> String {
-    "◉  选择项目".to_string()
-}
-
-#[cfg(windows)]
-fn default_dream_skin_status_text() -> String {
-    "DREAM SKIN ONLINE".to_string()
-}
-
-#[cfg(not(windows))]
-fn default_dream_skin_status_text() -> String {
-    "THEME ONLINE".to_string()
-}
-
-#[cfg(windows)]
-fn default_dream_skin_quote() -> String {
-    "MAKE SOMETHING WONDERFUL".to_string()
-}
-
-#[cfg(not(windows))]
-fn default_dream_skin_quote() -> String {
-    "Make something wonderful".to_string()
-}
-
-fn normalize_dream_skin_theme(value: &str) -> String {
-    match value.trim() {
-        "pink" | "luckyGod" | "redWhite" | "clearGlass" | "inspiration" | "purpleNight"
-        | "miku" | "blackGold" => value.trim().to_string(),
-        _ => default_dream_skin_theme(),
-    }
-}
-
 pub fn clamp_stepwise_max_items(value: u8) -> u8 {
     value.min(6)
 }
@@ -2595,18 +2218,6 @@ pub fn default_computer_use_claude_mode() -> String {
 
 pub fn default_relay_base_url() -> String {
     String::new()
-}
-
-fn default_weixin_connect_base_url() -> String {
-    crate::connect::DEFAULT_WEIXIN_BASE_URL.to_string()
-}
-
-fn default_weixin_connect_sandbox() -> String {
-    "read-only".to_string()
-}
-
-fn default_weixin_connect_mode() -> String {
-    "jiajia".to_string()
 }
 
 pub fn default_active_relay_id() -> String {
@@ -2825,55 +2436,6 @@ where
     Ok(Option::<String>::deserialize(deserializer)?
         .map(|value| normalize_image_overlay_fit_mode(&value))
         .unwrap_or_else(default_image_overlay_fit_mode))
-}
-
-fn deserialize_dream_skin_theme<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<String>::deserialize(deserializer)?
-        .map(|value| normalize_dream_skin_theme(&value))
-        .unwrap_or_else(default_dream_skin_theme))
-}
-
-/// 皮肤「壁纸透出」偏好：数字取整并限制在 0–100；null 或不是数字都算跟随主题（None）。
-pub fn normalize_dream_skin_user_transparency(value: &Value) -> Option<u8> {
-    let number = value.as_f64().filter(|number| number.is_finite())?;
-    Some(number.round().clamp(0.0, 100.0) as u8)
-}
-
-/// 皮肤壁纸模糊半径（#3234）：限制在 0–24 px。
-pub fn normalize_dream_skin_wallpaper_blur(value: &Value) -> Option<u8> {
-    let number = value.as_f64().filter(|number| number.is_finite())?;
-    Some(number.round().clamp(0.0, 24.0) as u8)
-}
-
-/// 皮肤壁纸缩放比例（#3234）：限制在 100–200%。
-pub fn normalize_dream_skin_wallpaper_scale(value: &Value) -> Option<u16> {
-    let number = value.as_f64().filter(|number| number.is_finite())?;
-    Some(number.round().clamp(100.0, 200.0) as u16)
-}
-
-/// 手改坏的值不能让整份设置读不出来：读不懂就当跟随主题。
-fn deserialize_dream_skin_user_transparency<'de, D>(deserializer: D) -> Result<Option<u8>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(normalize_dream_skin_user_transparency(&Value::deserialize(deserializer)?))
-}
-
-fn deserialize_dream_skin_wallpaper_blur<'de, D>(deserializer: D) -> Result<Option<u8>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(normalize_dream_skin_wallpaper_blur(&Value::deserialize(deserializer)?))
-}
-
-fn deserialize_dream_skin_wallpaper_scale<'de, D>(deserializer: D) -> Result<Option<u16>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(normalize_dream_skin_wallpaper_scale(&Value::deserialize(deserializer)?))
 }
 
 fn deserialize_stepwise_max_items<'de, D>(deserializer: D) -> Result<u8, D::Error>
@@ -3121,44 +2683,6 @@ impl Drop for SettingsNormalizeGuard {
 impl SettingsStore {
     pub fn new(path: PathBuf) -> Self {
         Self { path }
-    }
-
-    /// 与设置提交串行绑定，不能让启动时加载的旧授权跨过后续撤销。
-    pub fn weixin_outbound_policy(
-        &self,
-        config: &crate::connect::WeixinConnectConfig,
-        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    ) -> anyhow::Result<crate::connect::outbound::OutboundPolicy> {
-        let _lock = self.write_lock()?;
-        let (settings, outbound_revision) = self.load_outbound_settings()?;
-        Ok(crate::connect::outbound::OutboundPolicy::bind_settings(
-            self.clone(), config, &settings, &outbound_revision, stop,
-        ))
-    }
-
-    /// 不读取可能回滚的事务中间值，也不阻塞正在发送附件的异步任务。
-    pub(crate) fn try_load_committed(&self) -> anyhow::Result<Option<(BackendSettings, String)>> {
-        let file = OpenOptions::new().read(true).write(true).open(self.path.with_extension("json.lock"))?;
-        match FileExt::try_lock_shared(&file) {
-            Ok(()) => {
-                let _lock = SettingsFileLock(file);
-                self.load_outbound_settings().map(Some)
-            }
-            Err(error) if error.kind() == fs2::lock_contended_error().kind() => Ok(None),
-            Err(error) => Err(error).context("核验微信附件权限时获取设置读锁失败"),
-        }
-    }
-
-    // 调用方持有同一个设置锁，授权值与 epoch 必须来自同一次已提交快照。
-    fn load_outbound_settings(&self) -> anyhow::Result<(BackendSettings, String)> {
-        let settings = self.load()?;
-        let raw = self.load_raw_object()?;
-        let revision = match raw.get("_weixinOutboundRevision") {
-            Some(Value::String(revision)) => revision.clone(),
-            None => String::new(),
-            _ => anyhow::bail!("微信附件授权版本不是字符串"),
-        };
-        Ok((settings, revision))
     }
 
     fn write_lock(&self) -> anyhow::Result<SettingsFileLock> {
@@ -3436,7 +2960,6 @@ impl SettingsStore {
         preserve_unknown_settings_fields(&mut next, &raw)?;
         write_retention_fields(&mut next, &policies)?;
         next.remove("revision");
-        update_weixin_outbound_revision(&mut next, &raw);
         serialize_settings_bounded(&Value::Object(next))
     }
 
@@ -3574,7 +3097,6 @@ impl SettingsStore {
             );
         }
         raw.remove("revision");
-        update_weixin_outbound_revision(&mut raw, &original_raw);
         let bytes = serialize_settings_bounded(&Value::Object(raw))?;
         atomic_write(&self.path, &bytes)?;
         settings.settings_revision = settings_revision(Some(&bytes));
@@ -3644,34 +3166,6 @@ fn validate_settings_snapshot(bytes: &[u8]) -> anyhow::Result<()> {
         anyhow::bail!("settings 快照顶层不是 JSON 对象，原文件未修改");
     }
     Ok(())
-}
-
-fn update_weixin_outbound_revision(next: &mut Map<String, Value>, previous: &Map<String, Value>) {
-    let changed = [
-        "weixinConnectEnabled",
-        "weixinConnectAllowOutboundAttachments",
-        "weixinConnectAllowFrom",
-        "weixinConnectWorkDir",
-        "weixinConnectAccountId",
-        "weixinConnectToken",
-        "weixinConnectBaseUrl",
-        "weixinConnectRouteTag",
-    ].into_iter().any(|key| {
-        let default = match key {
-            "weixinConnectEnabled" | "weixinConnectAllowOutboundAttachments" => Value::Bool(false),
-            "weixinConnectBaseUrl" => Value::String(crate::connect::DEFAULT_WEIXIN_BASE_URL.to_string()),
-            _ => Value::String(String::new()),
-        };
-        previous.get(key).unwrap_or(&default) != next.get(key).unwrap_or(&default)
-    });
-    // 只记录授权变更；快速关闭再开启也不能恢复旧 permit，无关保存不影响在途附件。
-    next.remove("_settingsCommitId");
-    next.remove("_weixinOutboundRevision");
-    if changed {
-        next.insert("_weixinOutboundRevision".to_string(), Value::String(uuid::Uuid::new_v4().to_string()));
-    } else if let Some(revision) = previous.get("_weixinOutboundRevision") {
-        next.insert("_weixinOutboundRevision".to_string(), revision.clone());
-    }
 }
 
 fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<String, Value>) {
@@ -3783,31 +3277,6 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
     }
     // 协议代理自动重试：管理器整份保存也会经过 normalize，这里补上部分更新路径，
     // 保证任何走 /settings/set 的调用都不会被静默丢弃。
-    // Codex++ 更新提醒偏好（#1272）：「跳过此版本」由管理器单独写入，必须在白名单里。
-    merge_bool_setting(target, source, "updateAutoCheck");
-    merge_bool_setting(target, source, "updateAutoDownload");
-    if let Some(value) = source.get("updateSkippedVersion").and_then(Value::as_str) {
-        target.insert(
-            "updateSkippedVersion".to_string(),
-            Value::String(value.trim().to_string()),
-        );
-    }
-    if let Some(value) = source.get("updateChannel").and_then(Value::as_str) {
-        let normalized = match value.trim().to_ascii_lowercase().as_str() {
-            "beta" | "prerelease" => "beta",
-            _ => "",
-        };
-        target.insert(
-            "updateChannel".to_string(),
-            Value::String(normalized.to_string()),
-        );
-    }
-    if let Some(value) = source.get("updateDownloadMirror").and_then(Value::as_str) {
-        target.insert(
-            "updateDownloadMirror".to_string(),
-            Value::String(value.trim().to_string()),
-        );
-    }
     merge_bool_setting(target, source, "protocolProxyAutoRetry");
     // 目录外模型映射开关同上：漏登记会让 /settings/set 补丁「保存了但没生效」。
     merge_bool_setting(target, source, "protocolProxyMapUnlistedModels");
@@ -4156,43 +3625,6 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
             Value::String(normalize_image_overlay_fit_mode(value)),
         );
     }
-    merge_bool_setting(target, source, "codexAppDreamSkinEnabled");
-    merge_bool_setting(target, source, "codexAppDreamSkinPaused");
-    if let Some(value) = source.get("codexAppDreamSkinTheme").and_then(Value::as_str) {
-        target.insert(
-            "codexAppDreamSkinTheme".to_string(),
-            Value::String(normalize_dream_skin_theme(value)),
-        );
-    }
-    if let Some(value) = source.get("codexAppDreamSkinThemeConfig")
-        && serde_json::from_value::<DreamSkinThemeConfig>(value.clone()).is_ok()
-    {
-        target.insert("codexAppDreamSkinThemeConfig".to_string(), value.clone());
-    }
-    if let Some(value) = source
-        .get("codexAppDreamSkinImagePath")
-        .and_then(Value::as_str)
-    {
-        target.insert(
-            "codexAppDreamSkinImagePath".to_string(),
-            Value::String(value.trim().to_string()),
-        );
-    }
-    // null 清回「跟随主题」；数字按 0–100 归一；其它值不动原设置。
-    match source.get("codexAppDreamSkinUserTransparency") {
-        Some(Value::Null) => {
-            target.remove("codexAppDreamSkinUserTransparency");
-        }
-        Some(value) => {
-            if let Some(percent) = normalize_dream_skin_user_transparency(value) {
-                target.insert(
-                    "codexAppDreamSkinUserTransparency".to_string(),
-                    Value::from(percent),
-                );
-            }
-        }
-        None => {}
-    }
     if let Some(value) = source.get("codexGoalsEnabled").and_then(Value::as_bool) {
         target.insert("codexGoalsEnabled".to_string(), Value::Bool(value));
     }
@@ -4212,25 +3644,6 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
             }
         }
         target.insert("codexWslSync".to_string(), Value::Object(wsl_sync));
-    }
-    merge_bool_setting(target, source, "weixinConnectEnabled");
-    merge_bool_setting(target, source, "weixinConnectAllowOutboundAttachments");
-    for key in [
-        "weixinConnectBaseUrl",
-        "weixinConnectToken",
-        "weixinConnectAccountId",
-        "weixinConnectAllowFrom",
-        "weixinConnectRouteTag",
-        "weixinConnectWorkDir",
-        "weixinConnectModel",
-        "weixinConnectReasoningEffort",
-        "weixinConnectProjectId",
-        "weixinConnectSandbox",
-        "weixinConnectCodexPath",
-    ] {
-        if let Some(value) = source.get(key).and_then(Value::as_str) {
-            target.insert(key.to_string(), Value::String(value.trim().to_string()));
-        }
     }
     if let Some(value) = source.get("relayBaseUrl").and_then(Value::as_str) {
         target.insert("relayBaseUrl".to_string(), Value::String(value.to_string()));
@@ -4723,15 +4136,6 @@ fn normalize_settings_config_sections(mut settings: BackendSettings) -> BackendS
         clamp_image_overlay_opacity(settings.codex_app_image_overlay_opacity);
     settings.codex_app_image_overlay_fit_mode =
         normalize_image_overlay_fit_mode(&settings.codex_app_image_overlay_fit_mode);
-    settings.codex_app_dream_skin_theme =
-        normalize_dream_skin_theme(&settings.codex_app_dream_skin_theme);
-    if settings.codex_app_dream_skin_theme_config == DreamSkinThemeConfig::default()
-        && settings.codex_app_dream_skin_theme != default_dream_skin_theme()
-    {
-        settings.codex_app_dream_skin_theme_config.id = settings.codex_app_dream_skin_theme.clone();
-    }
-    settings.codex_app_dream_skin_image_path =
-        settings.codex_app_dream_skin_image_path.trim().to_string();
     settings.codex_app_stepwise_base_url = settings
         .codex_app_stepwise_base_url
         .trim()
@@ -4749,43 +4153,6 @@ fn normalize_settings_config_sections(mut settings: BackendSettings) -> BackendS
     settings.codex_app_stepwise_generation_mode =
         normalize_stepwise_generation_mode(&settings.codex_app_stepwise_generation_mode);
     settings.codex_app_stepwise_model = settings.codex_app_stepwise_model.trim().to_string();
-    settings.weixin_connect_base_url = settings
-        .weixin_connect_base_url
-        .trim()
-        .trim_end_matches('/')
-        .to_string();
-    if settings.weixin_connect_base_url.is_empty() {
-        settings.weixin_connect_base_url = default_weixin_connect_base_url();
-    }
-    settings.weixin_connect_token = settings.weixin_connect_token.trim().to_string();
-    settings.weixin_connect_account_id = settings.weixin_connect_account_id.trim().to_string();
-    settings.weixin_connect_allow_from = settings.weixin_connect_allow_from.trim().to_string();
-    settings.weixin_connect_route_tag = settings.weixin_connect_route_tag.trim().to_string();
-    settings.weixin_connect_work_dir = settings.weixin_connect_work_dir.trim().to_string();
-    settings.weixin_connect_model = settings.weixin_connect_model.trim().to_string();
-    settings.weixin_connect_reasoning_effort =
-        settings.weixin_connect_reasoning_effort.trim().to_string();
-    settings.weixin_connect_project_id = settings.weixin_connect_project_id.trim().to_string();
-    settings.weixin_connect_sandbox = match settings.weixin_connect_sandbox.trim() {
-        "workspace-write" => "workspace-write",
-        "danger-full-access" => "danger-full-access",
-        _ => "read-only",
-    }
-    .to_string();
-    settings.weixin_connect_codex_path = settings.weixin_connect_codex_path.trim().to_string();
-    // #2028 存量迁移：系统保护目录（WindowsApps）里的 CLI 无法被第三方进程执行，
-    // 早期版本点「使用桌面版内置 CLI」写入过这类路径；置空后启动时会自动
-    // 选用桌面版维护的标准 CLI，用户无需手动清理。
-    if crate::app_paths::is_windows_store_cli_path(&settings.weixin_connect_codex_path) {
-        settings.weixin_connect_codex_path = String::new();
-    }
-    settings.weixin_connect_linked_user_id =
-        settings.weixin_connect_linked_user_id.trim().to_string();
-    // 只认两种模式，其它值（含旧版本没有这个字段）都按默认的加加。
-    settings.weixin_connect_default_mode =
-        crate::connect::jiajia_bridge::PeerMode::parse(&settings.weixin_connect_default_mode)
-            .as_str()
-            .to_string();
     settings.codex_app_stepwise_max_items =
         clamp_stepwise_max_items(settings.codex_app_stepwise_max_items);
     settings.codex_app_stepwise_max_input_chars =
@@ -5109,37 +4476,17 @@ mod tests {
     }
 
     #[test]
-    fn settings_weixin_outbound_revision_ignores_defaults_and_unrelated_saves() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.json");
-        std::fs::write(&path, b"{}").unwrap();
-        let store = SettingsStore::new(path);
-        store.save(&store.load().unwrap()).unwrap();
-        assert!(!store.load_raw_object().unwrap().contains_key("_weixinOutboundRevision"));
-        store.update(json!({"weixinConnectModel": "next-turn-model", "_weixinOutboundRevision": "untrusted"})).unwrap();
-        assert!(!store.load_raw_object().unwrap().contains_key("_weixinOutboundRevision"));
-        store.update(json!({"weixinConnectEnabled": true})).unwrap();
-        let revision = store.load_raw_object().unwrap()["_weixinOutboundRevision"].clone();
-        store.update(json!({"weixinConnectEnabled": true, "_weixinOutboundRevision": "untrusted"})).unwrap();
-        let mut settings = store.load().unwrap();
-        settings.weixin_connect_model = "another-next-turn-model".into();
-        store.save(&settings).unwrap();
-        assert_eq!(store.load_raw_object().unwrap()["_weixinOutboundRevision"], revision);
-        store.update(json!({"weixinConnectEnabled": false})).unwrap();
-        assert_ne!(store.load_raw_object().unwrap()["_weixinOutboundRevision"], revision);
-    }
-
-    #[test]
     fn settings_committed_read_does_not_wait_for_a_cloned_write_lock_handle() {
         let dir = tempfile::tempdir().unwrap();
         let store = SettingsStore::new(dir.path().join("settings.json"));
         store.save(&store.load().unwrap()).unwrap();
         let lock = store.write_lock().unwrap();
         let inherited = lock.0.try_clone().unwrap();
-        assert!(store.try_load_committed().unwrap().is_none());
+        let reader = OpenOptions::new().read(true).open(store.path.with_extension("json.lock")).unwrap();
+        assert!(FileExt::try_lock_shared(&reader).is_err());
         drop(lock);
         assert!(
-            store.try_load_committed().unwrap().is_some(),
+            FileExt::try_lock_shared(&reader).is_ok(),
             "a completed transaction kept its lock through a cloned handle"
         );
         drop(inherited);
@@ -5321,15 +4668,6 @@ mod tests {
         assert_eq!(settings.codex_app_stepwise_max_input_chars, 6000);
         assert_eq!(settings.codex_app_stepwise_max_output_tokens, 500);
         assert_eq!(settings.codex_app_stepwise_timeout_ms, 8000);
-        assert!(!settings.weixin_connect_enabled);
-        assert_eq!(
-            settings.weixin_connect_base_url,
-            crate::connect::DEFAULT_WEIXIN_BASE_URL
-        );
-        assert!(settings.weixin_connect_token.is_empty());
-        assert!(settings.weixin_connect_reasoning_effort.is_empty());
-        assert!(settings.weixin_connect_project_id.is_empty());
-        assert_eq!(settings.weixin_connect_sandbox, "read-only");
     }
 
     #[test]
@@ -6508,58 +5846,6 @@ experimental_bearer_token = "sk-existing""#
     }
 
     #[test]
-    fn settings_store_update_persists_dream_skin_settings() {
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-
-        let updated = store
-            .update(json!({
-                "codexAppDreamSkinEnabled": true,
-                "codexAppDreamSkinTheme": "miku",
-                "codexAppDreamSkinImagePath": " C:\\Users\\me\\Pictures\\dream.webp "
-            }))
-            .unwrap();
-
-        assert!(updated.codex_app_dream_skin_enabled);
-        assert_eq!(updated.codex_app_dream_skin_theme, "miku");
-        assert_eq!(
-            updated.codex_app_dream_skin_image_path,
-            r"C:\Users\me\Pictures\dream.webp"
-        );
-        assert_eq!(store.load().unwrap(), updated);
-    }
-
-    #[test]
-    fn settings_store_defaults_invalid_dream_skin_theme_to_pink() {
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-
-        let updated = store
-            .update(json!({
-                "codexAppDreamSkinTheme": "unknown"
-            }))
-            .unwrap();
-
-        assert_eq!(updated.codex_app_dream_skin_theme, "pink");
-    }
-
-    #[test]
-    fn legacy_market_theme_ids_resolve_to_layout_presets() {
-        assert_eq!(
-            resolve_dream_skin_style_preset("preset-cyber-neon", "dream-original"),
-            "cyber-neon"
-        );
-        assert_eq!(
-            resolve_dream_skin_style_preset("codex-snow-skin", ""),
-            "codex-snow"
-        );
-        assert_eq!(
-            resolve_dream_skin_style_preset("custom-theme", "dream-original"),
-            "dream-original"
-        );
-    }
-
-    #[test]
     fn settings_store_update_persists_stepwise_settings() {
         let dir = temp_dir();
         let store = SettingsStore::new(dir.join("settings.json"));
@@ -6600,111 +5886,6 @@ experimental_bearer_token = "sk-existing""#
         assert_eq!(updated.codex_app_stepwise_max_output_tokens, 100);
         assert_eq!(updated.codex_app_stepwise_timeout_ms, 60000);
         assert_eq!(store.load().unwrap(), updated);
-    }
-
-    #[test]
-    fn settings_store_update_persists_weixin_connect_settings() {
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-        assert!(!store.load().unwrap().weixin_connect_allow_outbound_attachments);
-
-        let updated = store
-            .update(json!({
-                "weixinConnectEnabled": true,
-                "weixinConnectBaseUrl": "https://ilink.example.test/",
-                "weixinConnectToken": " token ",
-                "weixinConnectAccountId": " bot-1 ",
-                "weixinConnectAllowFrom": " user@im.wechat ",
-                "weixinConnectAllowOutboundAttachments": true,
-                "weixinConnectRouteTag": " route ",
-                "weixinConnectWorkDir": " /workspace ",
-                "weixinConnectModel": " gpt-test ",
-                "weixinConnectReasoningEffort": " high ",
-                "weixinConnectProjectId": " project-1 ",
-                "weixinConnectSandbox": "workspace-write",
-                "weixinConnectCodexPath": " /usr/local/bin/codex "
-            }))
-            .unwrap();
-
-        assert!(updated.weixin_connect_enabled);
-        assert!(updated.weixin_connect_allow_outbound_attachments);
-        assert_eq!(
-            updated.weixin_connect_base_url,
-            "https://ilink.example.test"
-        );
-        assert_eq!(updated.weixin_connect_token, "token");
-        assert_eq!(updated.weixin_connect_account_id, "bot-1");
-        assert_eq!(updated.weixin_connect_allow_from, "user@im.wechat");
-        assert_eq!(updated.weixin_connect_route_tag, "route");
-        assert_eq!(updated.weixin_connect_work_dir, "/workspace");
-        assert_eq!(updated.weixin_connect_model, "gpt-test");
-        assert_eq!(updated.weixin_connect_reasoning_effort, "high");
-        assert_eq!(updated.weixin_connect_project_id, "project-1");
-        assert_eq!(updated.weixin_connect_sandbox, "workspace-write");
-        assert_eq!(updated.weixin_connect_codex_path, "/usr/local/bin/codex");
-        assert_eq!(store.load().unwrap(), updated);
-        let disabled = store.update(json!({ "weixinConnectAllowOutboundAttachments": false })).unwrap();
-        assert!(!disabled.weixin_connect_allow_outbound_attachments);
-        assert!(!store.load().unwrap().weixin_connect_allow_outbound_attachments);
-    }
-
-    #[test]
-    fn settings_store_weixin_connect_options_preserve_values_until_explicitly_cleared() {
-        let legacy: BackendSettings = serde_json::from_str("{}").unwrap();
-        assert!(legacy.weixin_connect_reasoning_effort.is_empty());
-        assert!(legacy.weixin_connect_project_id.is_empty());
-
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-        let mut settings = BackendSettings::default();
-        // 目录可随供应商和项目变化；保留失效值交给 UI 提示，不能静默重置。
-        settings.weixin_connect_reasoning_effort = " future-effort ".to_string();
-        settings.weixin_connect_project_id = " deleted-project ".to_string();
-        store.save(&settings).unwrap();
-        let saved = store.load().unwrap();
-        assert_eq!(saved.weixin_connect_reasoning_effort, "future-effort");
-        assert_eq!(saved.weixin_connect_project_id, "deleted-project");
-
-        let updated = store.update(json!({"weixinConnectModel": "new-model"})).unwrap();
-        assert_eq!(updated.weixin_connect_reasoning_effort, "future-effort");
-        assert_eq!(updated.weixin_connect_project_id, "deleted-project");
-        let updated = store
-            .update(json!({
-                "weixinConnectReasoningEffort": null,
-                "weixinConnectProjectId": 42
-            }))
-            .unwrap();
-        assert_eq!(updated.weixin_connect_reasoning_effort, "future-effort");
-        assert_eq!(updated.weixin_connect_project_id, "deleted-project");
-
-        let cleared = store
-            .update(json!({
-                "weixinConnectReasoningEffort": " ",
-                "weixinConnectProjectId": ""
-            }))
-            .unwrap();
-        assert!(cleared.weixin_connect_reasoning_effort.is_empty());
-        assert!(cleared.weixin_connect_project_id.is_empty());
-        assert_eq!(store.load().unwrap(), cleared);
-    }
-
-    /// #2028 存量迁移：系统保护目录（WindowsApps）里的 CLI 无法被第三方进程执行，
-    /// 旧版点「使用桌面版内置 CLI」写入过这类路径；归一化时置空，
-    /// 让连接启动时自动选用桌面版维护的标准 CLI。
-    #[test]
-    fn windows_store_codex_path_is_cleared_for_auto_resolution() {
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-
-        let updated = store
-            .update(json!({
-                "weixinConnectCodexPath":
-                    r"C:\Program Files\WindowsApps\OpenAI.Codex_26.915.4065.0_x64__2p2nqsd0c76g0\app\resources\codex.exe"
-            }))
-            .unwrap();
-
-        assert_eq!(updated.weixin_connect_codex_path, "");
-        assert_eq!(store.load().unwrap().weixin_connect_codex_path, "");
     }
 
     #[test]
@@ -6977,6 +6158,39 @@ experimental_bearer_token = "sk-existing""#
         assert_eq!(active.api_key, "sk-legacy");
         assert_eq!(active.relay_mode, RelayMode::MixedApi);
         assert!(active.official_mix_api_key);
+    }
+
+    #[test]
+    fn lite_keeps_legacy_settings_on_disk_without_exposing_or_activating_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let store = SettingsStore::new(path.clone());
+        let legacy = json!({
+            "codexAppDreamSkinEnabled": true,
+            "weixinConnectEnabled": true,
+            "weixinConnectToken": "test-only-token",
+            "weixinDesktopSyncEnabled": true,
+            "updateAutoCheck": true,
+            "updateAutoDownload": true,
+            "updateChannel": "beta"
+        });
+        std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+
+        let loaded = store.load().unwrap();
+        let updated = store.update(json!({ "providerSyncEnabled": true })).unwrap();
+        assert!(updated.provider_sync_enabled);
+        for settings in [loaded, updated] {
+            let public = serde_json::to_value(settings).unwrap();
+            for key in legacy.as_object().unwrap().keys() {
+                assert!(public.get(key).is_none(), "unexpected setting: {key}");
+            }
+            assert!(!public.to_string().contains("test-only-token"));
+        }
+
+        let disk: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        for (key, value) in legacy.as_object().unwrap() {
+            assert_eq!(disk.get(key), Some(value), "{key}");
+        }
     }
 
     #[test]

@@ -22,5 +22,31 @@
     }
   },
   "include": ["src"],
+  "exclude": [
+    "src/AgentCollaborationPage.tsx",
+    "src/ChatRobotSettings.tsx",
+    "src/MultiLaunchScreen.tsx",
+    "src/RemoteControlPage.tsx",
+    "src/WeixinPage.tsx",
+    "src/ads-cache.ts",
+    "src/agent-collaboration-queue.test.ts",
+    "src/agent-collaboration-queue.ts",
+    "src/chat-robot-settings.test.ts",
+    "src/dream-skin-boot-retry.test.ts",
+    "src/dream-skin-scan-cost.test.ts",
+    "src/dream-skin-transparency.test.ts",
+    "src/dream-skin.test.ts",
+    "src/dream-skin.ts",
+    "src/multi-launch-model.test.ts",
+    "src/multi-launch-model.ts",
+    "src/remote-control-page.test.ts",
+    "src/sponsor-conversion.test.ts",
+    "src/sponsor-store.ts",
+    "src/update-flow.test.ts",
+    "src/update-notification.test.ts",
+    "src/update-notification.ts",
+    "src/weixin-connect-page.test.ts",
+    "src/weixin-work-dir-display.ts"
+  ],
   "references": []
 }

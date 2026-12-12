@@ -363,7 +363,7 @@ test("enhancement settings save automatically and show a permanent status at the
 
   // 保存不弹窗；保存期间的改动保留草稿并同步版本号。
   // 语音输入在 Codex 里改，配置不完整也不能挡住管理器里其他设置的保存。
-  const autoSave = appSource.slice(appSource.indexOf("const autoSaveSettings = async"), appSource.indexOf("const beginWeixinQrLogin"));
+  const autoSave = appSource.slice(appSource.indexOf("const autoSaveSettings = async"), appSource.indexOf("const resetSettings = async"));
   assert.doesNotMatch(autoSave, /showNotice\(|dictationSettingsIssue/);
   assert.doesNotMatch(appSource, /dictationSettingsIssue/);
   assert.match(autoSave, /backendSettingsEqual\(current, snapshot\) \? saved : \{ \.\.\.current, revision: saved\.revision \}/);
@@ -410,17 +410,15 @@ test("native Fast unlock is the only Fast enhancement toggle and keeps the provi
   assert.match(appSource, /codexAppNativeFastUnlock: false,/);
 });
 
-test("启动急救页集中所有能让 Codex 恢复启动的开关，皮肤急救不再单独占页签", () => {
+test("启动急救保留用户脚本开关，不提供皮肤操作", () => {
   const enhance = component("EnhanceScreen");
   const calls = descendants(enhance).filter(ts.isCallExpression).map((node) => node.expression.getText(app));
-  for (const name of ["actions.setUserScriptsEnabled", "actions.setUserScriptsSkipNextStart", "actions.restoreDreamSkin"]) {
+  for (const name of ["actions.setUserScriptsEnabled", "actions.setUserScriptsSkipNextStart"]) {
     assert.ok(calls.includes(name), name);
   }
   assert.ok(!app.statements.some((node) => ts.isFunctionDeclaration(node) && node.name?.text === "DreamSkinRescueScreen"));
   const sections = appSource.slice(appSource.indexOf("const navigationSections"), appSource.indexOf("const routeTool"));
-  assert.doesNotMatch(sections, /"dreamSkin"/, "皮肤急救并进启动急救页，不再单独占页签");
-  // 旧 dreamSkin 路由（深链、网页一键换肤）仍落到启动急救页。
-  assert.match(appSource, /route === "enhance" \|\| route === "dreamSkin" \? \(\n\s*<EnhanceScreen/);
-  const confirm = appSource.slice(appSource.indexOf("const confirmPendingDreamSkinCommunity"), appSource.indexOf("const dismissPendingDreamSkinCommunity"));
-  assert.match(confirm, /setRoute\("enhance"\)/);
+  assert.doesNotMatch(sections, /"dreamSkin"/);
+  assert.doesNotMatch(appSource, /restoreDreamSkin|confirmPendingDreamSkinCommunity/);
+  assert.match(appSource, /route === "enhance" \? \(\n\s*<EnhanceScreen/);
 });

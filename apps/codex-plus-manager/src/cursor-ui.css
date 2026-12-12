@@ -436,7 +436,7 @@
   }
 }
 
-:root .shell .screen > :not(.cx-page-head, .tp-tabs, .cx-float-hint) {
+:root .shell .screen > :not(.cx-page-head, .tp-tabs) {
   animation: cx-page-enter 320ms ease-out;
 }
 
@@ -1382,7 +1382,7 @@
 :root .shell .cx-page {
   display: flex;
   /* 页面是 .screen（grid）的子项：不写 min-width:0 时最小宽度取内容的 min-content，
-     一行不换行的长文字（如微信页状态栏里的联系人 ID）会把整页撑出窗口，右侧控件被裁掉。 */
+     一行不换行的长文字会把整页撑出窗口，右侧控件被裁掉。 */
   min-width: 0;
   min-height: 0;
   flex-direction: column;
@@ -1530,7 +1530,7 @@
   overflow: visible;
 }
 
-/* 管理类页面（连接与供应商、多开、MCP、Skills、会话列表…）按内容长高，整页滚动。
+/* 管理类页面（连接与供应商、MCP、Skills、会话列表…）按内容长高，整页滚动。
    原来 .mg-page 被 flex 限高并 overflow: hidden，内容一多，带 overflow: hidden 的卡片（如「连接方式」）
    会被压成 0 高。Codex 会话页的列表自己滚动，不在此列。 */
 :root .shell .screen.management-screen > .cx-page:not(.mg-session-page) {
@@ -1677,93 +1677,6 @@
   background: hsl(var(--muted-foreground) / 0.45);
 }
 
-/* 供应商池右下角的悬浮提示（去首页看赞助商推荐）：小卡片浮在内容区右下角，不挡侧栏。 */
-:root .shell .cx-float-hint {
-  position: fixed;
-  right: 24px;
-  bottom: 20px;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 12px;
-  background: hsl(var(--popover, var(--card)));
-  box-shadow: 0 10px 28px hsl(var(--shadow-color) / 0.28);
-}
-
-:root .shell .cx-float-hint-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: hsl(var(--foreground));
-  text-align: left;
-  cursor: pointer;
-}
-
-:root .shell .cx-float-hint-main:hover {
-  background: hsl(var(--accent));
-}
-
-:root .shell .cx-float-hint-main > svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  color: hsl(var(--muted-foreground));
-}
-
-:root .shell .cx-float-hint-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-:root .shell .cx-float-hint-copy strong {
-  font-size: 13px;
-  font-weight: 500;
-}
-
-:root .shell .cx-float-hint-copy small {
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
-}
-
-:root .shell .cx-float-hint-close {
-  display: grid;
-  width: 24px;
-  height: 24px;
-  align-self: flex-start;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: hsl(var(--muted-foreground));
-  cursor: pointer;
-}
-
-:root .shell .cx-float-hint-close:hover {
-  background: hsl(var(--accent));
-  color: hsl(var(--foreground));
-}
-
-:root .shell .cx-float-hint-close svg {
-  width: 14px;
-  height: 14px;
-}
-
-/* 它是 .screen 的直接子元素，别被「子元素占满内容列宽、居中」的规则拉成一整条。 */
-:root .shell .screen > .cx-float-hint {
-  width: auto;
-  max-width: 360px;
-  margin: 0;
-  left: auto;
-}
-
 /* 单页出错兜底（page-error-boundary.tsx）：报错原文等宽、可换行，最多几行。 */
 :root .shell .page-error {
   margin-top: 8px;
@@ -1800,7 +1713,6 @@
   backdrop-filter: blur(4px) saturate(130%);
 }
 
-:root .update-dialog::backdrop,
 :root .shell .plugin-market-detail-dialog::backdrop {
   background: hsl(var(--shadow-color) / 0.55);
   -webkit-backdrop-filter: blur(4px) saturate(130%);
@@ -2165,7 +2077,7 @@
   justify-content: space-between;
 }
 
-:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card .update-dialog-actions, .modal-card > .toolbar) > button:not(.gw-icon-button) {
+:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card > .toolbar) > button:not(.gw-icon-button) {
   height: 28px;
   margin-top: 0;
   padding: 0 12px;
@@ -2176,44 +2088,44 @@
 }
 
 /* 次要按钮（取消、关闭、重测等）：透明底 + 清晰描边。保留 ghost（.text-muted-foreground）的无边框层级。 */
-:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card .update-dialog-actions, .modal-card > .toolbar) > button:not(.bg-primary):not(.gw-primary-button):not(.gw-icon-button):not(.app-dialog-danger):not(.text-muted-foreground) {
+:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card > .toolbar) > button:not(.bg-primary):not(.gw-primary-button):not(.gw-icon-button):not(.app-dialog-danger):not(.text-muted-foreground) {
   border: 1px solid hsl(var(--input));
   background: transparent;
   color: hsl(var(--foreground));
 }
 
-:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card .update-dialog-actions, .modal-card > .toolbar) > button:not(.bg-primary):not(.gw-primary-button):not(.gw-icon-button):not(.app-dialog-danger):not(.text-muted-foreground):hover:not(:disabled) {
+:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card > .toolbar) > button:not(.bg-primary):not(.gw-primary-button):not(.gw-icon-button):not(.app-dialog-danger):not(.text-muted-foreground):hover:not(:disabled) {
   border-color: hsl(var(--input));
   background: hsl(var(--accent));
   color: hsl(var(--foreground));
 }
 
-/* 幽灵按钮（今日不再提示、跳过此版本、次级取消等）：无边框 + 次要文字色。 */
-:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card .update-dialog-actions, .modal-card > .toolbar) > button.text-muted-foreground:not(.bg-primary):not(.gw-primary-button):not(.gw-icon-button):not(.app-dialog-danger) {
+/* 幽灵按钮（次级取消等）：无边框 + 次要文字色。 */
+:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card > .toolbar) > button.text-muted-foreground:not(.bg-primary):not(.gw-primary-button):not(.gw-icon-button):not(.app-dialog-danger) {
   border: 1px solid transparent;
   background: transparent;
   color: hsl(var(--muted-foreground));
 }
 
-:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card .update-dialog-actions, .modal-card > .toolbar) > button.text-muted-foreground:not(.bg-primary):not(.gw-primary-button):not(.gw-icon-button):not(.app-dialog-danger):hover:not(:disabled) {
+:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card > .toolbar) > button.text-muted-foreground:not(.bg-primary):not(.gw-primary-button):not(.gw-icon-button):not(.app-dialog-danger):hover:not(:disabled) {
   border-color: transparent;
   background: hsl(var(--accent) / 0.7);
   color: hsl(var(--foreground));
 }
 
 /* 主按钮（保存、确认、导入、开始测试等）：主题主色实底、无投影、禁用 0.45 透明。 */
-:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card .update-dialog-actions, .modal-card > .toolbar) > :is(button.bg-primary, .gw-primary-button):not(.app-dialog-danger) {
+:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card > .toolbar) > :is(button.bg-primary, .gw-primary-button):not(.app-dialog-danger) {
   border: 1px solid hsl(var(--primary));
   background: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
   box-shadow: none;
 }
 
-:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card .update-dialog-actions, .modal-card > .toolbar) > :is(button.bg-primary, .gw-primary-button):not(.app-dialog-danger):hover:not(:disabled) {
+:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card > .toolbar) > :is(button.bg-primary, .gw-primary-button):not(.app-dialog-danger):hover:not(:disabled) {
   background: hsl(var(--primary) / 0.88);
 }
 
-:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card .update-dialog-actions, .modal-card > .toolbar) > button:disabled {
+:root :is(.pf-modal > .pf-foot, .gw-modal > footer, .modal-card .app-dialog-actions, .modal-card .confirm-modal-actions, .modal-card .modal-actions, .modal-card > .toolbar) > button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
