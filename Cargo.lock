@@ -483,7 +483,7 @@ dependencies = [
 
 [[package]]
 name = "codex-plus-core"
-version = "2.9.12"
+version = "2.9.13"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -531,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "codex-plus-data"
-version = "2.9.12"
+version = "2.9.13"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "codex-plus-launcher"
-version = "2.9.12"
+version = "2.9.13"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "codex-plus-manager"
-version = "2.9.12"
+version = "2.9.13"
 dependencies = [
  "anyhow",
  "async-trait",
