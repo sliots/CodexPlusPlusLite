@@ -1566,7 +1566,6 @@ export function normalizeRelayProfile(profile: RelayProfile, defaultContextSelec
     anthropicAuthHeader: normalizeAnthropicAuthHeader(profile.anthropicAuthHeader),
     anthropicMaxTokens: normalizeAnthropicMaxTokens(profile.anthropicMaxTokens),
     anthropicPromptCache: profile.anthropicPromptCache !== false,
-    anthropicImpersonateClaudeCode: profile.anthropicImpersonateClaudeCode === true,
     anthropicThinkingMode: normalizeAnthropicThinkingMode(profile.anthropicThinkingMode),
   };
   const derived = relayProfileUsesLiveFiles(normalized) ? deriveRelayProfileFromFiles(normalized) : normalized;

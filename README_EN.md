@@ -2,15 +2,11 @@
 
 [中文](README.md) · [Build and sync instructions](docs/LITE.md) · [Upstream project](https://github.com/BigPizzaV3/CodexPlusPlus) · [License](LICENSE)
 
-The `codex/lite` branch keeps provider management, per-model context windows, the local gateway, sessions, MCP, Skills and extensions. It removes ads and sponsor recommendations, skins, agent collaboration, application updates, multiple Codex instances, remote control and WeChat integration.
+The independent `codex/lite` branch connects **Codex only**. It removes ads and sponsored recommendations, skins, agent collaboration, application updates, multiple Codex instances, remote control, WeChat integration, configuration checks and other client integrations.
 
 Build Lite from this branch. The upstream release packages contain the full application. To update Lite, merge upstream changes and rebuild.
 
-Codex++ is a unified manager for AI coding agents, built on an everything-is-an-extension architecture: UI, commands, tools for the model, agent-loop hooks, and the requests and replies sent to models can all be taken over by extensions. No code required: say “turn the send button into a dog” in a Codex chat and the agent writes the extension, hot-reloads it, and confirms with a screenshot.
-
-It also ships a local service (a local gateway): Codex, Claude Code, Claude Desktop, Gemini CLI, OpenCode, Zed, and 50+ other agents share one provider list, requests are routed by model name, and traffic moves to the next provider automatically when a key cools down or a provider trips. ChatGPT, GitHub Copilot, Cursor, and other subscriptions can be signed in as well, and one provider can hold several accounts or keys. At the top of each agent's provider page you pick **Aggregate** or **Direct**: Aggregate goes through the local service and uses the providers you switch on together; Direct works as before (click **Use** on one provider), with official login, official login + API, and pure API all still there.
-
-The manager also provides session management, Codex and Claude Desktop enhancements, and Computer Use across agents.
+Codex extensions can add controls, commands and model tools. Use the manager to switch between a direct connection and the local gateway. Providers can use OpenAI Responses, Chat Completions, Anthropic Messages or Gemini.
 
 <p align="center">
   <img src="docs/images/readme-preview/extension-chat.png" alt="Real session: in a Codex chat the agent turned the send button into a dog and the context ring into a rainbow progress bar, both live" width="720">
@@ -24,51 +20,34 @@ Build and run the application using the [Lite guide](docs/LITE.md).
 The first launch shows a two-step setup (connect a model, launch Codex). You can skip it and do this yourself:
 
 1. **Add providers** — open **Codex → Connection & providers** and click **Add provider**: paste an API key or sign in to a ChatGPT / GitHub Copilot / SuperGrok subscription; **Import from third party** adds several at once. Model lists and prices are filled in automatically.
-2. **Pick a connection** — choose **Aggregate** or **Direct** at the top of the page. With Aggregate, switch on the providers you want and pick the default model (a model group works too); with Direct, click **Use** on one provider. Claude Code works the same way on its own **Provider** page; Grok and other agents connect under **Local service → Service & Agents** and keep working in your terminal as usual.
+2. **Pick a connection** — in Aggregate mode, enable the providers you need and select a default model or group. In Direct mode, click **Use** on a provider.
 3. **Launch Codex** — click **Launch Codex** on the Codex page or the start button next to Codex in the sidebar. Settings that rely on injection (most enhancements, Fast unlock) take effect after restarting Codex from Codex++.
 
 The [upstream guide](https://codexpp.cc/guide.html) covers connection options in the full application.
 
 ## Current Features
 
-| Agent | What Codex++ does |
-| --- | --- |
-| **Codex desktop** | Providers in Aggregate (through the local service) or Direct mode, protocol conversion, request shock absorption (off by default), session management, UI enhancements, Codex plugins, extensions, and the Agent pet |
-| **Claude Code** | In Aggregate mode, providers of any protocol through the local service (Anthropic requests are converted to Chat / Responses / Gemini); in Direct mode, Anthropic-protocol providers are written straight into its own settings; Computer Use connection |
-| **Claude Desktop** | Always through the local service; full-feature mode (Chinese UI, dictation, Cowork), a patched copy, extensions, and Computer Use connection |
-| **Grok CLI** | Connected under **Local service → Service & Agents**, including SuperGrok subscriptions |
-| **Gemini CLI, OpenCode, Zed, VS Code, and 50+ more** | The shared provider list through the local service, with Anthropic / Chat / Responses / Gemini conversion |
-| **DeepSeek Harness and more** | Connect Computer Use and import dsh plugins |
-
 | Area | Capabilities |
 | --- | --- |
-| Everything is an extension | An extension is a folder with a `codexpp.json`: UI slots and pages, slash commands and composer buttons, message actions and side panels, tools for the model over MCP, Codex hooks, a tool pipeline, request / response / retry middleware, background processes and services, session queries, config forms, and i18n. Registrations are undone automatically and edits hot-reload. Claude Desktop has its own extensions page too (manifest `claudeDesktop`, same `codexPlus` API). See the [extension guide](EXTENSIONS.md) (Chinese) |
+| Extensions | Add interface controls, commands, model tools and hooks using a `codexpp.json` manifest. |
 | Build by chatting | Click **Build by chat** under **Codex → Everything is an extension**, then describe what you want in a Codex chat; the agent inspects the page, writes the extension, hot-reloads, and takes a screenshot. Writes stay in your extensions folder and go through Codex tool approval |
 | Extension ecosystem | Featured and official extensions reviewed by Codex++ and pinned to the reviewed commit; community extensions from GitHub repos tagged `codexpp-extension` (capabilities shown before install, disabled by default); one-click publish to GitHub; import DeepSeek Harness (dsh) plugins |
-| Aggregate / Direct · new | Codex's **Connection & providers** and Claude Code's **Provider** page share one provider list with Aggregate / Direct at the top; in Aggregate each provider has a switch and model groups can be the default model |
-| Local service | One local service for Codex, Claude Code, Claude Desktop, Grok, and more; routing by bare model name, `<provider>/<model>`, or `group/<id>`; models offered by several providers form automatic groups; **Service & Agents** lists connected agents and lets you edit their config files |
+| Aggregate and Direct | Switch modes under **Codex → Connection & providers**. |
+| Local service | Review the Codex connection and preview config changes before disconnecting. |
 | Routing, accounts and keys | Groups run in order, rotate, by weight, quota first, speed first, or manually, with optional conversation stickiness, and you can see how each request was routed; several accounts or keys per provider (new) with their own assignment mode, 429 cooldown, quota cooldown, 401 disable, and 5xx circuit breaking; optional per-key RPM and concurrency limits |
 | Subscriptions and relays | Sign in to ChatGPT, ChatGPT API, GitHub Copilot, and SuperGrok and see remaining quota, a quota timeline, and reset cards; sub2api / new-api relays are detected with their multiplier and balance; Gemini upstreams are supported |
-| Usage and request log | Daily cost, tokens, cache hits, and calls broken down by agent, provider, or model, plus hourly usage, a heatmap, and subscription quota trends; every request with status, retries, time to first token, tokens, cache, estimated cost, and the failure reason |
+| Usage and request log | Daily cost, tokens, cache hits, and calls broken down by provider or model, plus hourly usage, a heatmap, and subscription quota trends; every request with status, retries, time to first token, tokens, cache, estimated cost, and the failure reason |
 | Direct mode | Official login, official login plus API, pure API, and Failover / Model aggregation providers; Responses / Chat Completions; model tests, Provider Doctor, third-party and deep-link imports. **Codex sign-in identity** picks a ChatGPT account, a virtual account (API key with ChatGPT-only entries), or no sign-in |
 | Models and context | Per-model context windows, prices, and reasoning levels; `model_catalog_json`; per-provider proxies; image generation models per agent |
-| Computer Use sharing | Expose the Computer Use and Chrome browser control built into the Codex desktop app (ChatGPT.app) over MCP to Claude Code, BaoCode, Antigravity, Claude Desktop, Codex CLI, DeepSeek Harness, ZCode, WorkBuddy, and Devin, with a selectable approval policy (macOS) |
-| Claude Desktop | Full-feature mode launches the official Claude through the local service with Chinese UI, dictation, Cowork, and page extensions; or use a patched copy. The official app's files stay untouched |
-| Session management | Codex, Claude Code, and Grok sessions in one list; bulk deletion with undo, Markdown export, project move, thread IDs, opt-in [turn rewind](docs/turn-rewind.md), and side chats saved as ordinary conversations |
+| Session management | Browse, export, move and recover local Codex sessions. |
 | Codex enhancements | Built-in extensions switched on Codex's own **Codex++** settings page: plugin marketplace and model whitelist handling, session actions, paste fix, dictation with a global hotkey, native composer predictions, conversation width and scroll restore, native Fast unlock, Goals, next-step suggestions, and image overlays |
 | Usage status line | Output throughput, cache hit rate, and context usage below the composer, read from local Codex session records |
 | Tray panel | Switch models and inspect usage and recent requests |
-| Maintenance | MCP and Skills per agent (Skills can be exported to another machine), Codex plugins without a ChatGPT login, user scripts, cache cleanup (Codex, Claude, Codex++), app detection, launch at login, settings export / import, logs and diagnostics |
+| Maintenance | Manage MCP, Skills, plugins and user scripts for Codex. Review cache usage for Codex and Codex++. |
 
 Every UI enhancement is independently configurable. Turning off the **Enable built-in extensions** master switch still leaves Codex++ available as a provider and launch manager.
 
 ## Screenshots
-
-**Home** — how Codex and Claude are connected and whether they run, today's usage, and the main entries on one screen.
-
-<p align="center">
-  <img src="docs/images/readme-preview/home-en.webp" alt="Home: status, connection, and auto-takeover for Codex and Claude, then today's usage, the local service, extensions, and sessions" width="100%">
-</p>
 
 **Extensions** — featured, community, local extensions, and dsh plugins on one page under **Codex → Everything is an extension**.
 
@@ -89,16 +68,6 @@ Every UI enhancement is independently configurable. Turning off the **Enable bui
   <img src="docs/images/readme-preview/gateway-providers-en.webp" alt="Codex Connection and providers in Aggregate mode: ChatGPT subscription, DeepSeek, Kimi, Zhipu GLM, and two relays each with a switch, then model groups and the Codex sign-in identity" width="100%">
 </p>
 
-<p align="center">
-  <img src="docs/images/readme-preview/claude-providers-en.webp" alt="Claude Code Provider page: the same provider list and model groups, with Claude Code's default model at the bottom" width="100%">
-</p>
-
-**Local service** — connected agents with their default models and config files; listening address, multi-key rotation, and restoring direct connections on exit. Agent config files are backed up first, and disconnecting restores only what changed.
-
-<p align="center">
-  <img src="docs/images/readme-preview/gateway-agents-en.webp" alt="Local service, Service and Agents: Codex and Claude Code connected with their default models, followed by local service options" width="100%">
-</p>
-
 **Routing** — groups decide which provider goes first, whether a conversation sticks to one, and who takes over on errors. Models offered by several providers are grouped automatically.
 
 <p align="center">
@@ -115,25 +84,6 @@ Every UI enhancement is independently configurable. Turning off the **Enable bui
   <img src="docs/images/readme-preview/usage-requests-en.webp" alt="Request log: an in-flight request, an automatic retry, a 429 that moved to the next provider, and input, output, cached tokens, and cost" width="100%">
 </p>
 
-**Computer Use sharing** — under **Settings → Computer Use**, click **Connect** next to a client and restart it; tools appear as `mcp__codex-plus-cu__*` and `mcp__codex-plus-browser__*` (macOS).
-
-<p align="center">
-  <img src="docs/images/readme-preview/computer-use-en.webp" alt="Computer Use: Claude Code and DeepSeek Harness connected, reaching ChatGPT.app's native Computer Use and the Chrome extension through Codex++ MCP servers" width="100%">
-</p>
-
-**Codex plugins, Claude Desktop enhancements, sessions, and cache cleanup**
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/readme-preview/codex-plugins-en.webp" alt="Codex plugins: official plugins grouped by category, installable without a ChatGPT login" width="100%"></td>
-    <td width="50%"><img src="docs/images/readme-preview/claude-local-settings-en.webp" alt="Desktop enhancements: Claude Desktop in full-feature mode, with model, account and session, feature, and certificate settings" width="100%"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/readme-preview/sessions-en.webp" alt="Sessions: local Codex, Claude Code, and Grok sessions grouped by project" width="100%"></td>
-    <td><img src="docs/images/readme-preview/agent-cache-en.webp" alt="Cache cleanup in Settings for Codex, Claude, and Codex++" width="100%"></td>
-  </tr>
-</table>
-
 **Usage status line**
 
 <p align="center">
@@ -146,7 +96,7 @@ Every UI enhancement is independently configurable. Turning off the **Enable bui
 
 ## Aggregate and Direct
 
-**Aggregate (recommended)** serves Codex, Claude Code, Claude Desktop, Grok, and more from one provider list through the local service. It is available while Codex++ is running. Model names in the local service come in three forms:
+**Aggregate** routes Codex requests through the local service while Codex++ is running. The following model names control routing.
 
 | Form | Goes to |
 | --- | --- |
@@ -156,7 +106,7 @@ Every UI enhancement is independently configurable. Turning off the **Enable bui
 
 Context windows are set per model in the provider details (one click fills them from public model data); a request longer than a provider's window is tried there last. To fall back to direct connections after quitting Codex++, turn on **Restore direct connections when Codex++ exits** under **Local service → Service & Agents**. Codex++ always switches back to direct mode before installing an update.
 
-Codex picks one or the other at the top of **Codex → Connection & providers**; clicking **Use** on a provider while in Aggregate disconnects the local service first. Claude Code has the same choice; Claude Desktop always goes through the local service.
+Select a mode at the top of **Codex → Connection & providers**. Clicking **Use** on a provider in Aggregate mode disconnects the gateway first.
 
 **Direct mode** keeps the original Codex provider setup. Official login, mixed API, and pure API are stored and switched separately:
 
@@ -229,9 +179,9 @@ Enhancements are only attached to an official app launched from `Codex++`. If yo
 
 In Aggregate mode, click **Test** in the provider row's **⋯** menu: it sends a short request with the model (and key) you pick and shows the status code, time to first token, and the upstream error text. Failed requests under **Usage → Requests** show their reason as well. In Direct mode, run the model test or Provider Doctor from the provider detail page. Verify that the protocol, Base URL, key, and test model match. Pure API and official-login-plus-API use different authentication locations; do not manually copy `auth.json` between them.
 
-### Agents cannot connect after I quit Codex++
+### Codex cannot connect after I quit Codex++
 
-In Aggregate mode agents keep pointing at the local service, which only runs while Codex++ is open; reopening Codex++ restores them. To fall back to direct connections on exit, turn on **Restore direct connections when Codex++ exits** under **Local service → Service & Agents**.
+Aggregate mode depends on the local gateway. Reopen Codex++ to resume service or enable the option to restore a direct connection on exit.
 
 ### Can I use Codex++ with enhancements turned off?
 
@@ -246,10 +196,6 @@ If Codex feels slow, try disabling the agent pet or any installed user scripts a
 ### Does it support Intel Macs?
 
 Yes. The `macos-universal.dmg` package runs on both Intel and Apple Silicon Macs.
-
-### Computer Use tools do not appear in my client
-
-Restart the client after connecting. Fully quit Claude Desktop before connecting, because it rewrites its own config on exit. If the tools are still missing, check the config directory the client actually reads under **Config paths and custom folders** below the diagram in **Settings → Computer Use**, and make sure ChatGPT has Accessibility and Screen Recording permissions.
 
 ## Development
 

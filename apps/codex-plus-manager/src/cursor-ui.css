@@ -479,12 +479,6 @@
 :root .shell .cx-page-head .topbar-page-actions:empty {
   display: none;
 }
-
-/* ── 标题行右侧的按钮：同一种外形 ──────────────────────────────
-   这一排的按钮来自几套样式：.cx-primary（34px 胶囊）、.cx-secondary（30px / 8px 圆角）、
-   通用 Button（启动 Codex 的 h-7、启动 Claude 的 h-8，实际 23px / 26px）、三点菜单（28px），
-   放在一起高矮、圆角都不一样。这里统一成 30px 高、8px 圆角、12.5px 字、14px 图标；
-   主按钮仍是实底、次按钮仍是描边。页面正文里的按钮不受影响。 */
 :root .shell .cx-page-head .topbar-actions :is(.cx-primary, .cx-secondary, button.bg-primary) {
   height: 30px;
   padding: 0 12px;
@@ -1095,8 +1089,6 @@
   position: relative;
   display: inline-flex;
 }
-
-/* 只认带 data-tone 的 <i> 是状态点：Codex / Claude 的单色图标本身也是 <i>，不能被当成状态点缩小挪到右下角（概览、首页的图标歪了）。 */
 :root .shell .cx-status-icon > i[data-tone] {
   position: absolute;
   right: -5px;
@@ -1146,7 +1138,7 @@
 }
 
 /* 设置与功能开关页里的长说明自然折行，避免关键解释被单行截断。 */
-:root .shell :is(.cx-set-switches, .cx-enhance-body, .claude-local-settings) .cx-row-detail {
+:root .shell :is(.cx-set-switches, .cx-enhance-body) .cx-row-detail {
   white-space: normal;
   overflow-wrap: anywhere;
 }

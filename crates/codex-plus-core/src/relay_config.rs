@@ -1457,10 +1457,11 @@ pub async fn test_relay_profile(
         anyhow::bail!("API Key 不能为空");
     }
 
-    let user_agent = if profile.protocol == RelayProtocol::AnthropicMessages && profile.anthropic_impersonate_claude_code {
-        crate::anthropic_bridge::CLAUDE_CODE_USER_AGENT
-    } else if !profile.user_agent.trim().is_empty() { profile.user_agent.trim() }
-    else { "CodexPlusPlus/RelayTest" };
+    let user_agent = if profile.user_agent.trim().is_empty() {
+        "CodexPlusPlus/RelayTest"
+    } else {
+        profile.user_agent.trim()
+    };
     let client = crate::http_client::proxied_client_for_relay(user_agent, &profile)?;
     let test_model = model.trim();
     if test_model.is_empty() {
@@ -2917,9 +2918,10 @@ const CODEX_PLUS_OWNED_MCP_SERVER_IDS: &[&str] = &[
     crate::dsh_plugins::SERVER_ID,
     crate::extension_creator::SERVER_ID,
     crate::extension_creator::LEGACY_SERVER_ID,
-    crate::computer_use::SERVER_ID,
-    crate::computer_use::BROWSER_SERVER_ID,
-    crate::computer_use::CODEX_SERVER_ID,
+    // 旧版写入的外部客户端适配项仍应识别为托管项，避免重新导入。
+    "codex-plus-cu",
+    "codex-plus-browser",
+    "codex_plus_cu",
 ];
 
 /// 停用的托管条目不写进 live。只对 MCP（以及遗留的 `[skills.<id>]`）这样做：

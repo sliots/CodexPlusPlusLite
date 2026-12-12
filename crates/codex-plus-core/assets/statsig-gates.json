@@ -302,13 +302,6 @@
       "defaultOverride": null,
       "risk": "medium",
       "note": "改写更早的消息会丢掉它之后的所有轮次；与 Codex++ 的「轮次回退」是两套机制，回退记录互不相通。"
-    },
-    {
-      "id": "3278809559",
-      "title": "设置里的「导入」页",
-      "description": "原生设置出现「导入」：从 Claude Code 等其他 AI 应用导入聊天、AGENTS.md、技能、MCP、子智能体、钩子等，可开自动同步。拉不到远程开关时这一页会被藏起来。",
-      "defaultOverride": null,
-      "risk": "low"
     }
   ]
 }

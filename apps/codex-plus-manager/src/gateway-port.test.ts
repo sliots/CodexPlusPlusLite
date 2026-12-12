@@ -29,7 +29,7 @@ test("网关设置的「网关选项」里有本地网关端口一行，读写�
   assert.match(page, /disabled=\{envLocked \|\| saving\}/);
   assert.match(page, /CODEX_PLUS_PROTOCOL_PROXY_PORT 指定为 \{0\}，这里不能修改/);
   // 保存后明确提示要重启才生效。
-  assert.match(page, /需要重启 Codex\+\+ 并重新接入 Agent 后生效/);
+  assert.match(page, /请重启 Codex\+\+ 并重新连接 Codex/);
 });
 
 test("后端命令已登记，payload 是结构体", () => {
@@ -47,8 +47,8 @@ test("端口一行的文案都有英文", () => {
   for (const key of [
     "已由环境变量 CODEX_PLUS_PROTOCOL_PROXY_PORT 指定为 {0}，这里不能修改。",
     "端口要在 {0}–{1} 之间。",
-    "已改为 {0}，当前仍在 {1} 上监听：需要重启 Codex++ 并重新接入 Agent 后生效。",
-    "和其它程序端口冲突时换一个（默认 {0}）。保存后需要重启 Codex++ 并重新接入 Agent 后生效。",
+    "已改为 {0}，当前仍在监听 {1}。请重启 Codex++ 并重新连接 Codex。",
+    "端口冲突时可修改默认值 {0}。保存后请重启 Codex++ 并重新连接 Codex。",
   ]) {
     assert.ok(EN_TEMPLATE[key], key);
   }

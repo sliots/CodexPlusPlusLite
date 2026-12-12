@@ -313,6 +313,26 @@ it("逐项覆盖叠加在默认闸门上：on 强开、off 强关、native 取�
   assert.equal(client.checkGate("1174206456"), true, "没设过的默认项照旧强开");
 });
 
+it("Lite 跳过跨客户端导入，旧版覆盖和记录模式均不改变原生结果", async () => {
+  const id = "3278809559";
+  for (const native of [false, true]) {
+    const client = fakeClient({ [id]: native });
+    const app = await runtime(client, {
+      loaded: true,
+      enabled: true,
+      recording: true,
+      gateOverrides: { [id]: native ? "off" : "on", "555": "on" },
+    });
+    app.tick();
+    assert.deepEqual(app.user(), { "555": "on" });
+    assert.deepEqual(app.effective({ [id]: true }, {}), {});
+    assert.equal(client.checkGate(id), native);
+    assert.equal(client.getFeatureGate(id).value, native);
+    assert.equal((app.window.__codexPlusStatsigGateLog as Map<string, unknown>).has(id), false);
+    assert.equal(client.checkGate("555"), true);
+  }
+});
+
 it("合并函数不改入参，未知选择不起作用", async () => {
   const app = await runtime(fakeClient(), { loaded: true, enabled: true });
   const defaults = { "1": true, "2": true };

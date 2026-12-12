@@ -17,8 +17,6 @@ function payload(): GatewayPayload {
     agents: [],
     health: { keys: [], providers: [] },
     codexProviders: [],
-    claudeProviders: [],
-    grokProfiles: [],
   };
 }
 

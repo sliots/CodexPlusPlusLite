@@ -82,17 +82,10 @@ fn resident_helper_stays_up_across_codex_session_lifecycle() {
         "Codex 会话结束不能停止常驻 helper"
     );
     let receipt_path = state_dir.path().join("dictation-helper.json");
-    let receipt: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&receipt_path).unwrap()).unwrap();
-    assert_eq!(
-        receipt["port"],
-        serde_json::json!(port),
-        "复用常驻 helper 的会话收尾不能删除常驻 helper 的听写凭据"
-    );
+    assert!(!receipt_path.exists(), "Lite 不应创建外部客户端听写凭据");
     assert!(post_status(port).starts_with("HTTP/1.1 200"));
 
-    // 会话 helper 用了另一个端口（例如协议转换暂时关闭、增强 helper 换端口）：
-    // 会话收尾后凭据要回到仍在监听的常驻端口，而不是指向已关闭的会话端口。
+    // 会话 helper 用另一个端口时，收尾不能影响原来的常驻端口。
     let session_port = free_loopback_port();
     runtime.block_on(async {
         let session_hooks = DefaultLaunchHooks::default();
@@ -104,19 +97,13 @@ fn resident_helper_stays_up_across_codex_session_lifecycle() {
         Some(port),
         "另一个端口的会话 helper 收尾也不能影响常驻实例"
     );
-    let receipt: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&receipt_path).unwrap()).unwrap();
-    assert_eq!(
-        receipt["port"],
-        serde_json::json!(port),
-        "会话 helper 收尾后听写凭据应回到常驻端口"
-    );
+    assert!(!receipt_path.exists());
     assert!(post_status(port).starts_with("HTTP/1.1 200"));
 
     // 端口被其它进程占用时 ensure 必须报错而不是假装成功。
     resident_helper::stop_resident_helper();
     assert_eq!(resident_helper::resident_helper_port(), None);
-    assert!(!receipt_path.exists(), "常驻 helper 停止后应清理听写凭据");
+    assert!(!receipt_path.exists());
 
     let occupied_port = free_loopback_port();
     let occupied = TcpListener::bind(("127.0.0.1", occupied_port)).unwrap();

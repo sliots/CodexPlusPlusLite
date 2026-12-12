@@ -42,69 +42,22 @@ function screenHooks() {
   };
 }
 
-test("Pi 配置弹窗读取原文，保存失败保留草稿，成功才关闭", async (t) => {
-  const hooks = screenHooks();
-  const close = t.mock.fn();
-  let shellDirty: boolean | undefined;
-  const draft = '{"theme":"dark"}';
-  const saveArgs = { agent: "pi", original: { source: "pi", contents: "{}" }, contents: draft };
-  let conflict = true;
-  const invoke = async (command: string, args: unknown) => {
-    if (command === "read_agent_config") return { source: "pi", contents: "{}", inputFormat: "JSON", editable: true };
-    assert.equal(command, "save_agent_config");
-    assert.deepEqual(structuredClone(args), saveArgs);
-    if (conflict) throw new Error("配置已变更");
-  };
+test("接入页只有 Codex 显示通用配置按钮", (t) => {
+  const open = t.mock.fn();
   const modules: Record<string, unknown> = {
     "react/jsx-runtime": jsxRuntime,
-    "react-dom": { createPortal: (child: unknown) => child },
-    react: {
-      ...hooks,
-      createContext: () => null, useId: t.mock.fn(() => "config-dialog"),
-    },
+    react: { createContext: () => null, useContext: () => open },
     "./i18n": translate,
-    "./cx-layout": { CxLoading: "loading" },
-    "./use-modal-shell": {
-      useModalShell: ({ onClose, labelledBy, dirty }: { onClose: () => void; labelledBy: string; dirty?: boolean }) => {
-        shellDirty = dirty;
-        return {
-          backdropProps: { onMouseDown: onClose }, dialogProps: { role: "dialog", "aria-labelledby": labelledBy },
-          requestClose: onClose,
-        };
-      },
-    },
     "@/components/ui/button": { Button: "button" },
-    "@tauri-apps/api/core": { invoke },
-    "lucide-react": { X: "x" },
   };
-  const context = vm.createContext({ exports: {}, document: { body: {} }, require: (name: string) => modules[name] });
+  const context = vm.createContext({ exports: {}, require: (name: string) => modules[name] });
   vm.runInContext(dialogCode, context);
-  const render = () => hooks.render(() => context.exports.AgentConfigDialog({ agent: "pi", name: "Pi", onClose: close }));
-  const textarea = () => render().find((item) => item.type === "textarea").props;
-  const save = () => render().find((item) => item.props.children === "保存").props;
-  const opening = render();
-  assert.ok(opening.some(node => node.type === "loading"));
-  const dialog = opening.find(node => node.props.role === "dialog");
-  assert.ok(opening.some(node => node.type === "strong" && node.props.id === dialog.props["aria-labelledby"]));
-  await settle();
-  assert.ok(!render().some(node => node.type === "loading"));
-  assert.equal(textarea().value, "{}");
-  assert.equal(save().disabled, true);
-  assert.equal(shellDirty, false);
-  textarea().onChange({ currentTarget: { value: draft } });
-  // 有草稿时把 dirty 交给弹窗外壳：Esc / 点遮罩 / 关闭前先确认。
-  render();
-  assert.equal(shellDirty, true);
-  save().onClick();
-  render().find(node => node.props.onMouseDown).props.onMouseDown();
-  await settle();
-  assert.match(render().find((node) => node.props.role === "alert").props.children, /配置已变更/);
-  assert.equal(close.mock.callCount(), 0);
-  assert.equal(textarea().value, draft);
-  conflict = false;
-  save().onClick();
-  await settle();
-  assert.equal(close.mock.callCount(), 1);
+  const render = (agent: string) => context.exports.AgentConfigButton({ agent, name: agent });
+  for (const agent of ["pi", "claude", "grok", "opencode"]) assert.equal(render(agent), null);
+  const button = render("codex");
+  assert.equal(button.props.children, "编辑通用配置");
+  button.props.onClick();
+  assert.equal(open.mock.callCount(), 1);
 });
 
 const appBody = app.statements.filter(ts.isFunctionDeclaration).find((node) => node.name?.text === "App")!.body!;
@@ -114,7 +67,7 @@ function appInitializer(name: string) {
     .find(decl => decl.name.getText(app) === name)!.initializer!.getText(app);
 }
 
-test("从 Agent 接入打开 Codex 时定位到通用配置，其他 Agent 仍开自己的弹窗", () => {
+test("从接入页直接打开 Codex 通用配置", () => {
   function provider(node: ts.Node): ts.JsxOpeningElement | undefined {
     if (ts.isJsxOpeningElement(node) && node.tagName.getText(app) === "OpenAgentConfig.Provider") return node;
     return ts.forEachChild(node, provider);
@@ -123,11 +76,10 @@ test("从 Agent 接入打开 Codex 时定位到通用配置，其他 Agent 仍�
   const handler = (attribute.initializer as ts.JsxExpression).expression!.getText(app);
   const calls: unknown[] = [];
   const open = vm.runInNewContext(compile(`(${handler})`), {
-    setRelayCommonOpen: (opened: boolean) => calls.push(opened), setConfigTarget: (agent: unknown) => calls.push(agent),
+    setRelayCommonOpen: (opened: boolean) => calls.push(opened),
   });
-  open({ agent: "codex", name: "Codex" });
-  open({ agent: "pi", name: "Pi" });
-  assert.deepEqual(calls, [true, { agent: "pi", name: "Pi" }]);
+  open();
+  assert.deepEqual(calls, [true]);
 });
 
 test("Codex 模板保存冲突时保留草稿，不重试，成功后才提示生效条件", async () => {

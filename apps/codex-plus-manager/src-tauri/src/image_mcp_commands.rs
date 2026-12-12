@@ -1,86 +1,55 @@
-//! 「MCP」页里 Codex++ 自带的生图工具（issue #3564）：给出要写进各 Agent 的 MCP 条目，以及本地服务的就绪情况。
-//!
-//! 按 Agent 启停复用 MCP 页的通用写入（Claude / Grok 走各自的文件），默认不写，用户手动打开（opt-in）。
-//! 这里不直接改任何 Agent 的配置；条目里只有启动命令、状态目录和 Agent 身份，没有 token。
-
+//! Codex 原生生图模型和供应商参数。外部客户端的 MCP 适配器不参与 Lite 构建。
 use std::collections::BTreeMap;
 
-use anyhow::Context;
 use codex_plus_core::gateway::images::ImageGenerationConfig;
 use codex_plus_core::gateway::store::GatewayStore;
-use codex_plus_core::image_mcp;
 use codex_plus_core::tools::ToolId;
 use serde_json::{Value, json};
-
-/// 生图 MCP 能写进的 Agent：Codex 自带生图，不需要写 MCP 条目（但可以在生图设置里一起指定模型）。
-const AGENTS: [ToolId; 2] = [ToolId::Claude, ToolId::Grok];
-/// 生图设置面板里统一管理的 Agent 列表（含 Codex 原生生图与 MCP 接入的 Claude / Grok）。
-const MODEL_AGENTS: [ToolId; 3] = [ToolId::Codex, ToolId::Claude, ToolId::Grok];
 
 #[tauri::command]
 pub async fn image_mcp_request(
     action: Option<String>,
-    bodies: Option<BTreeMap<String, String>>,
     config: Option<ImageGenerationConfig>,
     agent_models: Option<BTreeMap<String, String>>,
 ) -> Result<Value, String> {
-    let bodies = bodies.unwrap_or_default();
     match action.as_deref().unwrap_or("status") {
-        "save" => save(bodies, config, agent_models).map_err(|error| format!("{error:#}")),
-        _ => status(bodies).map_err(|error| format!("{error:#}")),
+        "save" => save(config, agent_models).map_err(|error| format!("{error:#}")),
+        _ => status().map_err(|error| format!("{error:#}")),
     }
 }
 
 fn save(
-    bodies: BTreeMap<String, String>,
     config: Option<ImageGenerationConfig>,
     agent_models: Option<BTreeMap<String, String>>,
 ) -> anyhow::Result<Value> {
     let store = GatewayStore::default();
     store.update(|gateway| {
-        if let Some(next_config) = config.clone() {
-            gateway.image_config = next_config.normalized();
+        if let Some(config) = config {
+            let mut next = config.normalized();
+            // 保存 Codex 参数时保留上游版 MCP 的目录设置。
+            next.output_dir = gateway.image_config.output_dir.clone();
+            gateway.image_config = next;
         }
-        if let Some(models) = &agent_models {
-            for agent in &MODEL_AGENTS {
-                if let Some(raw) = models.get(agent.as_str()) {
-                    let trimmed = raw.trim();
-                    if trimmed.is_empty() {
-                        gateway.image_models.remove(agent.as_str());
-                    } else {
-                        gateway
-                            .image_models
-                            .insert(agent.as_str().to_string(), trimmed.to_string());
-                    }
+        if let Some(models) = agent_models {
+            let codex = ToolId::Codex.as_str();
+            anyhow::ensure!(models.keys().all(|id| id == codex), "仅支持 Codex");
+            if let Some(model) = models.get(codex) {
+                if model.trim().is_empty() {
+                    gateway.image_models.remove(codex);
+                } else {
+                    gateway
+                        .image_models
+                        .insert(codex.to_string(), model.trim().to_string());
                 }
             }
         }
         Ok(())
     })?;
-    status(bodies)
+    status()
 }
 
-fn status(bodies: BTreeMap<String, String>) -> anyhow::Result<Value> {
-    let state_dir = codex_plus_core::paths::default_app_state_dir();
-    let executable = std::env::current_exe().context("无法定位 Codex++ 程序")?;
-    let mut entries = serde_json::Map::new();
-    for agent in &AGENTS {
-        entries.insert(
-            agent.as_str().to_string(),
-            Value::String(image_mcp::mcp_toml_body(&executable, &state_dir, agent)?),
-        );
-    }
-    // 各 Agent 里已有的条目若不再指向当前程序（应用挪了位置），界面提示更新。
-    let stale: Vec<&String> = bodies
-        .iter()
-        .filter(|(agent, body)| {
-            let agent = ToolId::parse(agent);
-            AGENTS.contains(&agent) && !image_mcp::entry_is_current(body, &executable, &state_dir, &agent)
-        })
-        .map(|(agent, _)| agent)
-        .collect();
+fn status() -> anyhow::Result<Value> {
     let gateway = GatewayStore::default().load().unwrap_or_default();
-    let ready = gateway.bindings.values().any(|binding| binding.enabled && !binding.token.trim().is_empty());
     let with_ext = gateway.with_extension_providers();
     let options = codex_plus_core::gateway::images::options(&with_ext);
     let mut models: Vec<String> = Vec::new();
@@ -89,27 +58,18 @@ fn status(bodies: BTreeMap<String, String>) -> anyhow::Result<Value> {
             models.push(option.model.clone());
         }
     }
-    let mut agent_models = serde_json::Map::new();
-    for agent in &MODEL_AGENTS {
-        agent_models.insert(
-            agent.as_str().to_string(),
-            Value::String(with_ext.image_model_for(agent).to_string()),
-        );
-    }
     let auto_choice = codex_plus_core::gateway::images::auto_choice(&with_ext)
         .map(|choice| format!("{} / {}", choice.provider_name, choice.model))
         .unwrap_or_default();
     Ok(json!({
-        "serverId": image_mcp::SERVER_ID,
-        "tomlBodies": entries,
-        "staleAgents": stale,
-        "gatewayReady": ready,
         "imageModels": models,
-        "outputDir": image_mcp::configured_output_dir(&with_ext).to_string_lossy(),
-        "defaultOutputDir": image_mcp::default_output_dir().to_string_lossy(),
-        "config": with_ext.image_config,
+        "config": {
+            "defaultSize": with_ext.image_config.default_size,
+            "defaultAspectRatio": with_ext.image_config.default_aspect_ratio,
+            "extraParams": with_ext.image_config.extra_params
+        },
         "imageOptions": options,
-        "agentModels": agent_models,
+        "agentModels": { "codex": with_ext.image_model_for(&ToolId::Codex) },
         "autoChoice": auto_choice,
     }))
 }

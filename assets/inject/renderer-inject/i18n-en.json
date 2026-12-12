@@ -674,7 +674,6 @@
     "对话居中宽度": "Centered conversation width",
     "对话最大宽度（像素）": "Max conversation width (px)",
     "导入": "Import",
-    "导入外部 Agent 的记忆": "Import External Agent Memory",
     "导出失败": "Export failed",
     "导出失败：未找到归档会话 ID": "Export failed: archived session ID not found",
     "导出已取消": "Export canceled",
@@ -853,7 +852,6 @@
     "技能目录增量": "Incremental Skill Catalog",
     "把事件 JSON 追加到 CODEX_HOME 下的 prompt-log.jsonl，不输出任何内容。": "Appends event JSON to prompt-log.jsonl under CODEX_HOME without outputting anything.",
     "把任务拖到状态上即可改状态": "Drag a task onto a status to update it",
-    "把别的 Agent（如 Claude Code）的记忆导进来。": "Import Memory from other agents such as Claude Code.",
     "把命令执行收敛到一个工具里。": "Consolidate command execution into a single tool.",
     "把工具执行推迟到批次末尾统一调度。": "Defer tool execution and schedule calls together at the end of a batch.",
     "把插件分享给他人（plugin/share/*）。": "Share Plugins with others (plugin/share/*).",
@@ -1457,7 +1455,7 @@
     "返回拓展列表": "Back to extensions",
     "还没指定默认供应商": "No default provider set",
     "还没有 Key。": "No keys yet.",
-    "还没有供应商。加进来的供应商直连和聚合两种模式都能用；Claude 等其它 Agent 也能共用。": "No providers yet. Added providers work in both Direct and Aggregate modes and can be shared with Claude and other agents.",
+    "还没有供应商。添加后可在直连和聚合模式中使用。": "No providers yet. Added providers work in both Direct and Aggregate modes.",
     "还没有发布过拓展。在管理工具「本地」里点拓展包的「…」→「发布到 GitHub」。": "No published extensions yet. In Manager under Local, click \"…\" on an extension package → \"Publish to GitHub\".",
     "还没有在 Codex 里用过的项目": "No projects used in Codex yet",
     "还没有导入 dsh 插件。在下面填 npm 包名、git 地址或本地目录。": "No dsh plugins imported yet. Enter an npm package name, Git URL, or local directory below.",
@@ -1484,7 +1482,6 @@
     "这条旧旁支创建后主历史已有变化，无法准确恢复原分叉位置；原旁支未改动": "The main history changed after this branch was created, so the exact fork point cannot be restored; original branch kept unchanged",
     "这条消息尚无可定位的会话或消息编号": "This message does not yet have a locatable session or message ID",
     "这种账号要在 Codex++ 管理器里登录（验证码或选登录方式），登录后加进这一家。": "This account type must be signed in through Codex++ Manager (verification code or sign-in method selection) before being added here.",
-    "这里没有 Codex 自己的供应商：其他 Agent 的供应商已隐藏，「+ 新建」菜单里可以显示。": "No Codex-specific providers here. Providers for other agents are hidden—show them from the \"+ New\" menu.",
     "远程压缩 v2": "Remote Compaction v2",
     "远端任务及子任务已永久删除，无法撤销": "Remote task and subtasks were permanently deleted and cannot be undone.",
     "远端删除结果未确认，未进行本地回退；请先刷新远端状态再决定是否重试": "Remote deletion result is unconfirmed; skipped local fallback. Refresh remote status before retrying.",
@@ -1537,7 +1534,6 @@
     "限制 Code mode 宿主返回的单次输出体积，避免撑爆上下文。": "Cap single output size from the Code mode host to prevent context overflow.",
     "限制整段会话轨迹的预算。": "Cap the budget for an entire session rollout.",
     "除完成和已取消以外的全部任务": "All tasks except completed and canceled",
-    "隐藏其他 Agent 的供应商": "Hide other agents' providers",
     "隐藏（never）": "Hidden (never)",
     "需在「Statsig 开关」开启 Toys 彩蛋套件（1485025891）后生效。": "Requires enabling the Toys Easter Egg suite (1485025891) in Statsig Flags.",
     "需要重新登录时在会话里直接追问。": "Prompt directly in-thread when re-authentication is needed.",
@@ -1940,8 +1936,8 @@
       "From $1"
     ],
     [
-      "^确定从共享供应商删除「(.+)」？它的 Key、模型和用量设置一起删除，模型组和各 Agent 里对它的引用也会清掉。$",
-      "Delete \"$1\" from shared providers? Its API keys, models, and usage settings will be deleted, and references in model groups and agents will be cleared."
+      "^确定从共享供应商删除「(.+)」？它的 Key、模型和用量设置一起删除，模型组和 Codex 配置里的引用也会移除。$",
+      "Delete \"$1\" from shared providers? Its API keys, models, and usage settings will be deleted, and references in model groups and the Codex configuration will be cleared."
     ],
     [
       "^确认后 Codex 会完整切换到直连供应商「(.+)」：先备份当前配置、收回借给 Codex 的登录，再写入。$",

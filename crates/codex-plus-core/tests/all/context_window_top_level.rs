@@ -13,7 +13,6 @@ use codex_plus_core::gateway::store::{AgentBinding, GatewayStore, ProviderAutoCo
 use codex_plus_core::relay_config::apply_relay_profile_files_to_home_with_context;
 use codex_plus_core::settings::{BackendSettings, RelayProfile, RelayProtocol};
 use codex_plus_core::tools::ToolId;
-use codex_plus_core::tools::claude::ClaudeContext;
 use serde_json::Value;
 
 fn catalog_of(home: &std::path::Path) -> (String, Value) {
@@ -45,17 +44,10 @@ fn gateway_per_model_windows_win_over_common_config_top_level_limits() {
     let state = temp.path().join("state");
     let ctx = ApplyContext {
         gateway: GatewayStore::at(state.join("gateway.json")),
-        claude: ClaudeContext {
-            store_path: state.join("claude-providers.json"),
-            claude_home: temp.path().join("claude"),
-            backup_root: state.join("backups"),
-        },
-        grok_home: temp.path().join("grok"),
         codex_home: temp.path().join("codex"),
         settings: codex_plus_core::settings::SettingsStore::new(state.join("settings.json")),
         backup_root: state.join("backups"),
         port: 57412,
-        agent_env: codex_plus_core::gateway::agents::AgentEnv::at(temp.path().join("home")),
     };
     std::fs::create_dir_all(&ctx.codex_home).unwrap();
     // 通用配置里留着旧的全局窗口与压缩阈值（例如从本机 config.toml 带过来的）。

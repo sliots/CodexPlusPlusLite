@@ -4,7 +4,7 @@ import { AppSelect } from "./AppSelect";
 import { CxEmpty } from "./cx-layout";
 import { agentName, groupDisplayName, maskAccountName, prettyModelName, type GatewayPayload, type UsageRange, type UsageRouteDay, type UsageSummary } from "./gateway-model";
 import { getLanguage, t, tf } from "./i18n";
-import { openRequestLog, requestLogAgent, type RequestLogFocus } from "./UsageTabs";
+import { openRequestLog, type RequestLogFocus } from "./UsageTabs";
 import {
   FLOW_HEIGHT, USAGE_DIMENSIONS, calendarValue, heatLevel, matchUsageFilters, usageCalendar, usageFlow, visualDays, weekDay,
   type UsageCalendarDay, type UsageDimension, type UsageNode, type UsageVisualFilters, type UsageVisualMetric,
@@ -67,9 +67,9 @@ export function UsageVisuals({ summary, range, failed, payload }: {
 
   const labels = dimensionLabels();
   const allLabels = allDimensionLabels();
-  const canOpenLog = selectedRows.length > 0 && !date && (filters.agent === undefined || !!requestLogAgent(filters.agent)) && filters.model !== "";
+  const canOpenLog = selectedRows.length > 0 && !date && filters.model !== "";
   const logFocus: RequestLogFocus = {
-    agent: requestLogAgent(filters.agent), range, model: filters.model,
+    range, model: filters.model,
     relayId: filters.providerId || undefined,
     relayLabel: filters.providerId ? names.providerId.get(filters.providerId) : undefined,
     relayUnknown: filters.providerId === "",
@@ -83,7 +83,7 @@ export function UsageVisuals({ summary, range, failed, payload }: {
             {metrics.map(option => <button type="button" key={option} data-active={metric === option}
               aria-pressed={metric === option} onClick={() => setMetric(option)}>{metricLabel(option)}</button>)}
           </div>
-          {USAGE_DIMENSIONS.map(dimension => {
+          {USAGE_DIMENSIONS.filter(dimension => dimension !== "agent").map(dimension => {
             const key = filters[dimension];
             const choices = [...names[dimension]].sort((a, b) => a[1].localeCompare(b[1]));
             if (key !== undefined && !names[dimension].has(key)) choices.push([key, (dimension === "providerId" ? maskAccountName(key) : key) || t("未知")]);

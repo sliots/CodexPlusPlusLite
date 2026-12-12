@@ -37,8 +37,6 @@ import { Avatar, Switch, makeRun, type Run } from "./gateway-ui";
 import { useGatewayPayload } from "./hub-shared";
 import { publishGatewayPayload, refreshGateway } from "./gateway-store";
 import { importCandidates, isDirectProxy, type GatewayResult, type ProviderDraft } from "./gateway-model";
-import { entriesForPage } from "./provider-owner";
-import { useShowOtherAgents } from "./ProviderOwner";
 import { Menu, MenuItem, PageHeader } from "./ManagementPages";
 import { aggregateMemberCandidates } from "./aggregate-members";
 import { NativeAuthControl } from "./NativeAuthControls";
@@ -147,7 +145,7 @@ export function ProxySettingsScreen({
       <CxRow
         detail={form.protocolProxyMapUnlistedModels
           ? t("注意：手填但没写进模型列表的模型也会被改写，请先把要用的模型都加进列表。")
-          : t("后台任务的固定模型名改写为当前供应商的默认模型；接入本地服务的 Agent 不用这一项。")}
+          : t("直连时，将后台任务的固定模型名改为当前供应商的默认模型。")}
         title={t("目录外模型映射（旧版）")}
         tooltip={t("Codex 的自动审查（codex-auto-review）与标题/摘要等后台任务固定使用 gpt-* 等内部模型名，不经选模；第三方上游没有这些名字，原样转发只会报「模型不存在」并可能反复消耗额度。开启后，不在当前供应商模型列表里的请求模型会改写为该供应商的默认模型再转发（#1183 / #1446 / #1457）；官方登录与聚合供应商不受影响，已配置「自动审批模型」时 codex-auto-review 仍按该配置改写。默认关闭：开启后手填但未写进模型列表的模型也会被改写，请先把要用的模型都加进列表。")}
       >
@@ -355,7 +353,7 @@ export function LegacyRelayGatewayHint({
       ? count
         ? tf("用共享供应商里的 {0} 个模型：多 Key 轮换、按模型路由、出错自动换下一家", [count])
         : t("用共享供应商里的模型：多 Key 轮换、按模型路由、出错自动换下一家")
-      : t("Codex 直接请求这个供应商，不经共享供应商；切到「经共享供应商」后所有 Agent 共用共享供应商");
+      : t("Codex 直接请求这个供应商。切到「经共享供应商」后，请求由本地服务转发。");
   // 直连和共享供应商合在下面同一个列表里（「共享」分页），用哪家看哪一行「使用中」，顶部不再放切换卡片；
   // 只有孤立状态（指着托管供应商、本地服务里却没有接入记录）还要这张卡给「切回直连」。
   if (!orphan) return null;
@@ -370,7 +368,7 @@ export function LegacyRelayGatewayHint({
       >
         {orphan ? <button className="cx-primary" onClick={onDisconnect} type="button">{t("切回直连")}</button> : modeSwitch}
         <Menu>
-          {viaGateway ? <MenuItem onClick={onManageAgents}>{t("管理接入")}</MenuItem> : <MenuItem onClick={onManageAgents}>{t("在「Agent 接入」里选默认模型")}</MenuItem>}
+          {viaGateway ? <MenuItem onClick={onManageAgents}>{t("管理接入")}</MenuItem> : <MenuItem onClick={onManageAgents}>{t("在「服务与接入」选择默认模型")}</MenuItem>}
           {viaGateway ? <MenuItem danger onClick={onDisconnect}>{t("断开并还原")}</MenuItem> : null}
         </Menu>
       </CxRow>
@@ -425,7 +423,7 @@ function PoolLinkControl({ link, profileId }: { link: CodexPoolLink; profileId: 
         event.stopPropagation();
         void link.addAggregate(profileId);
       }}
-      title={t("搬成本地服务「路由」里的同名模型组，所有接入本地服务的 Agent 都能用；直连配置照旧保留")}
+      title={t("在本地服务中创建同名模型组，保留原有直连配置。")}
       type="button"
     >
       {link.importing === profileId ? <Loader2 className="animate-spin" /> : <Waypoints />}
@@ -482,7 +480,6 @@ export function RelayScreen({
   onSwitchDirectFromGateway?: (profileId: string) => void;
   /** 直连模式下点击某个 ChatGPT 账号的「使用」：把该账号写入 Codex 登录态并切到官方直连。 */
   onSwitchChatgptDirect?: (accountRef: string, accountName: string) => void;
-  /** 从 Claude 等页点「在 Codex 里编辑」跳过来时直接打开对应供应商的编辑页。 */
   initialEditRelayId?: string | null;
   onConsumedEditRelay?: () => void;
 }) {
@@ -497,11 +494,8 @@ export function RelayScreen({
   }, [actualMode]);
   // 直连供应商和网关共享供应商打通：能共享的默认就在池里（引用，不复制），每行标出来。
   const poolLink = useCodexPoolLink(actions, normalized.relayProfiles.map((profile) => profile.id));
-  // 聚合列表里要不要列 Claude 等其他 Agent 的供应商（默认列，按页记住）。hook 必须在下面编辑页 / 目录页的提前返回之前。
-  const [showOtherAgents, setShowOtherAgents] = useShowOtherAgents("codex");
   const [detailProfileId, setDetailProfileId] = useState<string | null>(null);
   const [newProfileDraft, setNewProfileDraft] = useState<RelayProfile | null>(null);
-  // 新版「添加供应商」目录与表单弹窗（和 Claude 页共用 ProviderAdder，支持订阅登录、预设与自定义）。
   const [poolAdding, setPoolAdding] = useState(false);
   useEffect(() => {
     if (!addDirectProviderRequested) return;
@@ -517,7 +511,6 @@ export function RelayScreen({
     setDetailProfileId(initialEditRelayId);
     onConsumedEditRelay?.();
   }, [initialEditRelayId, onConsumedEditRelay]);
-  // 聚合列表的开关、默认模型下拉走网关命令：和 Claude 页同一个 run（按 key 标忙）。
   const [poolBusy, setPoolBusy] = useState<string | null>(null);
   const runGateway: Run = makeRun(setPoolBusy, publishGatewayPayload, actions.showMessage);
   const gatewayPayload = useGatewayPayload(15_000);
@@ -668,7 +661,7 @@ export function RelayScreen({
   const codexBound = gatewayPayload ? gatewayPayload.gateway?.bindings?.codex?.enabled === true : null;
   const orphan = takenOverByGateway && (codexBound === false || !normalized.relayProfiles.some((profile) => profile.id === CODEX_GATEWAY_RELAY_ID));
   // 聚合与直连共用同一份供应商列表，计数在两种模式下保持一致。
-  const sharedEntries = entriesForPage(gatewayPayload?.pool ?? [], "codex", showOtherAgents);
+  const sharedEntries = gatewayPayload?.pool ?? [];
   const activeProfile = normalized.relayProfiles.find((profile) => profile.id === normalized.activeRelayId) ?? null;
   const activeOfficialDirect = !takenOverByGateway && activeProfile?.relayMode === "official" && !activeProfile.officialMixApiKey;
   const activeNativeAccountRef = !normalized.chatgptCompatEnabled
@@ -684,7 +677,6 @@ export function RelayScreen({
   const unifiedProviderCount = buildCodexUnifiedProviders(visibleProfiles, sharedEntries, { activeOfficialExternalId }).length;
   // 默认模型的候选跟列表一致：隐藏了的别的 Agent 的供应商，模型也不列。
   const hiddenProviders = (gatewayPayload?.pool ?? []).filter((entry) => !sharedEntries.includes(entry)).map((entry) => entry.id);
-  // 「显示其他 Agent 的供应商」只管聚合列表，放在「供应商」标题右侧，和 Claude 页同一个位置。
   // 「更多设置」折起来时，标题旁一句话说开着哪些，不用展开也知道。
   const moreSettingsHint = !normalized.relayProfilesEnabled
     ? t("配置切换已关闭")
@@ -749,7 +741,6 @@ export function RelayScreen({
           <PoolProviderAdder
             busy={poolBusy}
             directOnly={mode === "direct"}
-            includeAgents={["codex"]}
             notify={actions.showMessage}
             onClose={() => setPoolAdding(false)}
             onSubmitDraft={submitCodexFromAdder}
@@ -776,7 +767,7 @@ export function RelayScreen({
         </CxBanner>
       ) : null}
       {/* 供应商列表是这页的主体，放在最前面。连接方式（聚合 / 直连）和聚合时的默认模型在分区标题行右侧，
-          不常用的（显示其他 Agent、管理共享供应商、新建直连聚合）收进三点菜单。 */}
+          更多供应商操作收进三点菜单。 */}
       {/* 总开关关闭时供应商切换不会写入 Codex：列表没有意义，整块隐藏，只留上方提示条。 */}
       {normalized.relayProfilesEnabled ? (
         <CxSection
@@ -804,15 +795,6 @@ export function RelayScreen({
               ) : null}
               <Menu label={t("更多供应商操作")}>
                 {onManageGroups ? <MenuItem onClick={onManageGroups}>{t("管理模型组")}</MenuItem> : null}
-                {gatewayPayload?.pool.length ? (
-                  <MenuItem
-                    checked={showOtherAgents}
-                    onClick={() => setShowOtherAgents(!showOtherAgents)}
-                    title={t("Claude 页添加或导入的共享供应商；Codex 经本地服务时也能用。不勾时这里不列它们")}
-                  >
-                    {t("显示其他 Agent 的供应商")}
-                  </MenuItem>
-                ) : null}
                 {mode === "direct" ? (
                   <>
                     {/* 直连专用的聚合（模型聚合 / 故障转移）不单独占分页：从这里新建，建好的和别的直连供应商列在一起。 */}
@@ -840,7 +822,6 @@ export function RelayScreen({
             onAdd={openCatalog}
             onEditLinked={editLinkedProfile}
             onFormChange={saveRelaySettings}
-            onShowOtherAgents={() => setShowOtherAgents(true)}
             onSwitchChatgptDirect={onSwitchChatgptDirect}
             onSwitchProfile={switchRelayProfileFromList}
             payload={gatewayPayload}
@@ -1115,7 +1096,6 @@ function SortableRelayProfileCard({
   };
 
   const name = profile.name || t("未命名供应商");
-  // 和「共享」分页、Claude 的供应商页同一种行（CxRow 的结构）：头像、名字 + 标签、一行说明，右侧控件。
   // 整行可点开编辑；拖动柄悬停才出现，放在行左侧留白里，不占位，图标和文字与别的列表对齐。
   return (
     <div
@@ -1174,8 +1154,8 @@ function SortableRelayProfileCard({
           <span className="cx-row-detail">
             {gatewayManaged
               ? codexGatewayModelCount(profile)
-                ? tf("经 Codex++ 本地服务，用共享供应商里的 {0} 个模型；在「Agent 接入」里管理", [codexGatewayModelCount(profile)])
-                : t("经 Codex++ 本地服务，用共享供应商里的模型；在「Agent 接入」里管理")
+                ? tf("通过本地服务使用共享供应商的 {0} 个模型", [codexGatewayModelCount(profile)])
+                : t("通过本地服务使用共享供应商的模型")
               : profile.relayMode === "official"
               ? profile.officialMixApiKey
                 ? profile.baseUrl || t("未填写 URL")

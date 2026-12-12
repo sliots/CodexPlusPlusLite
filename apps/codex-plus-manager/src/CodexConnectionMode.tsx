@@ -46,7 +46,6 @@ const PoolProviderEditHost = lazy(() => import("./CodexPoolEditHost").then((modu
 // 统一列表的合并规则和 Codex 里的供应商页共用一份（codex-unified-providers.ts，经 42 分片打包给注入页）。
 export { buildCodexUnifiedProviders, codexItemSupportsAggregate, codexItemSupportsDirect, type CodexUnifiedProvider };
 
-/** 「聚合 / 直连」两段切换：Codex 页和 Claude 页共用。 */
 export function ConnectionModeSwitch({
   label,
   mode,
@@ -181,14 +180,12 @@ export function CodexProviderList({
   onSwitchProfile,
   onSwitchChatgptDirect,
   onAdd,
-  onShowOtherAgents,
 }: {
   mode: CodexConnectionMode;
   /** Codex 当前实际是否处于聚合接入状态（直连视图预览时为 true，不把直连项标成「使用中」）。 */
   takenOverByGateway: boolean;
   switching: boolean;
   payload: GatewayPayload | null;
-  /** 共享供应商（按「显示其他 Agent 的供应商」筛过）。 */
   entries: GatewayPoolEntry[];
   /** Codex 直连供应商（不含托管的本地服务占位条目）。 */
   profiles: RelayProfile[];
@@ -211,8 +208,6 @@ export function CodexProviderList({
   /** 直连模式下选择使用某个 ChatGPT 账号（写入登录态 + 切到官方直连）。 */
   onSwitchChatgptDirect?: (accountRef: string, accountName: string) => void;
   onAdd: () => void;
-  /** 空态里一键恢复显示其他 Agent 的供应商。 */
-  onShowOtherAgents?: () => void;
 }) {
   // 「账号与分配」：打开的是哪一家；打开过就一直挂着，关掉后登录提示照样在。
   const [credentialsId, setCredentialsId] = useState<string | null>(null);
@@ -247,21 +242,9 @@ export function CodexProviderList({
   }
 
   if (!unified.length) {
-    if (mode === "aggregate" && (payload?.pool.length ?? 0) > 0) {
-      return (
-        <CxCard>
-          <CxEmpty detail={t("其他 Agent 的供应商已隐藏；可以一键显示，或直接添加新的供应商。")} title={t("这里没有 Codex 自己的供应商")}>
-            {onShowOtherAgents ? (
-              <button className="cx-secondary" onClick={onShowOtherAgents} type="button">{t("显示其他 Agent 的供应商")}</button>
-            ) : null}
-            <button className="cx-primary" onClick={onAdd} type="button">{t("添加供应商")}</button>
-          </CxEmpty>
-        </CxCard>
-      );
-    }
     return (
       <CxCard>
-        <CxEmpty detail={t("加进来的供应商直连和聚合两种模式都能用；Claude 等其它 Agent 也能共用。")} title={t("还没有供应商")}>
+        <CxEmpty title={t("还没有供应商")}>
           <button className="cx-secondary" onClick={onAdd} type="button">{t("添加供应商")}</button>
         </CxEmpty>
       </CxCard>
@@ -365,7 +348,7 @@ export function CodexProviderList({
             {!folded && mode === "direct" && profile && relayProviderView(profile) !== "direct" ? (
               <CxBadge title={t("这一家需要 Codex++ 转发或转换协议，关掉 Codex++ 后无法直连")}>{t("需 Codex++")}</CxBadge>
             ) : null}
-            {entry ? <OwnerBadge entry={entry} page="codex" /> : null}
+            {entry ? <OwnerBadge entry={entry} /> : null}
             {status && (status.state !== "idle" || hasHealthIssue) ? <CxBadge tone={status.state === "busy" ? "ok" : status.state === "answered" ? "neutral" : "warn"}><MemberStatusLabel status={status} /></CxBadge> : null}
           </>
         )}

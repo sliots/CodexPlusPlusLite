@@ -7923,14 +7923,7 @@ fn build_responses_upstream_request_with_zstd(
     official_credential: Option<&crate::official_login::OfficialCredential>,
     allow_zstd: bool,
 ) -> anyhow::Result<(reqwest::RequestBuilder, bool)> {
-    // 伪装 Claude Code 时 UA 必须换成官方 CLI 的值，否则网关按 UA 判定客户端。
-    let user_agent = if relay.protocol == crate::settings::RelayProtocol::AnthropicMessages
-        && relay.anthropic_impersonate_claude_code
-    {
-        crate::anthropic_bridge::CLAUDE_CODE_USER_AGENT.to_string()
-    } else {
-        effective_user_agent(&relay.user_agent, original_user_agent)
-    };
+    let user_agent = effective_user_agent(&relay.user_agent, original_user_agent);
     let (mut builder, compressed) = upstream_request_builder_with_zstd(
         crate::http_client::proxied_client_for_relay(&user_agent, &relay)?,
         endpoint,
@@ -7956,7 +7949,7 @@ fn build_responses_upstream_request_with_zstd(
         builder = builder.header("Copilot-Vision-Request", "true");
     }
     if relay.protocol == crate::settings::RelayProtocol::AnthropicMessages {
-        // 1M 上下文 / Claude Code 身份都靠 anthropic-beta 表达；用户显式配了该头就不插手。
+        // 用户显式配置了 anthropic-beta 就保留原值。
         let has_custom_beta = relay
             .custom_headers
             .iter()
@@ -7967,15 +7960,9 @@ fn build_responses_upstream_request_with_zstd(
                 .and_then(Value::as_str)
                 .unwrap_or("");
             let context_1m = crate::anthropic_bridge::model_declares_context_1m(relay, model);
-            if let Some(beta) = crate::anthropic_bridge::anthropic_beta_header(
-                relay.anthropic_impersonate_claude_code,
-                context_1m,
-            ) {
+            if let Some(beta) = crate::anthropic_bridge::anthropic_beta_header(context_1m) {
                 builder = builder.header("anthropic-beta", beta);
             }
-        }
-        if relay.anthropic_impersonate_claude_code {
-            builder = builder.header("x-app", "cli");
         }
     }
     if wire_api == UpstreamWireApi::Responses {

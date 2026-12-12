@@ -1,11 +1,11 @@
-//! 网关模式端到端：真实 helper + 模拟上游，覆盖 Claude Code / Grok / 通用 Agent（Chat、Gemini 入站）经网关的完整链路。
+//! 网关模式端到端：真实 helper 与模拟上游，覆盖 Codex 接入和旧客户端隔离。
 //!
 //! 常驻 helper 是进程级单例、状态目录靠进程级环境变量覆盖，所以全部场景放在一个测试里顺序执行。
 
 use std::sync::{Arc, Mutex};
 
 use codex_plus_core::gateway::store::{
-    AgentBinding, ClaudeRoleModels, DefaultModelSelection, GatewayGroup, GatewayProvider,
+    AgentBinding, DefaultModelSelection, GatewayGroup, GatewayProvider,
     GatewaySettings, GatewayStore, GroupMember, GroupMode,
 };
 use codex_plus_core::settings::{RelayApiKey, RelayProfile, RelayProtocol};
@@ -109,24 +109,11 @@ fn chat_sse(text: &str) -> String {
         + "data: [DONE]\n\n"
 }
 
-fn chat_tool_sse() -> String {
-    [
-        json!({"id":"c2","object":"chat.completion.chunk","model":"up","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_7","type":"function","function":{"name":"Bash","arguments":""}}]}}]}),
-        json!({"id":"c2","object":"chat.completion.chunk","model":"up","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"command\":\"ls\"}"}}]}}]}),
-        json!({"id":"c2","object":"chat.completion.chunk","model":"up","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}),
-    ]
-    .iter()
-    .map(|chunk| format!("data: {chunk}\n\n"))
-    .collect::<String>()
-        + "data: [DONE]\n\n"
-}
-
 fn binding(model: &str, token: &str) -> AgentBinding {
     AgentBinding {
         enabled: true,
         model: model.to_string(),
         token: token.to_string(),
-        claude_roles: ClaudeRoleModels::default(),
         ..AgentBinding::default()
     }
 }
@@ -169,34 +156,13 @@ fn save(gateway: &GatewaySettings) {
 async fn post(port: u16, path: &str, token: &str, body: &Value) -> (u16, String) {
     let response = reqwest::Client::new()
         .post(format!("http://127.0.0.1:{port}{path}"))
-        .header("x-api-key", token)
-        .header("anthropic-beta", "interleaved-thinking-2025-05-14")
-        .header("x-claude-code-session-id", "session-e2e")
+        .bearer_auth(token)
         .json(body)
         .send()
         .await
         .unwrap();
     let status = response.status().as_u16();
     (status, response.text().await.unwrap())
-}
-
-fn sse_events(text: &str) -> Vec<Value> {
-    text.split("\n\n")
-        .filter_map(|block| block.lines().find_map(|line| line.strip_prefix("data: ")))
-        .filter(|data| *data != "[DONE]")
-        .map(|data| serde_json::from_str(data).unwrap())
-        .collect()
-}
-
-fn claude_request(stream: bool) -> Value {
-    json!({
-        "model": "claude-sonnet-5",
-        "max_tokens": 1024,
-        "stream": stream,
-        "system": [{ "type": "text", "text": "You are Claude Code." }],
-        "messages": [{ "role": "user", "content": "你好" }],
-        "tools": [{ "name": "Bash", "description": "run", "input_schema": { "type": "object", "properties": { "command": { "type": "string" } } } }]
-    })
 }
 
 async fn native_auth_compatibility(home: &std::path::Path) {
@@ -327,311 +293,31 @@ async fn gateway_end_to_end() {
         listener.local_addr().unwrap().port()
     };
     codex_plus_core::resident_helper::ensure_resident_helper(port).unwrap();
-    let token = "cpx-gw-claude-e2e";
+    let token = "cpx-gw-codex-e2e";
+    let path = "/gw/codex/v1/responses";
+    let request = |model| json!({"model":model,"stream":true,"input":[{"role":"user","content":"test"}]});
+    let mut gateway = GatewaySettings::default();
+    let store = GatewayStore::default();
 
-    // —— 1. Claude → Chat 上游，流式文本；未知模型名改写成主模型 ——
-    let (chat_base, chat_seen) =
-        mock_upstream(vec![(200, "text/event-stream", chat_sse("你好呀"))]).await;
-    let mut gateway = GatewaySettings {
-        providers: providers(vec![relay(
-            "chat",
-            &chat_base,
-            "sk-chat",
-            RelayProtocol::ChatCompletions,
-            "deepseek-v4-pro",
-        )]),
-        ..GatewaySettings::default()
-    };
-    gateway
-        .bindings
-        .insert("claude".into(), binding("deepseek-v4-pro", token));
-    save(&gateway);
-    let loaded = GatewayStore::default().load().unwrap();
-    assert_eq!(
-        loaded.providers[0].relay.base_url, chat_base,
-        "供应商地址落盘后应保留"
-    );
-    assert!(
-        !state_dir.path().join("settings.json").exists(),
-        "网关模式不写直连模式的 settings.json"
-    );
-
-    let (status, text) = post(port, "/gw/claude/v1/messages", token, &claude_request(true)).await;
-    assert_eq!(status, 200, "{text}");
-    let events = sse_events(&text);
-    assert_eq!(events.first().unwrap()["type"], "message_start");
-    assert_eq!(
-        events.first().unwrap()["message"]["model"],
-        "claude-sonnet-5"
-    );
-    assert!(
-        events
-            .iter()
-            .any(|event| event["delta"]["text"] == "你好呀"),
-        "{text}"
-    );
-    assert_eq!(events.last().unwrap()["type"], "message_stop");
-    let stop = events
-        .iter()
-        .find(|event| event["type"] == "message_delta")
-        .unwrap();
-    assert_eq!(stop["delta"]["stop_reason"], "end_turn");
-    {
-        let seen = chat_seen.lock().unwrap();
-        let (head, body) = &seen[0];
-        assert!(head.starts_with("POST /v1/chat/completions"), "{head}");
-        assert!(
-            head.to_ascii_lowercase()
-                .contains("authorization: bearer sk-chat"),
-            "{head}"
-        );
-        assert_eq!(body["model"], "deepseek-v4-pro");
-        assert_eq!(body["messages"][0]["role"], "system");
-        assert_eq!(body["messages"][0]["content"], "You are Claude Code.");
-        assert_eq!(body["tools"][0]["function"]["name"], "Bash");
+    // 模拟用完整版保存过的配置。即使还有有效的旧绑定，Lite 也不能暴露对应的入口。
+    let legacy = GatewayStore::at(&store.path);
+    for agent in ["claude", "claude-desktop", "claude-desktop-local", "grok", "opencode", "gemini", "dsh"] {
+        gateway.bindings.insert(agent.into(), binding("legacy", token));
     }
-    // 请求日志在响应转发完后异步落盘，稍等一下。
-    let mut log = String::new();
-    for _ in 0..40 {
-        log =
-            std::fs::read_to_string(state_dir.path().join("request-log.jsonl")).unwrap_or_default();
-        if log.contains("\"agent\":\"claude\"") {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(
-        log.contains("\"agent\":\"claude\""),
-        "请求日志应记录 Agent：{log}"
-    );
-    // 用量按天汇总单独存，不受请求日志裁剪影响（紧跟日志之后写，同样稍等）。
-    let mut usage = String::new();
-    for _ in 0..40 {
-        usage = std::fs::read_to_string(state_dir.path().join("gateway-usage.json"))
-            .unwrap_or_default();
-        if usage.contains("\"agent\":\"claude\"") {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(usage.contains("\"agent\":\"claude\""), "{usage}");
-    assert!(usage.contains("\"inputTokens\":20"), "{usage}");
-
-    // —— 2. Chat 上游返回工具调用 → tool_use 块 ——
-    let (tool_base, _) = mock_upstream(vec![(200, "text/event-stream", chat_tool_sse())]).await;
-    gateway.providers = providers(vec![relay(
-        "chat",
-        &tool_base,
-        "sk-chat",
-        RelayProtocol::ChatCompletions,
-        "deepseek-v4-pro",
-    )]);
-    save(&gateway);
-    let (status, text) = post(port, "/gw/claude/v1/messages", token, &claude_request(true)).await;
-    assert_eq!(status, 200, "{text}");
-    let events = sse_events(&text);
-    let start = events
-        .iter()
-        .find(|event| event["content_block"]["type"] == "tool_use")
-        .unwrap_or_else(|| panic!("{text}"));
-    assert_eq!(start["content_block"]["id"], "call_7");
-    assert_eq!(start["content_block"]["name"], "Bash");
-    let arguments = events
-        .iter()
-        .filter_map(|event| event["delta"]["partial_json"].as_str())
-        .collect::<String>();
-    assert_eq!(arguments, "{\"command\":\"ls\"}");
-    let stop = events
-        .iter()
-        .find(|event| event["type"] == "message_delta")
-        .unwrap();
-    assert_eq!(stop["delta"]["stop_reason"], "tool_use");
-
-    // —— 2b. 上游无视 stream:true 回了整段 JSON：仍然给 Claude Code 完整事件流 ——
-    let json_completion = json!({
-        "id": "c3", "object": "chat.completion", "model": "up",
-        "choices": [{ "index": 0, "message": { "role": "assistant", "content": "整段回复" }, "finish_reason": "stop" }],
-        "usage": { "prompt_tokens": 9, "completion_tokens": 2, "total_tokens": 11 }
-    })
-    .to_string();
-    let (json_base, _) = mock_upstream(vec![(200, "application/json", json_completion)]).await;
-    gateway.providers = providers(vec![relay(
-        "chat",
-        &json_base,
-        "sk-chat",
-        RelayProtocol::ChatCompletions,
-        "deepseek-v4-pro",
-    )]);
-    save(&gateway);
-    let (status, text) = post(port, "/gw/claude/v1/messages", token, &claude_request(true)).await;
-    assert_eq!(status, 200, "{text}");
-    let events = sse_events(&text);
-    assert!(
-        events
-            .iter()
-            .any(|event| event["delta"]["text"] == "整段回复"),
-        "{text}"
-    );
-    assert_eq!(events.last().unwrap()["type"], "message_stop", "{text}");
-
-    // —— 2c. 上游在完成事件前掐断流：失败原因要进诊断日志，不能只留在请求日志里（#3164） ——
-    let cut_sse = format!(
-        "data: {}\n\n",
-        json!({"id":"c4","object":"chat.completion.chunk","model":"up","choices":[{"index":0,"delta":{"role":"assistant","content":"半截"}}]})
-    );
-    let (cut_base, _) = mock_upstream(vec![(200, "text/event-stream", cut_sse)]).await;
-    gateway.providers = providers(vec![relay(
-        "chat",
-        &cut_base,
-        "sk-chat",
-        RelayProtocol::ChatCompletions,
-        "deepseek-v4-pro",
-    )]);
-    save(&gateway);
-    let (status, text) = post(port, "/gw/claude/v1/messages", token, &claude_request(true)).await;
-    assert_eq!(status, 200, "{text}");
-    assert!(text.contains("上游在完成事件前结束了响应流"), "{text}");
-    let diagnostic_path = codex_plus_core::diagnostic_log::diagnostic_log_path();
-    let mut failed = None;
-    for _ in 0..40 {
-        failed = std::fs::read_to_string(&diagnostic_path)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .find(|record| record["event"] == "gateway.claude_stream_failed");
-        if failed.is_some() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    let failed = failed.unwrap_or_else(|| {
-        panic!(
-            "诊断日志缺少 gateway.claude_stream_failed：\n{}",
-            std::fs::read_to_string(&diagnostic_path).unwrap_or_default()
-        )
-    });
-    let detail = &failed["detail"];
-    assert_eq!(detail["agent"], "claude", "{failed}");
-    assert_eq!(detail["relayId"], "chat", "{failed}");
-    assert_eq!(detail["model"], "claude-sonnet-5", "{failed}");
-    assert_eq!(detail["upstreamModel"], "deepseek-v4-pro", "{failed}");
-    assert_eq!(detail["path"], "/gw/claude/v1/messages", "{failed}");
-    assert!(detail["error"].as_str().is_some_and(|e| e.starts_with("上游在完成事件前结束了响应流")), "{failed}");
-    assert_eq!(detail["upstreamError"], "上游缺少完成事件", "{failed}");
-    assert!(!failed.to_string().contains("sk-chat"), "诊断日志不能带上游 Key：{failed}");
-    assert!(!failed.to_string().contains(token), "诊断日志不能带网关 token：{failed}");
-
-    // —— 3. 非流式 → 原生 Responses 上游 ——
-    let responses_body = json!({
-        "id": "resp_1", "object": "response", "status": "completed", "model": "gpt-up",
-        "output": [{ "id": "msg_1", "type": "message", "role": "assistant", "status": "completed",
-                     "content": [{ "type": "output_text", "text": "来自 Responses", "annotations": [] }] }],
-        "usage": { "input_tokens": 30, "input_tokens_details": { "cached_tokens": 10 }, "output_tokens": 4 }
-    })
-    .to_string();
-    let (resp_base, resp_seen) =
-        mock_upstream(vec![(200, "application/json", responses_body)]).await;
-    gateway.providers = providers(vec![relay(
-        "resp",
-        &resp_base,
-        "sk-resp",
-        RelayProtocol::Responses,
-        "gpt-up",
-    )]);
-    gateway
-        .bindings
-        .insert("claude".into(), binding("gpt-up", token));
-    save(&gateway);
-    let (status, text) = post(
-        port,
-        "/gw/claude/v1/messages",
-        token,
-        &claude_request(false),
-    )
-    .await;
-    assert_eq!(status, 200, "{text}");
-    let message: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(message["type"], "message");
-    assert_eq!(message["content"][0]["text"], "来自 Responses");
-    assert_eq!(message["usage"]["input_tokens"], 20);
-    assert_eq!(message["usage"]["cache_read_input_tokens"], 10);
-    {
-        let seen = resp_seen.lock().unwrap();
-        let (head, body) = &seen[0];
-        assert!(head.starts_with("POST /v1/responses"), "{head}");
-        assert_eq!(body["model"], "gpt-up");
-        assert_eq!(body["instructions"], "You are Claude Code.");
-        assert_eq!(body["store"], false);
-    }
-
-    // —— 3b. Claude 系请求的档位套到上游模型实有的档位 ——
-    let fit_body = json!({
-        "id": "resp_fit", "object": "response", "status": "completed", "model": "gpt-up",
-        "output": [{ "id": "msg_fit", "type": "message", "role": "assistant", "status": "completed",
-                     "content": [{ "type": "output_text", "text": "档位", "annotations": [] }] }],
-        "usage": { "input_tokens": 5, "output_tokens": 1 }
-    })
-    .to_string();
-    for (levels, expected) in [
-        (r#"[{"effort":"low"},{"effort":"medium"},{"effort":"high"}]"#, "high"),
-        (
-            r#"[{"effort":"minimal"},{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"}]"#,
-            "xhigh",
-        ),
+    legacy.save(&gateway).unwrap();
+    for route in [
+        "/gw/claude/v1/messages", "/gw/claude/v1/messages/count_tokens",
+        "/gw/claude-desktop/v1/models", "/gw/claude-desktop-local/v1/messages",
+        "/gw/grok/v1/responses", "/gw/grok/v1/images/generations",
+        "/gw/opencode/v1/chat/completions", "/gw/gemini/v1beta/models/test:generateContent",
+        "/gw/dsh/v1/responses", "/gw/unknown/v1/responses",
     ] {
-        let (fit_base, fit_seen) =
-            mock_upstream(vec![(200, "application/json", fit_body.clone())]).await;
-        let mut fit_relay = relay("fit", &fit_base, "sk-fit", RelayProtocol::Responses, "gpt-up");
-        fit_relay.model_metadata =
-            format!(r#"{{"gpt-up":{{"supported_reasoning_levels":{levels}}}}}"#);
-        gateway.providers = providers(vec![fit_relay]);
-        save(&gateway);
-        let mut request = claude_request(false);
-        request["thinking"] = json!({ "type": "adaptive" });
-        request["output_config"] = json!({ "effort": "max" });
-        let (status, text) = post(port, "/gw/claude/v1/messages", token, &request).await;
-        assert_eq!(status, 200, "{text}");
-        let seen = fit_seen.lock().unwrap();
-        assert_eq!(seen[0].1["reasoning"]["effort"], expected, "levels: {levels}");
+        let (status, text) = post(port, route, token, &request("legacy")).await;
+        assert_eq!(status, 404, "{route}: {text}");
     }
-
-    // —— 4. Anthropic 上游原样转发 ——
-    let anthropic_sse = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_a\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-up\",\"content\":[],\"usage\":{\"input_tokens\":7,\"output_tokens\":1}}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n".to_string();
-    let (anth_base, anth_seen) =
-        mock_upstream(vec![(200, "text/event-stream", anthropic_sse.clone())]).await;
-    gateway.providers = providers(vec![relay(
-        "anth",
-        &anth_base,
-        "sk-anth",
-        RelayProtocol::AnthropicMessages,
-        "claude-up",
-    )]);
-    gateway
-        .bindings
-        .insert("claude".into(), binding("claude-up", token));
-    save(&gateway);
-    let request = claude_request(true);
-    let (status, text) = post(port, "/gw/claude/v1/messages", token, &request).await;
-    assert_eq!(status, 200, "{text}");
-    assert_eq!(text, anthropic_sse);
-    {
-        let seen = anth_seen.lock().unwrap();
-        let (head, body) = &seen[0];
-        let lower = head.to_ascii_lowercase();
-        assert!(head.starts_with("POST /v1/messages"), "{head}");
-        assert!(lower.contains("x-api-key: sk-anth"), "{head}");
-        assert!(
-            !lower.contains("cpx-gw-claude"),
-            "本地 token 不能发往上游：{head}"
-        );
-        assert!(
-            lower.contains("anthropic-beta: interleaved-thinking-2025-05-14"),
-            "{head}"
-        );
-        let mut expected = request.clone();
-        expected["model"] = json!("claude-up");
-        assert_eq!(body, &expected, "除模型名外请求体应原样转发");
-    }
+    gateway = store.load().unwrap();
+    assert!(gateway.bindings.is_empty());
+    assert_eq!(post(port, path, token, &request("legacy")).await.0, 503);
 
     // —— 5. 多 Key：第一个 Key 429 → 换第二个，之后的请求直接跳过冷却中的 Key ——
     let (multi_base, multi_seen) = mock_upstream(vec![
@@ -667,12 +353,14 @@ async fn gateway_end_to_end() {
     gateway.providers = providers(vec![multi]);
     gateway
         .bindings
-        .insert("claude".into(), binding("deepseek-v4-pro", token));
+        .insert("codex".into(), binding("deepseek-v4-pro", token));
     save(&gateway);
-    let (status, text) = post(port, "/gw/claude/v1/messages", token, &claude_request(true)).await;
+    let req = request("deepseek-v4-pro");
+    assert!(legacy.load().unwrap().bindings.contains_key("claude"));
+    let (status, text) = post(port, path, token, &req).await;
     assert_eq!(status, 200, "{text}");
     assert!(text.contains("第二个 Key"), "{text}");
-    let (status, text) = post(port, "/gw/claude/v1/messages", token, &claude_request(true)).await;
+    let (status, text) = post(port, path, token, &req).await;
     assert_eq!(status, 200, "{text}");
     {
         let seen = multi_seen.lock().unwrap();
@@ -723,7 +411,7 @@ async fn gateway_end_to_end() {
             "glm-5.3",
         ),
     ]);
-    // 网关自己的路由组：默认模型就是这个组，Claude 请求的未知模型改写成它。
+    // Codex 通过默认路由组在成员间切换。
     gateway.groups = vec![GatewayGroup {
         id: "group".into(),
         name: "group".into(),
@@ -744,15 +432,15 @@ async fn gateway_end_to_end() {
     }];
     gateway
         .bindings
-        .insert("claude".into(), binding("group/group", token));
+        .insert("codex".into(), binding("group/group", token));
     save(&gateway);
-    let (status, text) = post(port, "/gw/claude/v1/messages", token, &claude_request(true)).await;
+    let req = request("group/group");
+    let (status, text) = post(port, path, token, &req).await;
     assert_eq!(status, 400, "{text}");
     let error: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(error["type"], "error");
-    assert_eq!(error["error"]["type"], "invalid_request_error");
+    assert!(error["error"].is_object(), "{text}");
     assert!(good_seen.lock().unwrap().is_empty(), "400 不应切到其它成员");
-    let (status, text) = post(port, "/gw/claude/v1/messages", token, &claude_request(true)).await;
+    let (status, text) = post(port, path, token, &req).await;
     assert_eq!(status, 200, "{text}");
     assert!(text.contains("备用成员"), "{text}");
     assert_eq!(
@@ -767,26 +455,26 @@ async fn gateway_end_to_end() {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         let activity = loop {
             let activity = codex_plus_core::gateway::activity::snapshot();
-            let claude = activity
+            let codex = activity
                 .agents
                 .iter()
-                .find(|agent| agent.agent == "claude")
-                .expect("claude 有路由动态");
-            if claude.in_flight.is_empty() {
+                .find(|agent| agent.agent == "codex")
+                .expect("codex 有路由动态");
+            if codex.in_flight.is_empty() {
                 break activity;
             }
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "响应转发完后应清空正在回答状态，等待 5 秒后仍未清理：{claude:?}"
+                "响应转发完后应清空正在回答状态，等待 5 秒后仍未清理：{codex:?}"
             );
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         };
-        let claude = activity
+        let codex = activity
             .agents
             .iter()
-            .find(|agent| agent.agent == "claude")
-            .expect("claude 有路由动态");
-        let last = claude.last.as_ref().expect("有最近一次记录");
+            .find(|agent| agent.agent == "codex")
+            .expect("codex 有路由动态");
+        let last = codex.last.as_ref().expect("有最近一次记录");
         assert_eq!(last.result, "answered");
         assert_eq!(last.group_id.as_deref(), Some("group"));
         let planned = last
@@ -807,58 +495,17 @@ async fn gateway_end_to_end() {
                 ("good", "answered", Some(200))
             ]
         );
-        assert!(claude.rerouted >= 2, "429 换 Key 与 502 换成员都算换过上游");
-        assert!(claude.errors >= 1, "400 原样交给了 Agent");
-        assert!(claude.in_flight.is_empty(), "响应转发完后不再显示正在回答");
+        assert!(codex.rerouted >= 2, "429 换 Key 与 502 换成员都算换过上游");
+        assert!(codex.errors >= 1, "400 原样交给了 Agent");
+        assert!(codex.in_flight.is_empty(), "响应转发完后不再显示正在回答");
     }
 
-    // —— 7. 鉴权与开关 ——
-    let (status, text) = post(
-        port,
-        "/gw/claude/v1/messages",
-        "cpx-gw-claude-wrong",
-        &claude_request(true),
-    )
-    .await;
+    let (status, text) = post(port, path, "cpx-gw-codex-wrong", &req).await;
     assert_eq!(status, 401, "{text}");
-    assert_eq!(
-        serde_json::from_str::<Value>(&text).unwrap()["error"]["type"],
-        "authentication_error"
-    );
-    let (status, text) = post(
-        port,
-        "/gw/claude/v1/messages/count_tokens",
-        token,
-        &claude_request(false),
-    )
-    .await;
-    assert_eq!(status, 200, "{text}");
-    assert!(
-        serde_json::from_str::<Value>(&text).unwrap()["input_tokens"]
-            .as_u64()
-            .unwrap()
-            > 0
-    );
-    gateway.groups[0].name = "Daily renamed group".into();
-    save(&gateway);
-    let models = reqwest::Client::new()
-        .get(format!("http://127.0.0.1:{port}/gw/claude/v1/models"))
-        .header("x-api-key", token)
-        .send()
-        .await
-        .unwrap()
-        .json::<Value>()
-        .await
-        .unwrap();
-    // 默认模型（这里是路由组）在前，然后是池里所有模型和路由组。
-    let ids = models["data"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|model| model["id"].as_str().unwrap().to_string())
-        .collect::<Vec<_>>();
-    assert_eq!(ids, vec!["group/group", "deepseek-v4-pro", "glm-5.3"]);
-    assert_eq!(models["data"][0]["display_name"], "Daily renamed group");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["error"]["code"], 401);
+    for route in ["/gw/codex/v1/messages", "/gw/codex/v1/chat/completions"] {
+        assert_eq!(post(port, route, token, &req).await.0, 404, "{route}");
+    }
 
     // Codex 的公开列表直接验证条目、顺序和去重：错误的额外裸模型不能
     // 借默认组或默认供应商获得伪归属。
@@ -929,68 +576,23 @@ async fn gateway_end_to_end() {
     gateway.bindings.remove("codex");
     save(&gateway);
 
-    // Claude Desktop：请求仍用稳定 ID 生成数字别名，display_name 跟随组改名。
-    gateway.bindings.insert(
-        "claude-desktop".into(),
-        binding("deepseek-v4-pro", "cpx-gw-desktop-e2e"),
-    );
-    save(&gateway);
-    let models = reqwest::Client::new()
-        .get(format!("http://127.0.0.1:{port}/gw/claude-desktop/v1/models"))
-        .bearer_auth("cpx-gw-desktop-e2e")
-        .send()
-        .await
-        .unwrap()
-        .json::<Value>()
-        .await
-        .unwrap();
-    let rows = models["data"].as_array().unwrap();
-    let names = rows
-        .iter()
-        .map(|row| row["display_name"].as_str().unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(names, vec!["deepseek-v4-pro", "glm-5.3", "Daily renamed group"]);
-    for (row, real) in rows
-        .iter()
-        .zip(["deepseek-v4-pro", "glm-5.3", "group/group"])
-    {
-        let id = row["id"].as_str().unwrap();
-        // 有思考档位的模型用 mythos-gw- 别名（Desktop 才出思考等级菜单），其余仍是 claude-gw-；
-        // 数字部分与旧别名一致，旧会话选中的模型照样能还原。
-        let old = codex_plus_core::gateway::route::claude_alias(real);
-        let digits = old.strip_prefix("claude-gw-").unwrap();
-        assert!(
-            id == old || id == format!("mythos-gw-{digits}"),
-            "{real}: {id}"
-        );
-        assert_eq!(
-            id,
-            codex_plus_core::gateway::route::claude_desktop_alias(
-                real,
-                id.starts_with("mythos-gw-")
-            )
-        );
-    }
-    gateway.bindings.remove("claude-desktop");
-    save(&gateway);
-
-    // —— 8. Grok：Responses 客户端 → Chat 上游，输出 Responses 事件流 ——
-    let (grok_base, grok_seen) =
-        mock_upstream(vec![(200, "text/event-stream", chat_sse("Grok 你好"))]).await;
+    // Codex Responses 转到 Chat 上游，仍然返回 Responses 事件流。
+    let (chat_base, chat_seen) =
+        mock_upstream(vec![(200, "text/event-stream", chat_sse("Codex 你好"))]).await;
     gateway.providers = providers(vec![relay(
-        "grokup",
-        &grok_base,
-        "sk-grok",
+        "chatup",
+        &chat_base,
+        "sk-codex",
         RelayProtocol::ChatCompletions,
         "glm-5.3",
     )]);
     gateway
         .bindings
-        .insert("grok".into(), binding("glm-5.3", "cpx-gw-grok-e2e"));
+        .insert("codex".into(), binding("glm-5.3", "cpx-gw-codex-e2e"));
     save(&gateway);
     let response = reqwest::Client::new()
-        .post(format!("http://127.0.0.1:{port}/gw/grok/v1/responses"))
-        .bearer_auth("cpx-gw-grok-e2e")
+        .post(format!("http://127.0.0.1:{port}/gw/codex/v1/responses"))
+        .bearer_auth("cpx-gw-codex-e2e")
         .json(&json!({
             "model": "glm-5.3",
             "stream": true,
@@ -1002,9 +604,9 @@ async fn gateway_end_to_end() {
     assert_eq!(response.status().as_u16(), 200);
     let text = response.text().await.unwrap();
     assert!(text.contains("response.output_text.delta"), "{text}");
-    assert!(text.contains("Grok 你好"), "{text}");
+    assert!(text.contains("Codex 你好"), "{text}");
     assert!(text.contains("response.completed"), "{text}");
-    assert_eq!(grok_seen.lock().unwrap()[0].1["model"], "glm-5.3");
+    assert_eq!(chat_seen.lock().unwrap()[0].1["model"], "glm-5.3");
 
     // —— 8b. ChatGPT 订阅账号：请求整理成 Codex CLI 的样子（system → developer、store:false、只流式），
     //        客户端要非流式时从 response.completed 拼回完整响应 ——
@@ -1020,7 +622,7 @@ async fn gateway_end_to_end() {
             "text/event-stream",
             format!("event: response.completed\ndata: {completed}\n\n"),
         ),
-        // 订阅后端在回复前后夹带私有事件：Codex 认得，Grok 不认得。
+        // 订阅后端在回复前后夹带私有事件：Codex 认得，Codex 不认得。
         (
             200,
             "text/event-stream",
@@ -1057,16 +659,16 @@ async fn gateway_end_to_end() {
     gateway.providers = providers(vec![chatgpt]);
     gateway
         .bindings
-        .insert("grok".into(), binding("gpt-6.1-sol", "cpx-gw-grok-e2e"));
+        .insert("codex".into(), binding("gpt-6.1-sol", "cpx-gw-codex-e2e"));
     save(&gateway);
     let response = reqwest::Client::new()
-        .post(format!("http://127.0.0.1:{port}/gw/grok/v1/responses"))
-        .bearer_auth("cpx-gw-grok-e2e")
+        .post(format!("http://127.0.0.1:{port}/gw/codex/v1/responses"))
+        .bearer_auth("cpx-gw-codex-e2e")
         .json(&json!({
             "model": "gpt-6.1-sol",
             "stream": false,
             "temperature": 0.3,
-            "instructions": "You are Grok.",
+            "instructions": "You are Codex.",
             "input": [
                 { "type": "message", "role": "system", "content": [{ "type": "input_text", "text": "系统规则" }] },
                 { "type": "message", "role": "user", "content": [{ "type": "input_text", "text": "hi" }] }
@@ -1102,10 +704,10 @@ async fn gateway_end_to_end() {
         assert!(!roles.contains(&"system".to_string()), "{roles:?}");
         assert!(roles.contains(&"developer".to_string()), "{roles:?}");
     }
-    // 流式转给 Grok 时去掉后端私有事件，否则 Grok 解析失败。
+    // Codex 原生客户端应收到响应元数据和限额事件。
     let response = reqwest::Client::new()
-        .post(format!("http://127.0.0.1:{port}/gw/grok/v1/responses"))
-        .bearer_auth("cpx-gw-grok-e2e")
+        .post(format!("http://127.0.0.1:{port}/gw/codex/v1/responses"))
+        .bearer_auth("cpx-gw-codex-e2e")
         .json(&json!({
             "model": "gpt-6.1-sol",
             "stream": true,
@@ -1118,8 +720,8 @@ async fn gateway_end_to_end() {
     let text = response.text().await.unwrap();
     assert!(text.contains("response.output_text.delta"), "{text}");
     assert!(text.contains("response.completed"), "{text}");
-    assert!(!text.contains("response.metadata"), "{text}");
-    assert!(!text.contains("codex.rate_limits"), "{text}");
+    assert!(text.contains("response.metadata"), "{text}");
+    assert!(text.contains("codex.rate_limits"), "{text}");
     unsafe {
         std::env::remove_var("CODEX_PLUS_OFFICIAL_BASE_URL");
     }
@@ -1156,13 +758,13 @@ async fn gateway_end_to_end() {
     gateway.providers = providers(vec![siwc]);
     save(&gateway);
     let response = reqwest::Client::new()
-        .post(format!("http://127.0.0.1:{port}/gw/grok/v1/responses"))
-        .bearer_auth("cpx-gw-grok-e2e")
+        .post(format!("http://127.0.0.1:{port}/gw/codex/v1/responses"))
+        .bearer_auth("cpx-gw-codex-e2e")
         .json(&json!({
             "model": "gpt-6.1-sol",
             "stream": false,
             "temperature": 0.3,
-            "instructions": "You are Grok.",
+            "instructions": "You are Codex.",
             "tools": [{ "type": "code_interpreter" }, { "type": "function", "name": "run" }],
             "input": [
                 { "type": "message", "role": "system", "content": [{ "type": "input_text", "text": "系统规则" }] },
@@ -1185,7 +787,7 @@ async fn gateway_end_to_end() {
             "{head}"
         );
         assert!(!head_lower.contains("originator: codex_cli_rs"), "{head}");
-        assert_eq!(body["instructions"], "You are Grok.");
+        assert_eq!(body["instructions"], "You are Codex.");
         assert_eq!(body["store"], false);
         assert_eq!(body["stream"], true);
         assert!(body.get("temperature").is_none());
@@ -1257,9 +859,8 @@ async fn gateway_end_to_end() {
         assert_eq!(body["model"], "glm-5.3");
     }
     // 本地代理这一跳不另记日志：只有网关那一条（带 agent）。
-    let mut codex_entries = Vec::new();
     for _ in 0..50 {
-        codex_entries = codex_plus_core::request_log::read_request_logs(100)
+        let codex_entries = codex_plus_core::request_log::read_request_logs(100)
             .unwrap_or_default()
             .into_iter()
             .filter(|entry| entry.thread_id.as_deref() == Some("codex-session-1"))
@@ -1525,8 +1126,8 @@ async fn gateway_end_to_end() {
     gateway.providers = providers(vec![
         relay(
             "chatonly",
-            &grok_base,
-            "sk-grok",
+            &chat_base,
+            "sk-chat",
             RelayProtocol::ChatCompletions,
             "glm-5.3",
         ),
@@ -1548,9 +1149,9 @@ async fn gateway_end_to_end() {
     save(&gateway);
     let response = reqwest::Client::new()
         .post(format!(
-            "http://127.0.0.1:{port}/gw/grok/v1/images/generations"
+            "http://127.0.0.1:{port}/gw/codex/v1/images/generations"
         ))
-        .bearer_auth("cpx-gw-grok-e2e")
+        .bearer_auth("cpx-gw-codex-e2e")
         .json(&json!({ "model": "gpt-image-2", "prompt": "a cat" }))
         .send()
         .await
@@ -1593,18 +1194,18 @@ async fn gateway_end_to_end() {
             .cloned()
             .unwrap_or(Value::Null)
     };
-    assert_eq!(field("agent", "agent"), "grok");
+    assert_eq!(field("agent", "agent"), "codex");
     assert_eq!(field("relay_id", "relayId"), "painter");
     assert_eq!(field("attempts", "attempts"), 2);
     assert_eq!(field("success", "success"), true);
     // 关掉生图：直接报错，不发给上游。
-    gateway.image_models.insert("grok".into(), "off".into());
+    gateway.image_models.insert("codex".into(), "off".into());
     save(&gateway);
     let response = reqwest::Client::new()
         .post(format!(
-            "http://127.0.0.1:{port}/gw/grok/v1/images/generations"
+            "http://127.0.0.1:{port}/gw/codex/v1/images/generations"
         ))
-        .bearer_auth("cpx-gw-grok-e2e")
+        .bearer_auth("cpx-gw-codex-e2e")
         .json(&json!({ "prompt": "a cat" }))
         .send()
         .await
@@ -1624,8 +1225,8 @@ async fn gateway_end_to_end() {
     gateway.providers = providers(vec![
         relay(
             "chatonly",
-            &grok_base,
-            "sk-grok",
+            &chat_base,
+            "sk-chat",
             RelayProtocol::ChatCompletions,
             "glm-5.3",
         ),
@@ -1659,183 +1260,28 @@ async fn gateway_end_to_end() {
         assert_eq!(body["model"], "gpt-image-2");
     }
 
-    // —— 8f. 通用 Agent（OpenCode）：Chat Completions 与 Gemini 入站都经网关转给 Chat 上游 ——
-    let (generic_base, generic_seen) = mock_upstream(vec![
-        (200, "text/event-stream", chat_sse("通用流式")),
-        (
-            200,
-            "application/json",
-            json!({
-                "id": "c9", "object": "chat.completion", "model": "up",
-                "choices": [{ "index": 0, "message": { "role": "assistant", "content": "通用整段" }, "finish_reason": "stop" }],
-                "usage": { "prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12 }
-            })
-            .to_string(),
-        ),
-        (200, "text/event-stream", chat_tool_sse()),
-        (200, "text/event-stream", chat_sse("双子座")),
-    ])
-    .await;
-    gateway.providers = providers(vec![relay(
-        "generic",
-        &generic_base,
-        "sk-generic",
-        RelayProtocol::ChatCompletions,
-        "deepseek-v4-pro",
-    )]);
-    let generic_token = "cpx-gw-opencode-e2e";
-    gateway.bindings.insert(
-        "opencode".into(),
-        binding("deepseek-v4-pro", generic_token),
-    );
+    // 关闭 Codex 绑定后，已知路径返回 503。
+    gateway.bindings.get_mut("codex").unwrap().enabled = false;
     save(&gateway);
-    let chat_body = |stream: bool| {
-        json!({
-            "model": "generic/deepseek-v4-pro",
-            "stream": stream,
-            "stream_options": { "include_usage": true },
-            "messages": [
-                { "role": "system", "content": "你是助手" },
-                { "role": "user", "content": "你好" }
-            ],
-            "tools": [{ "type": "function", "function": { "name": "Bash", "parameters": { "type": "object", "properties": { "command": { "type": "string" } } } } }]
-        })
-    };
-    // 流式：标准 chat.completion.chunk，带 usage 块和 [DONE]。
-    let (status, text) = post(
-        port,
-        "/gw/opencode/v1/chat/completions",
-        generic_token,
-        &chat_body(true),
-    )
-    .await;
-    assert_eq!(status, 200, "{text}");
-    assert!(text.trim_end().ends_with("data: [DONE]"), "{text}");
-    let chunks = sse_events(&text);
-    let streamed: String = chunks
-        .iter()
-        .filter_map(|chunk| chunk["choices"][0]["delta"]["content"].as_str())
-        .collect();
-    assert_eq!(streamed, "通用流式");
-    assert!(
-        chunks.iter().any(|chunk| chunk["usage"]["total_tokens"].as_u64() == Some(25)),
-        "{text}"
-    );
-    {
-        let seen = generic_seen.lock().unwrap();
-        let (_, body) = &seen[0];
-        assert_eq!(body["model"], "deepseek-v4-pro");
-        assert_eq!(body["tools"][0]["function"]["name"], "Bash");
-    }
-    // 非流式：完整 chat.completion。
-    let (status, text) = post(
-        port,
-        "/gw/opencode/v1/chat/completions",
-        generic_token,
-        &chat_body(false),
-    )
-    .await;
-    assert_eq!(status, 200, "{text}");
-    let completion: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(completion["object"], "chat.completion");
-    assert_eq!(completion["choices"][0]["message"]["content"], "通用整段");
-    // 工具调用：tool_calls 增量、finish_reason = tool_calls。
-    let (status, text) = post(
-        port,
-        "/gw/opencode/v1/chat/completions",
-        generic_token,
-        &chat_body(true),
-    )
-    .await;
-    assert_eq!(status, 200, "{text}");
-    let chunks = sse_events(&text);
-    assert!(
-        chunks
-            .iter()
-            .any(|chunk| chunk["choices"][0]["delta"]["tool_calls"][0]["function"]["name"] == "Bash"),
-        "{text}"
-    );
-    assert!(
-        chunks
-            .iter()
-            .any(|chunk| chunk["choices"][0]["finish_reason"] == "tool_calls"),
-        "{text}"
-    );
-    // Gemini：模型名带 `/`，Key 放在查询串里，流式回 GenerateContentResponse。
-    let response = reqwest::Client::new()
-        .post(format!(
-            "http://127.0.0.1:{port}/gw/opencode/v1beta/models/generic/deepseek-v4-pro:streamGenerateContent?alt=sse&key={generic_token}"
-        ))
-        .json(&json!({
-            "systemInstruction": { "parts": [{ "text": "你是助手" }] },
-            "contents": [{ "role": "user", "parts": [{ "text": "你好" }] }]
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status().as_u16(), 200);
-    let text = response.text().await.unwrap();
-    let gemini_text: String = text
-        .split("\r\n\r\n")
-        .flat_map(|block| block.split("\n\n"))
-        .filter_map(|block| block.trim().strip_prefix("data: "))
-        .filter_map(|data| serde_json::from_str::<Value>(data).ok())
-        .filter_map(|event| {
-            event["candidates"][0]["content"]["parts"][0]["text"]
-                .as_str()
-                .map(str::to_string)
-        })
-        .collect();
-    assert_eq!(gemini_text, "双子座", "{text}");
-    // Gemini 本地计数，不发上游。
-    let response = reqwest::Client::new()
-        .post(format!(
-            "http://127.0.0.1:{port}/gw/opencode/v1beta/models/generic/deepseek-v4-pro:countTokens"
-        ))
-        .header("x-goog-api-key", generic_token)
-        .json(&json!({ "contents": [{ "role": "user", "parts": [{ "text": "你好" }] }] }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status().as_u16(), 200);
-    let counted: Value = response.json().await.unwrap();
-    assert!(counted["totalTokens"].as_u64().unwrap() > 0);
-    assert_eq!(generic_seen.lock().unwrap().len(), 4, "countTokens 不该发给上游");
-    // token 不对：401，OpenAI 风格的错误。
-    let (status, _) = post(
-        port,
-        "/gw/opencode/v1/chat/completions",
-        "wrong",
-        &chat_body(true),
-    )
-    .await;
-    assert_eq!(status, 401);
-
-    // —— 9. 关闭绑定后返回 503，旧的 Codex 代理路径不受影响 ——
-    gateway.bindings.get_mut("claude").unwrap().enabled = false;
-    save(&gateway);
-    let (status, text) = post(port, "/gw/claude/v1/messages", token, &claude_request(true)).await;
-    assert_eq!(status, 503, "{text}");
-    assert_eq!(
-        serde_json::from_str::<Value>(&text).unwrap()["type"],
-        "error"
-    );
+    assert_eq!(post(port, path, token, &req).await.0, 503);
 
     // #3072: an unavailable, previously advertised model must not reach the default upstream.
+    let (generic_base, generic_seen) = mock_upstream(vec![(
+        200, "text/event-stream", chat_sse("default model reply"),
+    )]).await;
+    gateway.providers = providers(vec![relay(
+        "default", &generic_base, "synthetic-default", RelayProtocol::ChatCompletions, "deepseek-v4-pro",
+    )]);
     let (added_base, added_seen) = mock_upstream(vec![(
         200, "text/event-stream", chat_sse("added model reply"),
     )]).await;
     gateway.providers.extend(providers(vec![relay(
         "added", &added_base, "synthetic-added", RelayProtocol::ChatCompletions, "new-model",
     )]));
-    let token = "cpx-gw-codex-e2e";
     let mut codex_binding = binding("deepseek-v4-pro", token);
     codex_binding.extra_models.push("added/private-model".into());
     gateway.bindings.insert("codex".into(), codex_binding);
     save(&gateway);
-    let store = GatewayStore::default();
-    let request = |model| json!({"model":model,"stream":true,"input":[{"role":"user","content":"test"}]});
-    let path = "/gw/codex/v1/responses";
     assert_eq!(post(port, path, token, &request("new-model")).await.0, 200);
     assert_eq!(post(port, path, token, &request("added/private-model")).await.0, 200);
     assert_eq!(added_seen.lock().unwrap().last().unwrap().1["model"], "private-model");

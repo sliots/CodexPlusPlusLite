@@ -5,7 +5,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, Plus } from "lucide-react";
 import { t, tf } from "./i18n";
 import {
-  agentName,
   cacheHitRate,
   formatMoney,
   formatTokens,
@@ -56,8 +55,7 @@ export function HubOverview({
     () => (usage ? new Map(usage.byProvider.map((group) => [group.key, group.calls])) : null),
     [usage],
   );
-  // 侧栏「显示的 Agent」已经不包含 Grok：总览里只在已接入本地服务时展示它，未接入时不再占一行灰项。
-  const agents = hubAgents(payload, codex).filter((agent) => agent.id !== "grok" || agent.enabled);
+  const agents = hubAgents(payload, codex);
   const providers = hubProviders(payload, callsByProvider);
   // 连线的「活跃」改由真实请求决定：有请求在进行的连线流动，每条请求一颗来回的光点。
   const links = hubLinks(agents, providers).map((link) => (link.tone === "live" ? { ...link, tone: "idle" as const } : link));
@@ -72,8 +70,7 @@ export function HubOverview({
   );
   const feed = flowEntries.slice(0, FEED_LIMIT);
   const routeRecords = routeRecordsByEntry(payload, feed);
-  const connected = agents.filter((agent) => agent.enabled).length;
-  // 「接入 Agent」「添加供应商」就地弹窗，不跳到对应页面。
+  const connected = agents.some((agent) => agent.enabled);
   const [adding, setAdding] = useState<"agent" | "provider" | "import" | null>(null);
   const pendingImports = pendingImportCount(payload);
   const [busy, setBusy] = useState<string | null>(null);
@@ -102,7 +99,7 @@ export function HubOverview({
         aside={<button className="hub-link" onClick={() => onNavigate("gatewayUsage")} type="button">{t("用量明细")}<ArrowUpRight className="h-3.5 w-3.5" /></button>}
         title={t("今日")}
       >
-        <UsageStats showAgents usage={usage} />
+        <UsageStats usage={usage} />
       </CxSection>
 
       {/* 网关状态一次都没读到：说明原因、给重试，不再一直「读取中…」。 */}
@@ -115,10 +112,12 @@ export function HubOverview({
             {agents.map((agent) => (
               <AgentNode agent={agent} busy={flow.busy.has(agentLinkKey(agent.id))} key={agent.id} onOpen={() => openAgent(agent.id)} />
             ))}
-            <button className="hub-node hub-node-ghost" onClick={() => setAdding("agent")} type="button">
-              <Plus aria-hidden="true" className="h-4 w-4" />
-              {t("接入 Agent")}
-            </button>
+            {payload && !connected ? (
+              <button className="hub-node hub-node-ghost" onClick={() => setAdding("agent")} type="button">
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                {t("接入 Codex")}
+              </button>
+            ) : null}
           </div>
 
           <div className="hub-core" data-busy={flow.busy.size > 0 || undefined} data-node="hub" data-running={payload?.helperRunning ?? false}>
@@ -137,7 +136,7 @@ export function HubOverview({
               className="hub-caps"
               title={!payload
                 ? t("正在读取本地服务状态…")
-                : tf("{0} 个 Agent 通过 Codex++ 共用 {1} 个供应商。请求按模型名路由，Key 冷却或供应商熔断时自动换上游。", [connected, providers.length])}
+                : tf("本地服务按模型名在 {0} 个供应商之间路由。Key 冷却或供应商熔断时自动切换。", [providers.length])}
             >
               {[
                 t("按模型名路由"),
@@ -206,7 +205,7 @@ export function HubOverview({
           {!requestFlow.loaded ? (
             <CxLoading rows={3} />
           ) : feed.length === 0 ? (
-            <CxEmpty title={t("还没有请求经过本地服务")} detail={t("在已接入的 Agent 里发一条消息试试。")} />
+            <CxEmpty title={t("还没有请求经过本地服务")} detail={t("在 Codex 里发一条消息试试。")} />
           ) : (
             <ul className="hub-flow-list">{feed.map((entry) => <FeedRow entry={entry} key={entry.id} payload={payload} record={routeRecords.get(entry.id) ?? null} />)}</ul>
           )}
@@ -272,7 +271,7 @@ function FeedRow({ entry, record, payload }: { entry: FlowEntry; record: RouteRe
 }
 
 /** 今日数字一排（CxStats）：调用、成功率、Tokens、估算费用。读取中或还没请求时照样占位，版面不跳。 */
-function UsageStats({ usage, showAgents }: { usage: UsageSummary | null; showAgents: boolean }) {
+function UsageStats({ usage }: { usage: UsageSummary | null }) {
   const totals = usage?.totals;
   const rate = totals ? successRate(totals) : null;
   const cache = totals ? cacheHitRate(totals) : null;
@@ -281,24 +280,12 @@ function UsageStats({ usage, showAgents }: { usage: UsageSummary | null; showAge
   return (
     <CxStats
       items={[
-        { label: t("调用"), value: totals ? totals.calls : "—", hint: empty ?? (showAgents && usage ? <AgentSplit usage={usage} /> : null) },
+        { label: t("调用"), value: totals ? totals.calls : "—", hint: empty },
         { label: t("成功率"), value: rate === null ? "—" : `${(rate * 100).toFixed(1)}%`, hint: totals?.errors ? tf("{0} 次出错", [totals.errors]) : null },
         { label: "Tokens", value: totals?.calls ? formatTokens(totals.inputTokens + totals.outputTokens) : "—", hint: cache === null ? null : tf("缓存命中 {0}%", [Math.round(cache * 100)]) },
         { label: t("估算费用"), value: cost || "—", hint: cost ? null : t("在供应商里填上价格后估算") },
       ]}
     />
-  );
-}
-
-/** 今日调用按 Agent 拆分，一行文字（「Codex 56% · Claude Code 44%」）。 */
-function AgentSplit({ usage }: { usage: UsageSummary }) {
-  const groups = usage.byAgent;
-  const agentTotal = groups.reduce((sum, group) => sum + group.calls, 0) || 1;
-  if (!groups.length) return null;
-  return (
-    <span aria-label={t("按 Agent 拆分")} className="hub-split-text">
-      {groups.map((group) => `${agentName(group.key)} ${Math.round((group.calls / agentTotal) * 100)}%`).join(" · ")}
-    </span>
   );
 }
 
@@ -308,7 +295,7 @@ type Path = { d: string; tone: HubLink["tone"]; weight: number; key: string; x1:
 export type TopologyFlow = { busy: Set<string>; routes: LiveFlowRoute[] };
 
 /**
- * 三列布局 + 一层 SVG 连线。连线端点按真实节点位置量出来，窗口或内容变化时重画。Computer Use 页也用它。
+ * 三列布局 + 一层 SVG 连线。连线端点按真实节点位置量出来，窗口或内容变化时重画。
  * 传了 `flow` 时不再画循环的装饰光点，改由真实请求驱动；`ports` 在连线两端画小圆点。
  * `vertical` 时节点上下排（托盘用）：连线从上面节点的底边连到下面节点的顶边。
  */

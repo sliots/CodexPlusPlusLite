@@ -1,4 +1,4 @@
-/** 「全局管理 · Skills」：已安装 / 发现两个视图，按来源或自定义分组，每行各 Agent 一枚开关。抽屉在 SkillDrawers.tsx。 */
+/** Skills 按来源或自定义分组，支持在 Codex 中启用。抽屉在 SkillDrawers.tsx。 */
 import { memo, startTransition, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -13,10 +13,9 @@ import { AgentToggle, Menu, MenuItem, PageButton as Button, PageHeader } from ".
 import { CxBadge, CxBanner, CxCard, CxEmpty, CxFilters, CxLoading, CxRow, CxStatusIcon, CxToolbar } from "./cx-layout";
 import { AgentGlyph } from "./hub-shared";
 import { MCP_AGENTS } from "./agent-mcp-model";
-import { filterVisibleMcpAgents } from "./sidebar-agents";
 import "./ManagementPages.css";
 import { aggregateSkillGroupItems, applySkillBundleGroups, customSkillGroupKey, groupSkills, legacySkillCustomGroupName, migrateSkillGroupAssignments, migrateSkillInstanceAssignments, moveSkillGroup, nextSkillGroupSortDirection, readSkillGroupStorage, skillBundleExportGroups, skillBundleSelections, skillGroupAssignment, skillGroupIdentityKey, skillIdentityKey, sortSkillGroupKeys, sortSkillGroupsByName, type SkillGroup, type SkillGroupSortDirection } from "./skill-groups";
-import { mergeSkillAgentResult, resolveSkillAgentColumns, skillAgentLabel, skillAgents, skillBatchHasPending, skillBatchState, skillBatchTargets, skillCodexStatusError, SkillBatchRegistry, type PendingSkillBatchOperation } from "./skill-agent-batch";
+import { mergeSkillAgentResult, skillAgentLabel, skillAgents, skillBatchHasPending, skillBatchState, skillBatchTargets, skillCodexStatusError, SkillBatchRegistry, type PendingSkillBatchOperation } from "./skill-agent-batch";
 import { SkillSourceMatchDrawer, type SourceSelection } from "./SkillSourceMatchDrawer";
 import { SkillDuplicatesDrawer } from "./SkillDuplicatesDrawer";
 import { SkillBundleExportDrawer } from "./SkillBundleExportDrawer";
@@ -77,7 +76,7 @@ function GroupAgentSelect({ group, agent, busy, operations, count, prepareSkill,
 }
 /** 每组先显示的行数；其余点「再显示」展开，长目录（发现页、搜索结果）不必一次画出全部行。 */
 const SKILL_GROUP_PAGE = 50;
-const SYNC_COPIES_HINT = "把各 Agent 中内容一致的 Skill 同步到 Codex++ 保存的副本中。旧副本会先备份，不会从 GitHub 下载更新。";
+const SYNC_COPIES_HINT = "把 Codex 中的 Skill 同步到 Codex++ 保存的副本中。旧副本会先备份，不会从 GitHub 下载更新。";
 
 /** 行里的操作；页面传进来的对象引用不变，行组件只在自己的数据变化时重画。 */
 type SkillRowActions = {
@@ -92,7 +91,7 @@ type SkillRowActions = {
 };
 
 /**
- * 一个 Skill 一行（参照 MCP 页 / Cursor 的 Customize）：右侧是各 Agent 的开关胶囊；
+ * 一个 Skill 一行（参照 MCP 页 / Cursor 的 Customize）：右侧是Codex 开关；
  * 详情、分组、卸载收进行末的三点菜单。`conflict` / `guarded` / `codexToggleSafe` 由页面按全部数据算好传进来。
  */
 function SkillRowView({ skill: s, busy, update, conflict, guarded, codexToggleSafe, agentColumns, batchOperations, customGroupNames, assignment, agentSkillsDirs, actions }: {
@@ -124,7 +123,7 @@ function SkillRowView({ skill: s, busy, update, conflict, guarded, codexToggleSa
     onClick={() => actions.openDetails(s)}>
     {needsSync && <Button title={syncCopiesHint} disabled={busy || !!update} onClick={() => void actions.syncCopies(s)}>{t("同步工作副本")}</Button>}
     {update ? <span title={update.repoKey !== s.repoKey ? t("同 ID 操作中") : undefined}><Button disabled onClick={() => {}}>{t(update.command === "uninstall_skill" ? "卸载排队中" : update.repoKey !== s.repoKey ? "同 ID 操作中" : update.state === "queued" ? "排队中" : update.command === "install_skill" ? "安装中" : "更新中")}</Button></span> : !s.installed && !s.bundled ? <Button disabled={guarded} onClick={() => actions.install(s)}>{t("安装")}</Button> : s.installed && s.updateAvailable && !guarded && canUpdate ? <Button onClick={() => actions.update(s, inPlaceUpdate)}>{t("更新")}</Button> : null}
-    <div className="cx-agent-toggles" role="group" aria-label={t("启用到 Agent")}>
+    <div className="cx-agent-toggles" role="group" aria-label={t("为 Codex 启用")}>
       {agentColumns.map((agent) => {
         const safeDisable = guarded && s.conflictKind === "managed-modified"
           && s.safeDisableAgents?.includes(agent) && skillAgents(s).includes(agent);
@@ -328,7 +327,7 @@ function useSkillsData(notify: Notify) {
   return { data, setDataState, batchOwner, mounted, dataRequest, loading, refreshingCatalog, loadError, load, reloadLocal, applyCurrentPayload };
 }
 
-export function SkillsPage({ notify, hiddenAgents, showGrok = false }: { notify: Notify; hiddenAgents?: readonly string[]; showGrok?: boolean }) {
+export function SkillsPage({ notify }: { notify: Notify }) {
   const { data, setDataState, batchOwner, mounted, dataRequest, loading, refreshingCatalog, loadError, load, reloadLocal, applyCurrentPayload } = useSkillsData(notify);
   const [tab, setTab] = useState<"discover" | "installed">("installed");
   const [query, setQuery] = useState("");
@@ -348,11 +347,7 @@ export function SkillsPage({ notify, hiddenAgents, showGrok = false }: { notify:
   const [bundleExportOpen, setBundleExportOpen] = useState(false);
   const [updateTarget, setUpdateTarget] = useState<{ id: string; repoKey: string; localPath?: string } | null>(null);
   const [repoSelection, setRepoSelection] = useState<string | null>(null);
-  // 每个 Agent 一列（含后端探测到的扩展 Agent，如 DeepSeek Harness / OpenCode）。数组是每个 SkillRow 的属性，用 useMemo 保持引用稳定，避免行的 memo 失效。
-  const agentColumns = useMemo<string[]>(
-    () => resolveSkillAgentColumns(filterVisibleMcpAgents(MCP_AGENTS, hiddenAgents, showGrok), data?.agentSkillsDirs, MCP_AGENTS),
-    [hiddenAgents, showGrok, data?.agentSkillsDirs],
-  );
+  const agentColumns = MCP_AGENTS;
   // 显式折叠/展开记录：分组数 <= 3 时默认展开，更多分组默认折叠。
   const [groupExpanded, setGroupExpanded] = useState<Map<string, boolean>>(new Map());
   // 每组展开了多少行（默认 SKILL_GROUP_PAGE）。
@@ -551,7 +546,7 @@ export function SkillsPage({ notify, hiddenAgents, showGrok = false }: { notify:
     // 导入的 Skill 是已安装状态，切到「已安装」才能看到。
     if (await run("import_local_skills", { path })) setTab("installed");
   };
-  // 迁移包（#2852）：选中的分组连同 Skill 文件、分组、各 Agent 的启用状态导出成一个 zip。
+  // 迁移包（#2852）：选中的分组连同 Skill 文件、分组、Codex 启用状态导出成一个 zip。
   const exportSkillBundle = async (selected: ReadonlySet<string>) => {
     const request = skillBundleSelections(bundleGroups, selected);
     if (!request.skills.length) return;
@@ -574,7 +569,7 @@ export function SkillsPage({ notify, hiddenAgents, showGrok = false }: { notify:
       setBusy(false);
     }
   };
-  // 导入迁移包：后端装文件、恢复各 Agent 的启用状态；分组存在本窗口里，按返回的清单写回。
+  // 导入迁移包：后端装文件、恢复Codex 启用状态；分组存在本窗口里，按返回的清单写回。
   const importSkillBundle = async () => {
     let picked: string | string[] | null;
     try {
@@ -858,8 +853,8 @@ export function SkillsPage({ notify, hiddenAgents, showGrok = false }: { notify:
       <Menu>
         <MenuItem onClick={() => void importLocalSkills()} disabled={busy}>{t("从本地目录导入")}</MenuItem>
         <MenuItem onClick={() => void run("import_ccs_skills", {})} disabled={busy}>{t("从 cc-switch 导入")}</MenuItem>
-        <MenuItem onClick={() => void importSkillBundle()} disabled={busy} title={t("导入另一台电脑导出的迁移包，恢复 Skill、分组和各 Agent 的启用状态")}>{t("导入迁移包")}</MenuItem>
-        <MenuItem onClick={() => setBundleExportOpen(true)} disabled={busy || !data} title={t("把分组里的 Skill 连同分组、各 Agent 的启用状态导出成一个 zip，便于换电脑")}>{t("导出迁移包")}</MenuItem>
+        <MenuItem onClick={() => void importSkillBundle()} disabled={busy} title={t("导入另一台电脑导出的迁移包，恢复 Skill、分组和 Codex 启用状态")}>{t("导入迁移包")}</MenuItem>
+        <MenuItem onClick={() => setBundleExportOpen(true)} disabled={busy || !data} title={t("把分组里的 Skill 连同分组、Codex 启用状态导出成一个 zip，便于换电脑")}>{t("导出迁移包")}</MenuItem>
         <MenuItem onClick={() => setDuplicatesOpen(true)} disabled={busy}>{t("预览重复副本")}</MenuItem>
         <MenuItem onClick={() => setBackupsOpen(true)} disabled={busy}>{t("查看 Skill 备份")}</MenuItem>
       </Menu>

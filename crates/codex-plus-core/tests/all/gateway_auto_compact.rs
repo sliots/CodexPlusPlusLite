@@ -15,7 +15,6 @@ use codex_plus_core::gateway::apply::{
 use codex_plus_core::gateway::store::{AgentBinding, GatewayStore, ProviderAutoCompact};
 use codex_plus_core::settings::{BackendSettings, RelayProtocol};
 use codex_plus_core::tools::ToolId;
-use codex_plus_core::tools::claude::ClaudeContext;
 use serde_json::Value;
 
 struct Fixture {
@@ -31,17 +30,10 @@ fn fixture(port: u16) -> Fixture {
     let state = temp.path().join("state");
     let ctx = ApplyContext {
         gateway: GatewayStore::at(state.join("gateway.json")),
-        claude: ClaudeContext {
-            store_path: state.join("claude-providers.json"),
-            claude_home: temp.path().join("claude"),
-            backup_root: state.join("backups"),
-        },
-        grok_home: temp.path().join("grok"),
         codex_home: temp.path().join("codex"),
         settings: codex_plus_core::settings::SettingsStore::new(state.join("settings.json")),
         backup_root: state.join("backups"),
         port,
-        agent_env: codex_plus_core::gateway::agents::AgentEnv::at(temp.path().join("home")),
     };
     std::fs::create_dir_all(&ctx.codex_home).unwrap();
     ctx.settings

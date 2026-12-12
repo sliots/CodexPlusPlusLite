@@ -355,28 +355,6 @@ async fn live_context_1m_beta_probe() {
     );
 }
 
-/// 伪装 Claude Code：网关是否接受（不接受属网关策略，只记录）。
-#[tokio::test]
-#[ignore = "真机用例：需要 LIVE_ANTHROPIC_* 环境变量与可用额度"]
-async fn live_impersonation_probe() {
-    let mut base = settings("", "");
-    base.relay_profiles[0].anthropic_impersonate_claude_code = true;
-    let request = json!({
-        "model": model().as_str(),
-        "stream": false,
-        "max_output_tokens": 64,
-        "input": [{ "type": "message", "role": "user",
-            "content": [{ "type": "input_text", "text": "说 ok" }] }]
-    });
-    let mut upstream = open(&request, base).await;
-    let raw = upstream.read_body().await.unwrap();
-    println!(
-        "[impersonate] status={} body={}",
-        upstream.status_code,
-        String::from_utf8_lossy(&raw).chars().take(240).collect::<String>()
-    );
-}
-
 /// 提示缓存：同一前缀连发两次，第二次应出现 cache_read（网关不支持时只记录）。
 #[tokio::test]
 #[ignore = "真机用例：需要 LIVE_ANTHROPIC_* 环境变量与可用额度"]

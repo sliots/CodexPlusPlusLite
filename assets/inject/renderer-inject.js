@@ -1702,7 +1702,6 @@
     "导入 dsh（deepseek-harness）插件：工具插件经 Codex++ 托管的 MCP 在 Codex 里调用，skill 导入 Codex Skills，MCP 配置可一键复制导入；系统提示词与工具前后、回合前后的事件经自动生成的配套拓展转成网关 instructions 与 Codex 钩子。依赖 dsh agent 循环、会话或模型服务的插件无法在 Codex 里运行，会逐项说明原因。": "Import dsh (deepseek-harness) plugins: tool plugins run in Codex through an MCP server managed by Codex++, skills go into Codex Skills, and MCP configs can be copied and imported; system prompts and tool/turn events become gateway instructions and Codex hooks through a generated companion extension. Plugins that need the dsh agent loop, sessions or model services cannot run in Codex; the reason is shown for each one.",
     "导入 skill": "Import skills",
     "导入为新供应商": "Import as new provider",
-    "导入外部 Agent 的记忆": "Import External Agent Memory",
     "导入插件": "Import plugin",
     "导入时会在本机运行插件代码来列出它的工具，插件以你的用户权限运行、没有沙箱。只导入你信任的插件。继续吗？": "Importing runs the plugin's code on this machine to list its tools. Plugins run with your user permissions and no sandbox. Only import plugins you trust. Continue?",
     "导出": "Export",
@@ -1920,7 +1919,6 @@
     "技能目录增量": "Incremental Skill Catalog",
     "把事件 JSON 追加到 CODEX_HOME 下的 prompt-log.jsonl，不输出任何内容。": "Appends event JSON to prompt-log.jsonl under CODEX_HOME without outputting anything.",
     "把任务拖到状态上即可改状态": "Drag a task onto a status to update it",
-    "把别的 Agent（如 Claude Code）的记忆导进来。": "Import Memory from other agents such as Claude Code.",
     "把命令执行收敛到一个工具里。": "Consolidate command execution into a single tool.",
     "把工具执行推迟到批次末尾统一调度。": "Defer tool execution and schedule calls together at the end of a batch.",
     "把成员模型合并到 Codex 列表，选择模型后固定发送到对应供应商。": "Merge member models into Codex and bind each selected model to its provider.",
@@ -2118,7 +2116,6 @@
     "时间每轮都变，去掉后提示前缀更稳定，更容易命中缓存": "Time changes every turn; removing it stabilizes the prompt prefix for better cache hits",
     "星数": "Stars",
     "星标是默认模型；窗口选「默认」表示沿用 Codex 默认长度。Agent 请求这些模型名时会路由到这个供应商。": "The starred model is the default; selecting \"Default\" for the window keeps Codex's default length. Requests for these model names are routed to this provider.",
-    "显示其他 Agent 的供应商": "Show other agents' providers",
     "显示社区拓展": "Show community extensions",
     "显示网页批注标记": "Show Web Annotation Pins",
     "普通对话模式下模型也可以弹选项卡片向你确认细节。": "Allow the model to show option cards to clarify details in normal chat mode.",
@@ -2725,7 +2722,7 @@
     "返回拓展列表": "Back to extensions",
     "还没指定默认供应商": "No default provider set",
     "还没有 Key。": "No keys yet.",
-    "还没有供应商。加进来的供应商直连和聚合两种模式都能用；Claude 等其它 Agent 也能共用。": "No providers yet. Added providers work in both Direct and Aggregate modes and can be shared with Claude and other agents.",
+    "还没有供应商。添加后可在直连和聚合模式中使用。": "No providers yet. Added providers work in both Direct and Aggregate modes.",
     "还没有发布过拓展。在管理工具「本地」里点拓展包的「…」→「发布到 GitHub」。": "No published extensions yet. In Manager under Local, click \"…\" on an extension package → \"Publish to GitHub\".",
     "还没有在 Codex 里用过的项目": "No projects used in Codex yet",
     "还没有导入 dsh 插件。在下面填 npm 包名、git 地址或本地目录。": "No dsh plugins imported yet. Enter an npm package name, Git URL, or local directory below.",
@@ -2755,7 +2752,6 @@
     "这条消息尚无可定位的会话或消息编号": "This message does not yet have a locatable session or message ID",
     "这种账号要在 Codex++ 管理器里登录（验证码或选登录方式），登录后加进这一家。": "This account type must be signed in through Codex++ Manager (verification code or sign-in method selection) before being added here.",
     "这里列出 GitHub 上打了 codexpp-extension 标签的拓展包仓库。作者可以在新版本里加入任意代码，只安装你信任的作者的拓展。安装时锁定到作者发布的版本，并在安装前列出它要的权限。": "Extension repositories on GitHub with the codexpp-extension topic. Authors can add any code in a new version, so only install extensions from authors you trust. Installs are pinned to the version the author released, and the permissions are listed before installing.",
-    "这里没有 Codex 自己的供应商：其他 Agent 的供应商已隐藏，「+ 新建」菜单里可以显示。": "No Codex-specific providers here. Providers for other agents are hidden—show them from the \"+ New\" menu.",
     "进行中": "In progress",
     "远程压缩 v2": "Remote Compaction v2",
     "远程插件": "Remote extensions",
@@ -2837,7 +2833,6 @@
     "限制整段会话轨迹的预算。": "Cap the budget for an entire session rollout.",
     "除完成和已取消以外的全部任务": "All tasks except completed and canceled",
     "隐藏": "Hide",
-    "隐藏其他 Agent 的供应商": "Hide other agents' providers",
     "隐藏（never）": "Hidden (never)",
     "需 Codex++": "Needs Codex++",
     "需在「Statsig 开关」开启 Toys 彩蛋套件（1485025891）后生效。": "Requires enabling the Toys Easter Egg suite (1485025891) in Statsig Flags.",
@@ -2984,7 +2979,6 @@
     "接入 Codex": "Connect to Codex",
     "提示词：{0}": "Prompts: {0}",
     "搜索拓展": "Search extensions",
-    "操作失败：{0}": "Action failed: {0}",
     "斜杠命令": "Slash commands",
     "斜杠命令 {0}": "Slash command {0}",
     "更新于 {0}": "Updated {0}",
@@ -3129,7 +3123,7 @@
     [/^重置券 (\d+)$/, "Reset vouchers $1"],
     [/^(.+) 重置$/, "Resets $1"],
     [/^来自 (.+)$/, "From $1"],
-    [/^确定从共享供应商删除「(.+)」？它的 Key、模型和用量设置一起删除，模型组和各 Agent 里对它的引用也会清掉。$/, "Delete \"$1\" from shared providers? Its API keys, models, and usage settings will be deleted, and references in model groups and agents will be cleared."],
+    [/^确定从共享供应商删除「(.+)」？它的 Key、模型和用量设置一起删除，模型组和 Codex 配置里的引用也会移除。$/, "Delete \"$1\" from shared providers? Its API keys, models, and usage settings will be deleted, and references in model groups and the Codex configuration will be cleared."],
     [/^确认后 Codex 会完整切换到直连供应商「(.+)」：先备份当前配置、收回借给 Codex 的登录，再写入。$/, "Once confirmed, Codex will fully switch to direct provider \"$1\": backing up the current config, revoking the borrowed login, and writing the new config."],
     [/^代码审查、图像、资料库等入口已解锁，模型仍走所选供应商。直接打开 Codex 前，先在 Codex\+\+ 首页打开「自动接管官方 App」。$/, "Code review, images, library, and other entry points are unlocked while models still use the selected provider. Before opening Codex directly, enable \"Auto-takeover official App\" on the Codex++ home page."],
     [/^代码审查、图像、资料库等入口已解锁，模型仍走所选供应商。(.+)$/, "Code review, images, library, and other entry points are unlocked while models still use the selected provider. $1"],
@@ -3434,7 +3428,6 @@
     [/^已把「(.+)」加进「(.+)」，这家现在有 (\d+) 个账号。$/, "Added \"$1\" to \"$2\"; it now has $3 accounts."],
     [/^「(.+)」不是同一种账号，不能加进去；要单独用请在列表里添加$/, "\"$1\" is a different kind of account; add it from the list to use it on its own"],
     [/^「(.+)」已从 (.+) 更新到 (.+)。$/, "Updated \"$1\" from $2 to $3."],
-    [/^「(.+)」已安装并启用，刷新 Claude 页面后生效。$/, "Installed and enabled \"$1\"; reload the Claude page to apply."],
     [/^「(.+)」已删除。$/, "Deleted \"$1\"."],
     [/^Skill 包含无法安全比较的符号链接：(.+)$/, "The skill contains a symbolic link that cannot be compared safely: $1"],
     [/^Skill 版本操作失败：(.+)$/, "Skill version operation failed: $1"],
@@ -3474,8 +3467,6 @@
     [/^已跳过受保护的目录：(.+)$/, "Skipped a protected directory: $1"],
     [/^目录层级过深，已跳过：(.+)$/, "Skipped a directory exceeding the depth limit: $1"],
     [/^目录读取失败：(.+)$/, "Could not read directory: $1"],
-    [/^读取 Grok 配置失败：(.+)$/, "Failed to read Grok configuration: $1"],
-    [/^保存 Grok 配置失败：(.+)$/, "Failed to save Grok configuration: $1"],
     [/^主题市场加载失败：(.+)$/, "Failed to load theme marketplace: $1"],
     [/^安装市场主题失败：(.+)$/, "Failed to install marketplace theme: $1"],
     [/^启动静默入口失败：(.+)$/, "Failed to launch silent entrypoint: $1"],
@@ -3549,16 +3540,7 @@
     [/^响应：(.+)$/, "Response: $1"],
     [/^JSON 格式错误：(.+)$/, "Invalid JSON: $1"],
     [/^env\.(.+) 必须是字符串、数字或布尔值$/, "env.$1 must be a string, number, or boolean"],
-    [/^供应商「(.+)」已保存，并已同步到 Claude Code。$/, "Provider “$1” saved and synced to Claude Code."],
     [/^供应商「(.+)」已保存。$/, "Provider “$1” saved."],
-    [/^已切换到「(.+)」，新开的 Claude Code 会话生效。切换前 settings\.json 里的配置已保存为「切换前的配置」。$/, "Switched to “$1”. New Claude Code sessions use it. The previous settings.json configuration was saved as “切换前的配置”."],
-    [/^已切换到「(.+)」，新开的 Claude Code 会话生效。$/, "Switched to “$1”. New Claude Code sessions use it."],
-    [/^已从 CC Switch 导入 (\d+) 个 Claude 供应商。$/, "Imported $1 Claude providers from CC Switch."],
-    [/^读取 Claude 供应商失败：(.+)$/, "Failed to load Claude providers: $1"],
-    [/^保存 Claude 供应商失败：(.+)$/, "Failed to save Claude provider: $1"],
-    [/^删除 Claude 供应商失败：(.+)$/, "Failed to delete Claude provider: $1"],
-    [/^切换 Claude 供应商失败：(.+)$/, "Failed to switch Claude provider: $1"],
-    [/^导入 Claude 当前配置失败：(.+)$/, "Failed to import the current Claude configuration: $1"],
     [/^从 CC Switch 导入失败：(.+)$/, "Import from CC Switch failed: $1"],
     [/^添加 Key 失败：(.+)$/, "Failed to add key: $1"],
     [/^保存访问令牌失败：(.+)$/, "Failed to save the access token: $1"],
@@ -9777,12 +9759,17 @@
    * 开关 ID 与原值记下来，方便找新开关。
    */
   const codexPlusStatsigOverridesConfig = window.__CODEX_PLUS_STATSIG_OVERRIDES__ || null;
-  const codexPlusStatsigGateIdPattern = /^\d{1,12}$/;
+  // 跨客户端导入由 Codex 自己决定。Lite 不提供入口，也不应用旧版本留下的覆盖。
+  const codexPlusExternalImportGate = "3278809559";
+  function codexPlusStatsigSupportedGate(id) {
+    return id !== codexPlusExternalImportGate && /^\d{1,12}$/.test(id);
+  }
   const codexPlusStatsigGateChoices = new Set(["on", "off", "native"]);
   /** 页面查询过的开关：id → { id, native, count, lastAt }。挂在 window 上，重注入不丢。 */
   const codexPlusStatsigGateLog = window.__codexPlusStatsigGateLog instanceof Map
     ? window.__codexPlusStatsigGateLog
     : (window.__codexPlusStatsigGateLog = new Map());
+  codexPlusStatsigGateLog.delete(codexPlusExternalImportGate);
   const codexPlusStatsigGateLogLimit = 500;
 
   function codexPlusStatsigOverridesEnabled() {
@@ -9810,7 +9797,7 @@
   function codexPlusStatsigGateCatalog() {
     const catalog = codexPlusStatsigOverridesConfig?.gateCatalog;
     return Array.isArray(catalog)
-      ? catalog.filter((entry) => entry && typeof entry === "object" && codexPlusStatsigGateIdPattern.test(String(entry.id || "")))
+      ? catalog.filter((entry) => entry && typeof entry === "object" && codexPlusStatsigSupportedGate(String(entry.id || "")))
       : [];
   }
 
@@ -9821,7 +9808,7 @@
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
     const result = {};
     for (const [id, choice] of Object.entries(raw)) {
-      if (codexPlusStatsigGateIdPattern.test(id) && codexPlusStatsigGateChoices.has(choice)) result[id] = choice;
+      if (codexPlusStatsigSupportedGate(id) && codexPlusStatsigGateChoices.has(choice)) result[id] = choice;
     }
     return result;
   }
@@ -9834,6 +9821,7 @@
       else if (choice === "off") effective[id] = false;
       else if (choice === "native") delete effective[id];
     }
+    delete effective[codexPlusExternalImportGate];
     return effective;
   }
 
@@ -9849,7 +9837,7 @@
   function codexPlusStatsigRecordGate(name, nativeValue) {
     if (!codexPlusStatsigRecording()) return;
     const id = String(name);
-    if (!codexPlusStatsigGateIdPattern.test(id)) return;
+    if (!codexPlusStatsigSupportedGate(id)) return;
     const entry = codexPlusStatsigGateLog.get(id) || { id, native: null, count: 0, lastAt: 0 };
     entry.native = typeof nativeValue === "boolean" ? nativeValue : entry.native;
     entry.count += 1;
@@ -17461,7 +17449,6 @@ ${key} = ${value}`]);
       anthropicAuthHeader: normalizeAnthropicAuthHeader(profile.anthropicAuthHeader),
       anthropicMaxTokens: normalizeAnthropicMaxTokens(profile.anthropicMaxTokens),
       anthropicPromptCache: profile.anthropicPromptCache !== false,
-      anthropicImpersonateClaudeCode: profile.anthropicImpersonateClaudeCode === true,
       anthropicThinkingMode: normalizeAnthropicThinkingMode(profile.anthropicThinkingMode)
     };
     const derived = relayProfileUsesLiveFiles(normalized) ? deriveRelayProfileFromFiles(normalized) : normalized;
@@ -17471,14 +17458,12 @@ ${key} = ${value}`]);
   // apps/codex-plus-manager/src/gateway-model.ts
   var gateway_model_exports = {};
   __export(gateway_model_exports, {
-    BUILTIN_GATEWAY_AGENTS: () => BUILTIN_GATEWAY_AGENTS,
     COMPACTION_FALLBACK_REASON_PREFIX: () => COMPACTION_FALLBACK_REASON_PREFIX,
     COMPACTION_MODEL_REASON_PREFIX: () => COMPACTION_MODEL_REASON_PREFIX,
     CREDENTIAL_ROTATIONS: () => CREDENTIAL_ROTATIONS,
     DIRECT_PROXY: () => DIRECT_PROXY,
     FOREIGN_COMPACTION_DROPPED_REASON: () => FOREIGN_COMPACTION_DROPPED_REASON,
     GATEWAY_AGENT_NAMES: () => GATEWAY_AGENT_NAMES,
-    GATEWAY_CLAUDE_PROVIDER_ID: () => GATEWAY_CLAUDE_PROVIDER_ID,
     GROUP_MODEL_PREFIX: () => GROUP_MODEL_PREFIX,
     MAGPIE_UPSTREAM_ID: () => MAGPIE_UPSTREAM_ID,
     MAX_GATEWAY_PORT: () => MAX_GATEWAY_PORT,
@@ -17509,7 +17494,6 @@ ${key} = ${value}`]);
     dispatchStatus: () => dispatchStatus,
     draftFromBinding: () => draftFromBinding,
     failureLabel: () => failureLabel,
-    filterSessions: () => filterSessions,
     foreignCompactionDropped: () => foreignCompactionDropped,
     formatElapsed: () => formatElapsed,
     formatMoney: () => formatMoney,
@@ -17526,7 +17510,6 @@ ${key} = ${value}`]);
     groupModeDescription: () => groupModeDescription,
     groupModeLabel: () => groupModeLabel,
     groupModelId: () => groupModelId,
-    groupOwner: () => groupOwner,
     groupStickyDescription: () => groupStickyDescription,
     groupStickyLabel: () => groupStickyLabel,
     groupsForAgent: () => groupsForAgent,
@@ -17579,7 +17562,6 @@ ${key} = ${value}`]);
     relativeTime: () => relativeTime,
     relayFilterArgs: () => relayFilterArgs,
     relayFilterFromFocus: () => relayFilterFromFocus,
-    rememberAgentNames: () => rememberAgentNames,
     routeNarrative: () => routeNarrative,
     servingProviders: () => servingProviders,
     shortDate: () => shortDate,
@@ -17628,7 +17610,7 @@ ${key} = ${value}`]);
       id: "zhipu-glm",
       name: "Zhipu GLM",
       websiteUrl: "https://open.bigmodel.cn",
-      apiKeyUrl: "https://www.bigmodel.cn/claude-code?ic=RRVJPB5SII",
+      apiKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
       category: "cn_official",
       baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
       protocol: "chatCompletions",
@@ -17745,7 +17727,7 @@ ${key} = ${value}`]);
       id: "siliconflow",
       name: "SiliconFlow",
       websiteUrl: "https://siliconflow.cn",
-      apiKeyUrl: "https://cloud.siliconflow.cn/i/drGuwc9k",
+      apiKeyUrl: "https://cloud.siliconflow.cn/account/ak",
       category: "aggregator",
       baseUrl: "https://api.siliconflow.cn/v1",
       protocol: "chatCompletions",
@@ -17950,10 +17932,8 @@ ${count + 1}`;
       enabled: false,
       model: "",
       extraModels: [],
-      claudeRoles: { opus: "", sonnet: "", haiku: "", subagent: "" },
       unknownModel: "mapToDefault",
       contextWindow: null,
-      claudeEnableEffort: false,
       token: ""
     };
   }
@@ -17962,17 +17942,12 @@ ${count + 1}`;
     return {
       model: source.model,
       extraModels: source.extraModels.join("\n"),
-      opus: source.claudeRoles.opus,
-      sonnet: source.claudeRoles.sonnet,
-      haiku: source.claudeRoles.haiku,
-      subagent: source.claudeRoles.subagent,
       unknownModel: source.unknownModel,
       autoReviewModel: source.autoReviewModel ?? "",
       titleModel: source.titleModel ?? "",
       compactionModel: source.compactionModel ?? "",
       compactionReasoningEffort: source.compactionReasoningEffort ?? "",
       contextWindow: source.contextWindow ? String(source.contextWindow) : "",
-      claudeEnableEffort: source.claudeEnableEffort,
       poolExclude: [...source.poolExclude ?? []],
       autoJoinProviders: source.autoJoinProviders !== false
     };
@@ -18055,34 +18030,24 @@ ${count + 1}`;
       model,
       defaultModelSelection: item ? item.defaultModelSelection ?? null : model.toLowerCase() === base.model.trim().toLowerCase() ? base.defaultModelSelection ?? null : null,
       extraModels: splitModels(draft.extraModels),
-      claudeRoles: {
-        opus: draft.opus.trim(),
-        sonnet: draft.sonnet.trim(),
-        haiku: draft.haiku.trim(),
-        subagent: draft.subagent.trim()
-      },
       unknownModel: draft.unknownModel,
       autoReviewModel: draft.autoReviewModel.trim(),
       titleModel: draft.titleModel.trim(),
       compactionModel: draft.compactionModel.trim(),
       compactionReasoningEffort: draft.compactionReasoningEffort.trim(),
       contextWindow: window && Number.isFinite(window) ? window : null,
-      claudeEnableEffort: draft.claudeEnableEffort,
       poolExclude: [...draft.poolExclude],
       autoJoinProviders: draft.autoJoinProviders
     };
   }
   var GROUP_MODEL_PREFIX = "group/";
-  function groupOwner(agent) {
-    return agent === "claude-desktop-local" ? "claude-desktop" : agent;
-  }
   function groupsForAgent(payload, agent) {
-    const owner = groupOwner(agent);
-    return payload?.agentGroups?.find((view) => view.agent === owner)?.groups ?? payload?.groups ?? [];
+    if (agent !== "codex") return [];
+    return payload?.agentGroups?.find((view) => view.agent === agent)?.groups ?? payload?.groups ?? [];
   }
   var agentPayloads = /* @__PURE__ */ new WeakMap();
   function payloadForAgent(payload, agent) {
-    if (!payload) return payload;
+    if (!payload || agent !== "codex") return null;
     const groups = groupsForAgent(payload, agent);
     if (groups === payload.groups) return payload;
     let cache2 = agentPayloads.get(payload);
@@ -18104,7 +18069,7 @@ ${count + 1}`;
   function payloadForGroupEditor(payload, agent) {
     const scoped = payloadForAgent(payload, agent);
     if (!scoped) return scoped;
-    const exclude = scoped.gateway.bindings[groupOwner(agent)]?.poolExclude ?? [];
+    const exclude = scoped.gateway.bindings.codex?.poolExclude ?? [];
     return { ...scoped, pool: agentPoolProviders(scoped, exclude) };
   }
   function groupModelId(id) {
@@ -18209,19 +18174,12 @@ ${count + 1}`;
     if (hours >= 24) return `${Math.floor(hours / 24)}d${hours % 24 ? `${hours % 24}h` : ""}`;
     return `${hours}h${minutes % 60 ? `${minutes % 60}m` : ""}`;
   }
-  var GATEWAY_CLAUDE_PROVIDER_ID = "codex-plus-gateway";
-  var GATEWAY_AGENT_NAMES = { claude: "Claude Code", grok: "Grok", codex: "Codex" };
-  var BUILTIN_GATEWAY_AGENTS = ["codex", "claude", "grok"];
+  var GATEWAY_AGENT_NAMES = { codex: "Codex" };
   function glanceAgents(agents) {
-    return (agents ?? []).filter((agent) => agent.enabled || BUILTIN_GATEWAY_AGENTS.includes(agent.agent));
+    return (agents ?? []).filter((agent) => agent.agent === "codex");
   }
   function agentName(agent) {
     return GATEWAY_AGENT_NAMES[agent] ?? agent;
-  }
-  function rememberAgentNames(agents) {
-    for (const item of agents ?? []) {
-      if (item.name && !GATEWAY_AGENT_NAMES[item.agent]) GATEWAY_AGENT_NAMES[item.agent] = item.name;
-    }
   }
   function matches(query, ...values) {
     if (!query) return true;
@@ -18596,7 +18554,7 @@ ${count + 1}`;
     return lines;
   }
   function connectedAgents(payload) {
-    return (payload?.agents ?? []).filter((view) => view.enabled).map((view) => view.agent);
+    return glanceAgents(payload?.agents).filter((view) => view.enabled).map((view) => view.agent);
   }
   function modelDispatch(payload) {
     const connected = connectedAgents(payload);
@@ -18896,10 +18854,6 @@ ${count + 1}`;
     if (english) return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month - 1]} ${day}`;
     return `${month}月${day}日`;
   }
-  function filterSessions(sessions, agent, query) {
-    const needle = query.trim().toLowerCase();
-    return sessions.filter((session) => agent === "all" || session.agent === agent).filter((session) => !needle || [session.title, session.cwd, session.id].some((value) => value.toLowerCase().includes(needle))).sort((left, right) => right.updatedAtMs - left.updatedAtMs);
-  }
   function shortPath(path, home = "") {
     let text = path.trim().replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\(?=[A-Za-z]:)/, "");
     if (home && text.startsWith(home)) text = `~${text.slice(home.length)}`;
@@ -18949,12 +18903,7 @@ ${count + 1}`;
     return [
       ...plain("codex", payload?.codexProviders),
       ...(payload?.codexAggregates ?? []).map((item) => ({ source: "aggregate", id: item.id, name: item.name, imported: item.imported })),
-      ...plain("claude", payload?.claudeProviders),
-      ...plain("ccswitch", payload?.ccSwitchClaude),
-      ...plain("claudemom", payload?.claudeMomProfiles),
-      ...plain("magpie", payload?.magpieProviders),
-      ...plain("grok", payload?.grokProfiles),
-      ...plain("opencode", payload?.opencodeKeys)
+      ...plain("magpie", payload?.magpieProviders)
     ];
   }
   var MAGPIE_UPSTREAM_ID = "@gateway";
@@ -20228,10 +20177,6 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       return;
     }
     if (kind === "new") {
-      if (value === "toggle-others") {
-        codexPlusGatewayPageState.showOthers = !codexPlusGatewayPageState.showOthers;
-        return renderCodexPlusProviderPage();
-      }
       if (value === "shared") {
         void codexPlusProviderConfirmDiscard().then(async (ok) => {
           if (!ok || !(await codexPlusGatewayConfirmDiscard())) return;
@@ -20833,7 +20778,6 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       folded ? `<span class="codex-plus-provider-badge">${mode === "direct" ? "仅聚合" : "仅直连"}</span>` : "",
       !folded && mode === "direct" && profile && codexPlusProviderEditingApi.relayProviderView(profile) !== "direct"
         ? '<span class="codex-plus-provider-badge" data-tone="warn" title="这一家需要 Codex++ 转发或转换协议，关掉 Codex++ 后无法直连">需 Codex++</span>' : "",
-      entry?.owner && entry.owner !== "codex" ? `<span class="codex-plus-provider-badge">来自 ${escapeHtml(entry.owner === "claude" ? "Claude" : entry.owner)}</span>` : "",
     ].join("");
     const muted = folded || (mode === "aggregate" ? !aggOn : (!isChatgpt && !enabled));
     let control = "";
@@ -20924,10 +20868,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     const { items, active } = codexPlusProviderUnifiedItems();
     if (!items.length) {
       if (!gateway.payload && gateway.busy === "load") return '<div class="codex-plus-provider-card"><div class="codex-plus-provider-help">正在读取供应商…</div></div>';
-      const hiddenOthers = codexPlusGatewayEntries().length > 0;
-      return `<div class="codex-plus-provider-card"><div class="codex-plus-provider-help">${hiddenOthers
-        ? "这里没有 Codex 自己的供应商：其他 Agent 的供应商已隐藏，「+ 新建」菜单里可以显示。"
-        : "还没有供应商。加进来的供应商直连和聚合两种模式都能用；Claude 等其它 Agent 也能共用。"}</div></div>`;
+      return '<div class="codex-plus-provider-card"><div class="codex-plus-provider-help">还没有供应商。添加后可在直连和聚合模式中使用。</div></div>';
     }
     const sections = codexPlusProviderEditingApi.unified.codexProviderListSections(items, mode, {
       excludedIds: gateway.payload?.gateway?.bindings?.codex?.poolExclude,
@@ -20963,7 +20904,6 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     // 「+ 新建」：聚合时加共享供应商；直连时加直连供应商，或直连专用的模型聚合 / 故障转移。
     const newOptions = [
       ...(aggregate ? [["shared", "添加供应商"]] : [["direct", "添加供应商"], ["model", "新建模型聚合"], ["failover", "新建故障转移"]]),
-      ["toggle-others", codexPlusGatewayPageState.showOthers ? "隐藏其他 Agent 的供应商" : "显示其他 Agent 的供应商"],
     ];
     const model = codexPlusGatewayPageState.payload?.gateway?.bindings?.codex?.model || "";
     const connection = [
@@ -21511,8 +21451,6 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     fetchedModels: [],
     disconnect: null,
     signature: "",
-    // 聚合列表是否也列别的 Agent（Claude）的供应商；和管理器一样默认不列。
-    showOthers: false,
     // 「Codex 登录身份」：get_native_auth_state 的结果。
     login: null,
     loginBusy: false,
@@ -21526,10 +21464,8 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     return codexPlusGatewayPageState.payload?.pool || [];
   }
 
-  /** 聚合列表要列的：不勾「显示其他 Agent 的供应商」时去掉别的 Agent 的（和管理器 entriesForPage 一致）。 */
   function codexPlusGatewayVisibleEntries() {
-    const others = codexPlusGatewayPageState.showOthers;
-    return codexPlusGatewayEntries().filter((entry) => others || !entry.owner || entry.owner === "codex");
+    return codexPlusGatewayEntries().filter((entry) => !entry.owner || entry.owner === "codex");
   }
 
   function codexPlusGatewaySelected() {
@@ -21667,7 +21603,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
   async function codexPlusGatewayDelete(entry) {
     const answer = await codexPlusAsk({
       title: "从共享供应商删除供应商",
-      message: `确定从共享供应商删除「${entry.name}」？它的 Key、模型和用量设置一起删除，模型组和各 Agent 里对它的引用也会清掉。`,
+      message: `确定从共享供应商删除「${entry.name}」？它的 Key、模型和用量设置一起删除，模型组和 Codex 配置里的引用也会移除。`,
       options: [{ value: "delete", label: "删除" }],
     });
     if (!answer) return;
@@ -21852,7 +21788,6 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
 
   /**
    * 聚合时的「默认模型」：和管理器顶部同一份候选（打开、没排除的供应商的模型 + 模型组），选了就改 Codex 绑定的默认模型。
-   * 候选跟列表一致：不勾「显示其他 Agent 的供应商」时不列别的 Agent 的供应商的模型；已选的模型能不能用仍按真实排除名单判断。
    */
   function renderCodexPlusGatewayDefaultModel(model, busy) {
     const payload = codexPlusGatewayPageState.payload;
@@ -36658,13 +36593,13 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       version: codexPlusExtensionAdapterVersion,
       apiVersion: codexPlusExtensionApiVersion,
       /**
-       * 当前宿主。同一份拓展脚本也能跑在 Claude Desktop 里（清单的 claudeDesktop.renderer），那边是 "claudeDesktop"。
+       * Lite 的拓展宿主固定为 Codex。
        * 老版本没有这个成员，判断时写 `codexPlus.host ?? "codex"`。
        */
       host: "codex",
       /**
        * 某个接口 / 挂载点在当前宿主可不可用，例如 supports("registerComposerAction")、supports("registerSlot:composer.above")。
-       * Codex 里公开接口都有；Claude Desktop 里有些挂载点没有对应位置，先问一下再注册。
+       * 注册前可先检查当前版本是否提供对应的挂载点。
        */
       supports(name) {
         const [member, detail] = String(name || "").split(":");
@@ -43292,7 +43227,6 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
 
     // —— 记忆 / 上下文 / 压缩 ——
     memories: { title: "记忆", description: "跨会话记忆：会话结束后提炼要点，下次带回来。" },
-    external_agent_memory_import: { title: "导入外部 Agent 的记忆", description: "把别的 Agent（如 Claude Code）的记忆导进来。" },
     context_management: { title: "上下文管理", description: "按策略主动整理上下文，而不是只在超限时压缩。" },
     compact_filesystem_context: { title: "精简文件系统上下文", description: "自动压缩上下文中冗长的目录树与文件列表。" },
     current_time_reminder: { title: "当前时间提醒", description: "在上下文里注入当前时间提示，避免模型日期漂移。" },
@@ -43949,6 +43883,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       const data = Array.isArray(result?.data) ? result.data : Array.isArray(result) ? result : [];
       for (const raw of data) {
         const feature = codexPlusFeatureLabNormalizeFeature(raw);
+        if (feature?.name === "external_agent_memory_import") continue;
         if (feature && !features.has(feature.name)) features.set(feature.name, feature);
       }
       const next = typeof result?.nextCursor === "string" && result.nextCursor ? result.nextCursor : null;

@@ -2,15 +2,9 @@ mod managed_mcp_commands;
 mod extension_creator_commands;
 mod deepseek_tools_commands;
 mod image_mcp_commands;
-mod agent_launch_commands;
-mod agent_mcp_commands;
 mod auto_takeover;
-mod claude_auto_takeover;
 pub mod commands;
-mod computer_use_commands;
 mod codex_wsl_sync_commands;
-mod config_doctor_commands;
-mod cu_pip;
 mod dsh_plugin_commands;
 mod extension_community_commands;
 mod extension_curation_commands;
@@ -103,116 +97,6 @@ pub fn restore_gateway_for_uninstall() {
     gateway_commands::restore_for_uninstall();
 }
 
-/// Computer Use 诊断入口。只给命令行与排障使用，不经过 GUI，也不注册到路由。
-/// Computer Use 的 MCP 入口（stdio）。作为代理运行，直到客户端断开。
-pub fn run_computer_use_mcp() -> anyhow::Result<()> {
-    codex_plus_core::computer_use_proxy::serve()
-}
-
-/// 浏览器控制的 MCP 入口（stdio）。与 CU 分开：原生 CU server 没有浏览器工具，
-/// 浏览器面走 Codex 的 Chrome 扩展桥，需要 cua-repl 且每次调用带 turn 元数据。
-pub fn run_browser_use_mcp() -> anyhow::Result<()> {
-    codex_plus_core::browser_use::serve()
-}
-
-pub fn run_computer_use_cli(args: &[std::ffi::OsString]) -> anyhow::Result<()> {
-    // CLI 进程没有 GUI，抓帧前必须先连上 WindowServer，否则 CoreGraphics 会断言崩溃
-    codex_plus_core::window_capture::ensure_graphics_initialized();
-    let action = args
-        .first()
-        .map(|value| value.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "status".to_string());
-    let target = args
-        .get(1)
-        .map(|value| value.to_string_lossy().into_owned());
-    let output = match action.as_str() {
-        "status" => serde_json::to_value(codex_plus_core::computer_use::status()?)?,
-        "check" => serde_json::to_value(codex_plus_core::computer_use::check())?,
-        "install" => {
-            let id = target.as_deref().ok_or_else(|| {
-                anyhow::anyhow!(
-                    "install 需要 target：claudeCode / claudeDesktop / dsh / zcode / workBuddy / devin / baocode / antigravity / antigravityBaoCode"
-                )
-            })?;
-            let parsed = codex_plus_core::computer_use::Target::parse(id)?;
-            serde_json::to_value(codex_plus_core::computer_use::install(parsed)?)?
-        }
-        "uninstall" => {
-            let id = target.as_deref().ok_or_else(|| anyhow::anyhow!("uninstall 需要 target：claudeCode / claudeDesktop / dsh / zcode / workBuddy / devin / baocode / antigravity / antigravityBaoCode（codex：移除旧版本留在 Codex 里的条目）"))?;
-            let parsed = codex_plus_core::computer_use::Target::parse(id)?;
-            serde_json::to_value(codex_plus_core::computer_use::uninstall(parsed)?)?
-        }
-        // 浏览器回合钩子：install / uninstall，不传就是 read。
-        "hooks" => {
-            let action = target.as_deref().unwrap_or("read");
-            let receipt = match action {
-                "install" => serde_json::to_value(codex_plus_core::claude_hooks::install()?)?,
-                "uninstall" => serde_json::to_value(codex_plus_core::claude_hooks::uninstall()?)?,
-                "read" => serde_json::json!({
-                    "installed": codex_plus_core::claude_hooks::is_installed(),
-                    "events": codex_plus_core::claude_hooks::installed_events(),
-                    "settings": codex_plus_core::claude_hooks::claude_settings_path().display().to_string(),
-                }),
-                other => anyhow::bail!("hooks 只支持 install / uninstall / read，收到 {other}"),
-            };
-            receipt
-        }
-        // 窗口取流诊断：list 列出可预览窗口；frame <window_id> [缩放] 抓一帧存到临时文件
-        "preview" => {
-            let action = target.as_deref().unwrap_or("list");
-            match action {
-                "list" => serde_json::json!({
-                    "permitted": codex_plus_core::window_capture::has_permission(),
-                    "windows": codex_plus_core::window_capture::list_windows()?,
-                }),
-                "frame" => {
-                    let id = args
-                        .get(2)
-                        .and_then(|v| v.to_string_lossy().parse::<u32>().ok())
-                        .ok_or_else(|| anyhow::anyhow!("frame 需要 window_id"))?;
-                    let scale = args
-                        .get(3)
-                        .and_then(|v| v.to_string_lossy().parse::<f64>().ok())
-                        .unwrap_or(0.5);
-                    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-                    let handle = codex_plus_core::window_capture::start_preview(
-                        id,
-                        scale,
-                        12.0,
-                        codex_plus_core::window_capture::CaptureMode::Screenshot,
-                        move |jpeg| {
-                            let _ = tx.send(jpeg);
-                        },
-                    )?;
-                    let frame = rx.recv_timeout(std::time::Duration::from_secs(20));
-                    let thread_error = handle.error();
-                    handle.stop();
-                    match frame {
-                        Ok(bytes) => {
-                            let path = std::env::temp_dir().join("codex-plus-preview-frame.jpg");
-                            std::fs::write(&path, &bytes)?;
-                            serde_json::json!({
-                                "windowId": id,
-                                "bytes": bytes.len(),
-                                "path": path.display().to_string(),
-                            })
-                        }
-                        Err(error) => {
-                            let reason =
-                                thread_error.unwrap_or_else(|| "（线程没有留下原因）".into());
-                            anyhow::bail!("20 秒内没有拿到帧：{error}；线程报告：{reason}")
-                        }
-                    }
-                }
-                other => anyhow::bail!("preview 只支持 list / frame，收到 {other}"),
-            }
-        }
-        other => anyhow::bail!("未知的 Computer Use 诊断动作：{other}"),
-    };
-    println!("{}", serde_json::to_string_pretty(&output)?);
-    Ok(())
-}
-
 /// Codex 拓展页的「社区 / 我发布的 / dsh 插件」分栏：实现在管理器里，
 /// 经 helper 桥接分发给页面。helper 跑在本进程里，登记一次即可。
 fn register_codex_bridge_routes() {
@@ -255,24 +139,6 @@ pub fn run() {
             }
         }
     }
-    // Codex++ 重启后在原端口恢复 Claude 仍挂接着的本地代理（后台做，不阻塞启动）。
-    std::thread::spawn(|| {
-        match codex_plus_core::claude_local_backend::resume_attached_proxy() {
-            Ok(Some(port)) => {
-                let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                    "claude_local.resumed",
-                    serde_json::json!({"port": port}),
-                );
-            }
-            Ok(None) => {}
-            Err(error) => {
-                let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                    "claude_local.resume_failed",
-                    serde_json::json!({"message": format!("{error:#}")}),
-                );
-            }
-        }
-    });
     if let Ok(settings) = codex_plus_core::settings::SettingsStore::default().load() {
         codex_plus_launcher::sync_usage_history_capture();
         // 请求体上限是运行期策略：管理器启动即按设置应用，之后启动的 helper 直接继承，
@@ -320,8 +186,6 @@ pub fn run() {
                 Ok(())
             });
             start_window_activation_listener(app.handle().clone());
-            // Computer Use 操作后台应用时的悬浮预览（同 Codex 的画中画）。
-            cu_pip::start(app.handle().clone());
             commands::resume_existing_codex_background(
                 app.handle().clone(),
                 start_codex_at_login || start_codex_on_open,
@@ -333,8 +197,6 @@ pub fn run() {
             session_retention::start_scheduler();
             // 自动接管官方 App（默认关闭）：设置里开着才起守护线程。
             auto_takeover::start_supervisor();
-            // Claude 自动接管（默认关闭，只在完整功能模式下动作）：同上，开着才起守护线程。
-            claude_auto_takeover::start_supervisor();
             if let Err(error) = global_dictation::apply_config() {
                 let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
                     "dictation.global_hotkey_start_failed",
@@ -361,7 +223,6 @@ pub fn run() {
             commands::restart_codex_plus,
             commands::stop_codex_plus,
             commands::load_settings,
-            config_doctor_commands::config_doctor_request,
             codex_wsl_sync_commands::codex_wsl_sync_request,
             commands::load_request_logs,
             commands::load_request_flow,
@@ -369,57 +230,9 @@ pub fn run() {
             commands::reveal_log_file,
             commands::cancel_request_log_live,
             commands::dictation_local_model_status,
-            commands::enable_local_sensevoice_for_claude,
             commands::download_dictation_local_model,
             commands::load_global_dictation_hotkey,
             commands::set_global_dictation_hotkey,
-            commands::claude_local_status,
-            commands::claude_local_configure,
-            commands::claude_local_action,
-            commands::claude_localization_status,
-            commands::claude_localization_bash_timeout_status,
-            commands::claude_localization_action,
-            commands::claude_localization_set_voice_input,
-            commands::claude_localization_set_extensions,
-            commands::claude_localization_set_localization,
-            commands::claude_localization_set_computer_use,
-            commands::claude_localization_set_bash_timeout,
-            commands::claude_enhance_status,
-            commands::claude_enhance_set_delivery,
-            commands::claude_enhance_set_bash_timeout,
-            commands::claude_page_extensions,
-            commands::claude_page_extension_enable,
-            commands::claude_page_extension_import,
-            commands::claude_page_extension_remove,
-            commands::claude_page_extension_config,
-            commands::claude_page_extension_open_folder,
-            commands::claude_page_extension_market,
-            commands::claude_page_extension_install,
-            computer_use_commands::computer_use_status,
-            computer_use_commands::computer_use_install,
-            computer_use_commands::computer_use_uninstall,
-            computer_use_commands::computer_use_custom_add,
-            computer_use_commands::computer_use_custom_rename,
-            computer_use_commands::computer_use_mode_set,
-            computer_use_commands::computer_use_package_set,
-            computer_use_commands::computer_use_claude_mode_set,
-            computer_use_commands::computer_use_pip_set,
-            cu_pip::cu_pip_target,
-            cu_pip::cu_pip_dismiss,
-            cu_pip::cu_pip_activate,
-            computer_use_commands::computer_use_custom_remove,
-            computer_use_commands::computer_use_check,
-            computer_use_commands::computer_use_open_app,
-            computer_use_commands::computer_use_browser_extension_status,
-            computer_use_commands::computer_use_open_extension_store,
-            computer_use_commands::computer_use_approval_get,
-            computer_use_commands::computer_use_approval_set,
-            computer_use_commands::computer_use_approval_forget,
-            computer_use_commands::computer_use_approval_clear,
-            computer_use_commands::computer_use_preview_windows,
-            computer_use_commands::computer_use_preview_request_permission,
-            computer_use_commands::computer_use_preview_start,
-            computer_use_commands::computer_use_preview_stop,
             commands::native_browser_status,
             commands::save_settings,
             commands::save_imported_settings,
@@ -428,25 +241,19 @@ pub fn run() {
             commands::test_vlm,
             provider_lookup_commands::fetch_provider_models,
             provider_lookup_commands::lookup_model_prices,
-            agent_launch_commands::open_agent_terminal,
-            agent_mcp_commands::load_agent_mcp,
-            agent_mcp_commands::save_agent_mcp,
             gateway_commands::load_gateway,
             gateway_commands::save_gateway_binding,
             gateway_commands::preview_gateway_disconnect,
             gateway_commands::disable_gateway_binding,
             gateway_commands::disable_gateway_binding_full_switch,
             gateway_commands::use_gateway_own_model,
-            gateway_commands::use_claude_code_pool_provider,
             gateway_commands::save_gateway_own_models_shown,
             gateway_commands::set_gateway_pool_member,
             gateway_commands::rotate_gateway_token,
             gateway_commands::reset_gateway_model_selections,
             gateway_commands::save_gateway_model_suffix,
-            gateway_commands::save_gateway_local_login_discovery,
             gateway_commands::save_gateway_responses_websocket,
             gateway_commands::save_gateway_redaction,
-            gateway_commands::scan_gateway_local_logins,
             gateway_commands::save_gateway_auto_group,
             gateway_commands::save_gateway_auto_group_settings,
             gateway_commands::reorder_gateway_auto_group_members,
@@ -496,16 +303,11 @@ pub fn run() {
             gateway_commands::set_gateway_group_enabled,
             gateway_commands::delete_gateway_group,
             gateway_commands::reveal_gateway_agent_config,
-            gateway_commands::read_agent_config,
-            gateway_commands::save_agent_config,
             gateway_commands::read_relay_common_config,
             gateway_commands::load_gateway_usage,
             gateway_commands::clear_gateway_usage,
             gateway_commands::load_gateway_balances,
             gateway_commands::probe_gateway_provider_billing,
-            gateway_commands::list_agent_sessions,
-            gateway_commands::resume_agent_session,
-            gateway_commands::delete_agent_session,
             gateway_commands::login_gateway_chatgpt,
             gateway_commands::import_gateway_chatgpt_auth_json,
             gateway_commands::copy_gateway_provider_to_direct,
@@ -631,11 +433,6 @@ pub fn run() {
             commands::load_auto_takeover_state,
             commands::take_over_codex_now,
             commands::pause_auto_takeover_for_instance,
-            // Claude 自动接管：同样只能靠这里注册（契约测试会守）。
-            commands::load_claude_auto_takeover_state,
-            commands::set_claude_auto_takeover,
-            commands::take_over_claude_now,
-            commands::pause_claude_auto_takeover_for_instance,
             commands::read_latest_logs,
             commands::clear_logs,
             commands::scan_agent_cache,
@@ -716,7 +513,6 @@ pub fn run() {
                 record_shutdown_entry("app.exit_requested", detail);
                 if start_shutdown {
                     auto_takeover::stop_supervisor();
-                    claude_auto_takeover::stop_supervisor();
                     let app = app_handle.clone();
                     tauri::async_runtime::spawn_blocking(move || {
                         session_retention::wait_for_mutations();
@@ -729,7 +525,6 @@ pub fn run() {
                         // 常驻本地代理只在 Codex++ 退出时停止；Codex 会话结束
                         // 不会关它（见 core::resident_helper）。
                         gateway_commands::restore_for_exit();
-                        codex_plus_core::claude_local_backend::stop_backend();
                         codex_plus_core::resident_helper::stop_resident_helper();
                         SHUTDOWN_COMPLETE.store(true, Ordering::SeqCst);
                         app.exit(0);

@@ -15,7 +15,6 @@ import {
   Play,
   FileCode2,
   Moon,
-  MousePointerClick,
   PawPrint,
   Network,
   RotateCcw,
@@ -23,7 +22,6 @@ import {
   Settings,
   Square,
   Store,
-  Stethoscope,
   Sun,
   Trash2,
   Wrench,
@@ -46,9 +44,7 @@ import { agentTabGroups, pageVisibleForTool } from "./page-groups";
 import { getLanguage, t, tf, toggleLanguage } from "@/i18n";
 import type { Theme, ToolEntry } from "./app-types";
 import { APP_LOGO_URL } from "./app-shared";
-import { useClaudeEnhance } from "./claude-enhance";
 import { useSideIndicator } from "./side-indicator";
-import { enhancementPlatformFromUserAgent } from "./enhancement-catalog";
 import {
   customizeRoutes,
   globalNavigationRoutes,
@@ -76,14 +72,11 @@ type SettingsNavEntry = {
   keywords?: string;
 };
 
-/** Computer Use 依赖 macOS 版 ChatGPT.app 自带的运行时，其他平台侧栏里不放这一项。 */
-const computerUseSupported = enhancementPlatformFromUserAgent(navigator.userAgent) === "macos";
 
 export function settingsNavEntries(codexAvailable: boolean): SettingsNavEntry[] {
   const entries: SettingsNavEntry[] = [
-    { key: "general", label: t("通用"), icon: Settings, route: "settings", sections: ["app-settings-general"], group: "app", keywords: "theme mode tour agent hide sidebar claude codex 主题 模式 引导 托盘 隐藏 侧栏" },
+    { key: "general", label: t("通用"), icon: Settings, route: "settings", sections: ["app-settings-general"], group: "app", keywords: "theme mode tour 主题 模式 引导 托盘" },
     { key: "config", label: t("配置文件"), icon: FileCode2, route: "settings", sections: ["app-settings-config"], group: "app", keywords: "backup import export 备份 导入 导出 路径" },
-    { key: "doctor", label: t("配置体检"), icon: Stethoscope, route: "settings", sections: ["app-settings-doctor"], group: "app", keywords: "doctor ai config check health 体检 检查 诊断 配置" },
     { key: "logs", label: t("日志与诊断"), icon: ScrollText, route: "settings", sections: ["app-settings-logs", "app-settings-diagnostics"], group: "app", keywords: "logs diagnostics 日志 诊断" },
     { key: "about", label: t("关于"), icon: Info, route: "settings", sections: ["app-settings-about"], group: "app", keywords: "about github 关于" },
     { key: "codex", label: "Codex", icon: AppWindow, route: "agentSettings", group: "agent", keywords: "codex launch args takeover 启动参数 接管 维护 修复" },
@@ -136,7 +129,6 @@ export function AppSidebar({
   onToggleTheme,
   onOpenPalette,
   codexRun,
-  claudeRun,
   extensionPages = [],
   activeExtensionKey = null,
   onOpenExtensionPage,
@@ -154,9 +146,6 @@ export function AppSidebar({
   /** Codex 行的播放 / 停止：只有桌面应用的 Codex 有，命令行 Agent 没有常驻进程可启停。
       unavailableReason 非空（如没找到 Codex 应用）时播放键置灰，悬停显示原因。 */
   codexRun: { running: boolean; unattached: boolean; busy: boolean; unavailableReason: string | null; onStart: () => void; onStop: () => void; onRestart: () => void };
-  /** Claude 行同样有播放 / 停止：Claude Desktop 本地模式可以在这里启动、停止本地服务。
-      unavailableReason 非空（没装 Claude、Claude 正开着、缺 Node.js）时置灰，悬停显示原因。 */
-  claudeRun: { running: boolean; busy: boolean; unavailableReason: string | null; onStart: () => void; onStop: () => void };
   tools: ToolEntry[];
   activeTool: ToolId;
   route: Route;
@@ -175,8 +164,6 @@ export function AppSidebar({
   onExitSettings?: () => void;
 }) {
   const gateway = useGatewayPayload(10_000);
-  // 增强生效方式决定 Claude 下显示哪个入口、播放键启动哪个：补丁副本时「补丁 Desktop」才出现在侧栏。
-  const claudeDelivery = useClaudeEnhance()?.delivery ?? null;
   const [settingsQuery, setSettingsQuery] = useState("");
   // 收起了页面列表的 Agent：再点一次当前 Agent 收起 / 展开它下面的页面（#2913）。切到别的 Agent 时清掉。
   const [collapsedAgent, setCollapsedAgent] = useState<string | null>(null);
@@ -267,15 +254,13 @@ export function AppSidebar({
   }
 
   // 主模式的入口：每项对应一条路由，match 里的路由都算选中（用量的两个页签、MCP 与 Skills 的两个胶囊）。
-  // 第一组是首页、总览（实时拓扑与最近请求）、MCP 与 Skills、Computer Use（仅 macOS）、会话、用量、本地服务。万物皆拓展按 Agent 拆开，在 Codex / Claude Desktop 各自的页签里。
+  // 第一组是应用级页面，Codex 专属页面跟在下方。
   type SideEntry = { key: string; route: Route; label: string; icon: LucideIcon; match: Route[]; tour?: string };
   // 用量也记直连代理的请求，不算网关专属。
   const general: SideEntry[] = [
     { key: "home", route: "home", label: t("首页"), icon: House, match: ["home"] },
     { key: "hub", route: "hub", label: t("总览"), icon: LayoutDashboard, match: ["hub"] },
     { key: "customize", route: "context", label: t("MCP 与 Skills"), icon: Network, match: customizeRoutes, tour: "management" },
-    // 给任意 Agent 接入 Computer Use：和 MCP 一样跨 Agent，放在主侧栏；它依赖 macOS 版 ChatGPT.app，其他平台不占侧栏位置（⌘K 仍能搜到说明）。
-    ...(computerUseSupported ? [{ key: "computerUse", route: "computerUse" as Route, label: "Computer Use", icon: MousePointerClick, match: ["computerUse" as Route] }] : []),
     { key: "sessions", route: "sessions", label: t("会话"), icon: MessagesSquare, match: ["sessions"] },
     { key: "usage", route: "gatewayUsage", label: t("用量"), icon: BarChart3, match: ["gatewayUsage", "requestLog"] },
     // 本地服务（原「聚合网关」一整组）只占一个入口，页内两个页签（服务与接入、路由）。
@@ -343,8 +328,7 @@ export function AppSidebar({
           {tools.map((tool) => {
             const current = tool.id === activeTool && !onGlobalPage;
             const expanded = current && collapsedAgent !== tool.id;
-            // Claude Code（命令行）与 Claude Desktop 各自独立为一行 Agent。
-            const displayName = tool.id === "claude" ? "Claude Code" : tool.id === "claude-desktop" ? "Claude Desktop" : tool.name;
+            const displayName = tool.name;
             const title = tool.switchable
               ? tf("{0}｜{1}｜{2} 个供应商", [displayName, tool.homeDir || t("未配置目录"), tool.relayCount])
               : tf("{0}｜{1}｜供应商配置尚未接入", [displayName, tool.homeDir || t("未配置目录")]);
@@ -356,7 +340,7 @@ export function AppSidebar({
                 : { tone: "off", label: t("未接入本地服务") };
             return (
               <Fragment key={tool.id}>
-              <div className={`cx-side-agent ${(tool.id === "codex" && tool.switchable) || tool.id === "claude-desktop" ? "has-run" : ""}`.trim()}>
+              <div className={`cx-side-agent ${tool.id === "codex" && tool.switchable ? "has-run" : ""}`.trim()}>
                 <button
                   aria-current={current ? "true" : undefined}
                   aria-expanded={current ? expanded : undefined}
@@ -399,43 +383,12 @@ export function AppSidebar({
                     </button>
                   );
                 })() : null}
-                {tool.id === "claude-desktop" && claudeDelivery === "copy" && !claudeRun.running ? (
-                  // 启动模式是补丁副本：播放键去 Desktop 增强页启动补丁版（要先检测、可能要制作副本），不再启动原版。
-                  <button
-                    aria-label={t("启动补丁版")}
-                    className="cx-side-run"
-                    onClick={() => onOpenAgent("claude-desktop", "claude")}
-                    title={t("到 Desktop 增强页启动补丁版")}
-                    type="button"
-                  >
-                    <Play aria-hidden="true" />
-                  </button>
-                ) : tool.id === "claude-desktop" ? (() => {
-                  // Claude Desktop 本地模式：和 Codex 行同一套播放键，启动 / 停止本地服务。
-                  const label = claudeRun.running ? t("停止本地服务") : t("启动 Claude Desktop");
-                  return (
-                    <button
-                      aria-label={label}
-                      className="cx-side-run"
-                      data-running={claudeRun.running}
-                      data-unavailable={!claudeRun.running && Boolean(claudeRun.unavailableReason)}
-                      disabled={claudeRun.busy || (!claudeRun.running && Boolean(claudeRun.unavailableReason))}
-                      onClick={claudeRun.running ? claudeRun.onStop : claudeRun.onStart}
-                      title={claudeRun.busy ? t("处理中…") : claudeRun.running ? t("停止本地服务") : claudeRun.unavailableReason ?? t("启动 Claude Desktop")}
-                      type="button"
-                    >
-                      {claudeRun.busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : claudeRun.running ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
-                    </button>
-                  );
-                })() : null}
               </div>
               {/* 当前 Agent 的页面：缩进列在它那一行下面（参照 Cursor 侧栏里仓库下面的会话列表），不再占内容区顶部一排胶囊。
                   每个 Agent 的列表都一直挂着，收起的那些高度为 0：切 Agent、收起 / 展开时才有高度过渡，不是瞬间出现 / 消失。 */}
 {(() => {
             const pages = agentTabGroups(navigationSections, routeTool, tool.id)
-              .flatMap((entry) => entry.routes)
-              // 「补丁 Desktop」的内容在启动模式选补丁副本时直接显示在 Desktop 增强页，侧栏不再单列（⌘K 仍能进；停在那页时照常显示）。
-              .filter((routeId) => routeId !== "claudePatch" || route === "claudePatch");
+              .flatMap((entry) => entry.routes);
             if (pages.length < 2) return null;
             return (
               <div className="cx-side-subnav-wrap" data-open={expanded} inert={!expanded}>

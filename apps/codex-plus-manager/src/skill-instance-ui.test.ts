@@ -322,7 +322,7 @@ test("an unused managed source reports its status without a name conflict", () =
     onManageSource: () => { opened = true; },
   }));
   const source = elements.find((item) => item.type === "dd" && item.children.includes("C:/managed/alpha"))!;
-  assert.ok(collect(source).some((item) => item.children.includes("未被目录链接引用，内容与安装位置不同；启用到其他 Agent 前需处理")));
+  assert.ok(collect(source).some((item) => item.children.includes("此目录没有链接，内容与安装位置不同。")));
   assert.equal(elements.some((item) => item.props.role === "alert"), false);
   collect(source).find((item) => item.props["aria-label"] === "管理受控源")!.props.onClick();
   assert.equal(opened, true);
@@ -350,8 +350,8 @@ test("different agent variants describe the managed source without hiding real c
       onMatch: () => {}, onRestore: () => {}, onDeleteBackup: () => {}, onUpdate: () => {}, onReaPreview: () => {}, onManageSource: () => {},
     }));
     const source = elements.find((item) => item.type === "dd" && item.children.includes("C:/managed/alpha"))!;
-    const text = conflict ? "未被目录链接引用，内容与安装位置不同；启用到其他 Agent 前需处理"
-      : "受控源与部分 Agent 的独立安装内容不同";
+    const text = conflict ? "此目录没有链接，内容与安装位置不同。"
+      : "受控源与独立安装的内容不同";
     const note = collect(source).find((item) => item.type === "small" && item.children.includes(text));
     assert.ok(note);
     assert.equal(note.props.className, conflict ? "mg-warning" : undefined);

@@ -50,24 +50,6 @@
   cursor: default;
 }
 
-:root .shell .ext-host-switch {
-  flex: none;
-  gap: 4px;
-}
-
-:root .shell .ext-host-switch button {
-  height: 28px;
-  gap: 6px;
-  padding: 0 11px;
-  font-size: 12.5px;
-}
-
-:root .shell .ext-host-switch svg,
-:root .shell .ext-host-switch img {
-  width: 13px;
-  height: 13px;
-}
-
 /* 「对话造拓展」接入后：绿勾提示。 */
 :root .shell .ext-creator[aria-pressed="true"] svg {
   color: hsl(var(--status-success));
@@ -127,8 +109,6 @@
   color: hsl(var(--muted-foreground));
   font-size: 12px;
 }
-
-/* 方案 C：紧凑等高自动封面卡片网格（Codex 拓展 & Claude Desktop 拓展统一） */
 :root .shell .ext-market-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));

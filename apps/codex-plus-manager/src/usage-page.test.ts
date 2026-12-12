@@ -36,7 +36,7 @@ test("用量页：费用并进统计格，明细是带表头的表格，没填�
   assert.doesNotMatch(usage, /gw-usage-cost/);
   assert.match(usage, /gw-usage-row gw-usage-row-head/);
   assert.match(usage, /data-cost=\{anyCost\}/);
-  assert.match(usage, /<AgentShare groups=\{summary\.byAgent\} \/>/);
+  assert.doesNotMatch(usage, /AgentShare|summary\.byAgent|按 Agent/);
   assert.match(usage, /className="gw-bar-empty"/);
   const css = read("GatewayPage.css");
   assert.match(css, /\.shell \.gw-usage-table\[data-cost="false"\] \.gw-usage-row > :nth-child\(7\)/);

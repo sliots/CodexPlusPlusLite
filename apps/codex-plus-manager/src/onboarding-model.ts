@@ -18,19 +18,19 @@ export const TOUR_STEPS: TourStep[] = [
   {
     id: "welcome",
     title: "欢迎使用 Codex++",
-    body: "Codex++ 给 Codex、Claude Code 等 Agent 加上拓展和增强。花半分钟认识一下侧栏。",
+    body: "在侧栏管理 Codex 的供应商、拓展和增强功能。",
   },
   {
     id: "management",
     target: "management",
     title: "MCP、Skills 与会话",
-    body: "同时管理各个 Agent 的 MCP 服务器和 Skills；本地会话、用量也在这一组。",
+    body: "在这里管理 Codex 的 MCP 服务器、Skills、本地会话和用量。",
   },
   {
     id: "agents",
     target: "agents",
-    title: "Agent",
-    body: "每个 Agent 一行，点开后它的页面列在下面：连接与供应商、万物皆拓展（启用内置拓展、安装社区拓展，或在 Codex 对话里说一句就造一个）……想让几个 Agent 共用一份供应商，到侧栏的「本地服务」里配置。",
+    title: "Codex",
+    body: "展开 Codex 即可管理连接与供应商、安装拓展或调整增强设置。",
   },
   {
     id: "palette",

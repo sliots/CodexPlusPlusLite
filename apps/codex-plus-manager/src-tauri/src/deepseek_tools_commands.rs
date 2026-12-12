@@ -1,7 +1,4 @@
-//! 「MCP 与 Skills」里的 DeepSeek 工具：保存 Key 与开放的能力，给出要写进各 Agent 的 MCP 条目。
-//!
-//! 按 Agent 启停复用 MCP 页的通用写入（Codex 走公共配置，Claude / Grok 走各自的文件），
-//! 这里不直接改任何 Agent 的配置。Key 只存在状态目录的私有文件里，返回给界面的只有末四位。
+//! 生成 Codex 使用的 DeepSeek 工具配置。Key 只存在私有文件，界面仅显示末四位。
 
 use std::collections::BTreeMap;
 
@@ -52,10 +49,10 @@ async fn run(
         _ => bail!("不支持的 DeepSeek 工具操作"),
     }
     let config = deepseek_tools::load_config(&state_dir)?;
-    // 各 Agent 里已有的条目若不再指向当前程序（应用挪了位置），界面提示更新。
+    // 只检查 Codex 的启动路径。
     let stale: Vec<&String> = bodies
         .iter()
-        .filter(|(_, body)| !deepseek_tools::entry_is_current(body, &executable, &state_dir))
+        .filter(|(agent, body)| agent.as_str() == "codex" && !deepseek_tools::entry_is_current(body, &executable, &state_dir))
         .map(|(agent, _)| agent)
         .collect();
     Ok(json!({

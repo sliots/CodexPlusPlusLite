@@ -153,12 +153,6 @@ struct Backend {
     _child: tokio::process::Child,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BackendHost {
-    Codex,
-    ClaudeDesktop,
-}
-
 /// 往后台写一条调用最多等多久。
 const BACKEND_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -208,31 +202,16 @@ fn slot_prefix(manager: &UserScriptManager) -> String {
     format!("{}\u{0}", manager.config_path().display())
 }
 
-fn host_slot(manager: &UserScriptManager, key: &str, host: BackendHost) -> String {
-    match host {
-        BackendHost::Codex => slot(manager, key),
-        BackendHost::ClaudeDesktop => format!("claudeDesktop\u{0}{}", slot(manager, key)),
-    }
-}
 static EVENT_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-/// 两个宿主使用同级独立目录，避免 Claude 与合法的 Codex 拓展 id 碰撞。
-fn data_dir(manager: &UserScriptManager, extension: &str, host: BackendHost) -> PathBuf {
+fn data_dir(manager: &UserScriptManager, extension: &str) -> PathBuf {
     manager
         .user_dir()
         .parent()
         .map(std::path::Path::to_path_buf)
         .unwrap_or_else(|| manager.user_dir().to_path_buf())
-        .join(match host {
-            BackendHost::Codex => "extension-data",
-            BackendHost::ClaudeDesktop => "claude-extension-data",
-        })
+        .join("extension-data")
         .join(extension)
-}
-
-/// Claude Desktop 下一个拓展后台的数据目录（交给 claude-local 的注入计划用）。
-pub(crate) fn claude_data_dir(manager: &UserScriptManager, extension: &str) -> PathBuf {
-    data_dir(manager, extension, BackendHost::ClaudeDesktop)
 }
 
 /// 后台脚本路径、修改时间与生效配置的指纹。
@@ -249,20 +228,13 @@ fn fingerprint(script: &std::path::Path, config: &Value) -> String {
 async fn spawn(
     manager: &UserScriptManager,
     (extension, script, config): (String, PathBuf, Value),
-    host: BackendHost,
-    data_override: Option<PathBuf>,
 ) -> anyhow::Result<Backend> {
     let fingerprint = fingerprint(&script, &config);
     let node = crate::extension_node::require_node()?;
-    let data = data_override.unwrap_or_else(|| data_dir(manager, &extension, host));
+    let data = data_dir(manager, &extension);
     std::fs::create_dir_all(&data).with_context(|| format!("无法创建拓展数据目录 {}", data.display()))?;
     let mut command = tokio::process::Command::new(node);
-    // Claude Desktop 的后台用 claude-local 里那份运行器：单独的 ClaudeMom 托管后台时用的也是它，
-    // 后台脚本拿到的 ctx 两边才一样。
-    let runner = match host {
-        BackendHost::Codex => crate::extension_node::with_host_client(RUNNER),
-        BackendHost::ClaudeDesktop => claude_local::extensions::BACKEND_RUNNER_JS.to_string(),
-    };
+    let runner = crate::extension_node::with_host_client(RUNNER);
     command
         .args(["--input-type=module", "-e", &runner])
         .current_dir(&data)
@@ -270,22 +242,14 @@ async fn spawn(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    match host {
-        BackendHost::Codex => set_host_exe_env(&mut command),
-        BackendHost::ClaudeDesktop => {
-            command.env_remove(HOST_EXE_ENV);
-        }
-    }
+    set_host_exe_env(&mut command);
     // Windows 上不能闪出黑色终端窗口。
     #[cfg(windows)]
     command.creation_flags(crate::windows_create_no_window());
     let mut child = command.spawn().context("无法启动拓展后台")?;
     let stdin = Arc::new(Mutex::new(child.stdin.take().context("拓展后台没有 stdin")?));
     let stdout = child.stdout.take().context("拓展后台没有 stdout")?;
-    let mut init = json!({ "script": script, "extension": extension, "config": config, "dataDir": data });
-    if host == BackendHost::ClaudeDesktop {
-        init["host"] = json!("claudeDesktop");
-    }
+    let init = json!({ "script": script, "extension": extension, "config": config, "dataDir": data });
     {
         let mut writer = stdin.lock().await;
         writer.write_all(format!("{init}\n").as_bytes()).await?;
@@ -315,11 +279,7 @@ async fn spawn(
                     let host_stdin = host_stdin.clone();
                     let host_manager = host_manager.clone();
                     tokio::spawn(async move {
-                        let result = if host == BackendHost::ClaudeDesktop {
-                            Err(anyhow::anyhow!("Claude Desktop 后台未开放 Codex 宿主调用"))
-                        } else {
-                            host_call(&message, &host_manager).await
-                        };
+                        let result = host_call(&message, &host_manager).await;
                         let reply = match result {
                             Ok(result) => json!({ "hostReply": host_id, "result": result }),
                             Err(error) => json!({ "hostReply": host_id, "error": format!("{error:#}") }),
@@ -649,10 +609,8 @@ async fn ensure_started(
     key: &str,
     declared: (String, PathBuf, Value),
     wanted: &str,
-    host: BackendHost,
-    data_override: Option<PathBuf>,
 ) -> anyhow::Result<()> {
-    let key = &host_slot(manager, key, host);
+    let key = &slot(manager, key);
     let runtime_id = tokio::runtime::Handle::current().id();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
@@ -680,7 +638,7 @@ async fn ensure_started(
         };
         if starter {
             let _guard = StartingGuard { key: key.to_string(), notify };
-            let backend = spawn(manager, declared, host, data_override).await?;
+            let backend = spawn(manager, declared).await?;
             let mut backends = BACKENDS.lock().await;
             ensure_runtime_accepting_backends(runtime_id)?;
             backends.insert(key.to_string(), backend);
@@ -709,94 +667,21 @@ pub async fn call(
     timeout: Duration,
     instance: Option<&str>,
 ) -> anyhow::Result<Value> {
-    call_for_host(manager, key, method, params, timeout, instance, BackendHost::Codex).await
-}
-
-/// Claude Mods 只调用清单显式声明的方法，后台进程、状态目录和宿主权限均与 Codex 分开。
-pub(crate) async fn call_claude(
-    manager: &UserScriptManager,
-    key: &str,
-    method: &str,
-    params: Value,
-    timeout: Duration,
-    instance: Option<&str>,
-) -> anyhow::Result<Value> {
-    let declared = manager.enabled_claude_extension_backend(key, method, false);
-    call_declared(manager, key, method, params, timeout, instance, BackendHost::ClaudeDesktop, declared, None).await
-}
-
-/// Claude 页面里的拓展脚本调后台：只能调 `claudeDesktop.methods` 里列的方法。
-/// 和 Mods 用的是同一个槽位，所以页面、按钮、工具、事件看到的是同一个后台实例。
-pub async fn call_claude_page(
-    manager: &UserScriptManager,
-    key: &str,
-    method: &str,
-    params: Value,
-    timeout: Duration,
-    instance: Option<&str>,
-) -> anyhow::Result<Value> {
-    let declared = manager.enabled_claude_extension_backend(key, method, true);
-    call_declared(manager, key, method, params, timeout, instance, BackendHost::ClaudeDesktop, declared, None).await
-}
-
-/// claude-local 目录里的拓展包（不在 Codex++ 的拓展目录里）的后台：声明和数据目录由调用方按注入计划给出，
-/// 调用方已经核对过拓展启用着、方法声明过。
-pub(crate) async fn call_claude_local(
-    manager: &UserScriptManager,
-    key: &str,
-    declared: (String, PathBuf, Value),
-    data_dir: PathBuf,
-    method: &str,
-    params: Value,
-    timeout: Duration,
-) -> anyhow::Result<Value> {
-    call_declared(manager, key, method, params, timeout, None, BackendHost::ClaudeDesktop, Ok(declared), Some(data_dir)).await
-}
-
-async fn call_for_host(
-    manager: &UserScriptManager,
-    key: &str,
-    method: &str,
-    params: Value,
-    timeout: Duration,
-    instance: Option<&str>,
-    host: BackendHost,
-) -> anyhow::Result<Value> {
-    // 扫描拓展目录在锁外做。
-    let declared = match host {
-        BackendHost::Codex => declared_backend(manager, key),
-        BackendHost::ClaudeDesktop => manager.enabled_claude_extension_backend(key, method, false),
-    };
-    call_declared(manager, key, method, params, timeout, instance, host, declared, None).await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn call_declared(
-    manager: &UserScriptManager,
-    key: &str,
-    method: &str,
-    params: Value,
-    timeout: Duration,
-    instance: Option<&str>,
-    host: BackendHost,
-    declared: anyhow::Result<(String, PathBuf, Value)>,
-    data_override: Option<PathBuf>,
-) -> anyhow::Result<Value> {
     ensure_runtime_accepting_backends(tokio::runtime::Handle::current().id())?;
     if method.is_empty() || method.len() > 128 {
         anyhow::bail!("方法名无效");
     }
     // 拓展已停用就停掉还在跑的后台。
-    let declared = match declared {
+    let declared = match declared_backend(manager, key) {
         Ok(declared) => declared,
         Err(error) => {
-            BACKENDS.lock().await.remove(&host_slot(manager, key, host));
+            BACKENDS.lock().await.remove(&slot(manager, key));
             return Err(error);
         }
     };
     let wanted = fingerprint(&declared.1, &declared.2);
-    ensure_started(manager, key, declared, &wanted, host, data_override).await?;
-    let key = &host_slot(manager, key, host);
+    ensure_started(manager, key, declared, &wanted).await?;
+    let key = &slot(manager, key);
     let (stdin, request, receiver) = {
         let mut backends = BACKENDS.lock().await;
         let Some(backend) = backends.get_mut(key) else {
@@ -837,9 +722,6 @@ async fn call_declared(
         }
         Ok(Err(_)) => anyhow::bail!("拓展后台没有回应"),
         Err(_) => {
-            if host == BackendHost::ClaudeDesktop {
-                remove_current_backend(key, &stdin).await;
-            }
             anyhow::bail!("调用 {method} 超时");
         }
     }
@@ -858,26 +740,6 @@ async fn remove_current_backend(key: &str, stdin: &Arc<Mutex<tokio::process::Chi
 /// 取走 `since` 之后的事件；没有就最多等 `wait`。后台没起时直接返回空（不为取事件而启动后台）。
 pub async fn events(manager: &UserScriptManager, key: &str, since: u64, wait: Duration) -> Value {
     events_in(&slot(manager, key), since, wait).await
-}
-
-/// Claude Desktop 下一个拓展后台的事件。`since` 为 `None` 表示从队尾开始：只回当前最新的序号，不回放旧事件。
-pub(crate) async fn claude_events(manager: &UserScriptManager, key: &str, since: Option<u64>, wait: Duration) -> Value {
-    let slot = host_slot(manager, key, BackendHost::ClaudeDesktop);
-    let Some(since) = since else {
-        let queue = match BACKENDS.lock().await.get(&slot) {
-            Some(backend) => backend.events.clone(),
-            None => return json!({ "events": [], "next": 0, "running": false }),
-        };
-        let next = queue.lock().await.back().map(|(seq, _)| *seq).unwrap_or(0);
-        return json!({ "events": [], "next": next, "running": true });
-    };
-    events_in(&slot, since, wait).await
-}
-
-/// 只留 `keep` 里的 Claude Desktop 后台（拓展被停用、删除之后调）。
-pub(crate) async fn retain_claude(manager: &UserScriptManager, keep: &std::collections::BTreeSet<String>) {
-    let prefix = format!("claudeDesktop\u{0}{}", slot_prefix(manager));
-    BACKENDS.lock().await.retain(|slot, _| slot.strip_prefix(&prefix).is_none_or(|key| keep.contains(key)));
 }
 
 async fn events_in(key: &str, since: u64, wait: Duration) -> Value {
@@ -920,16 +782,6 @@ async fn latest_seq(manager: &UserScriptManager, key: &str) -> Option<u64> {
 pub async fn stop_all(manager: &UserScriptManager) {
     let prefix = slot_prefix(manager);
     BACKENDS.lock().await.retain(|slot, _| !slot.starts_with(&prefix));
-}
-
-/// Claude MCP 断开时只停止它托管的后台，不影响 Codex 页面的后台。
-pub async fn stop_all_claude(manager: &UserScriptManager) {
-    let prefix = format!("claudeDesktop\u{0}{}", slot_prefix(manager));
-    BACKENDS.lock().await.retain(|slot, _| !slot.starts_with(&prefix));
-}
-
-pub(crate) async fn stop_claude(manager: &UserScriptManager, key: &str) {
-    BACKENDS.lock().await.remove(&host_slot(manager, key, BackendHost::ClaudeDesktop));
 }
 
 /// 停掉一个拓展的后台。给了 `instance` 时，只在最近一次调用也来自它时才停：
@@ -1315,8 +1167,6 @@ mod runtime_backend_tests {
                 key,
                 declared(key),
                 &wanted,
-                BackendHost::Codex,
-                None,
             ))
         };
         start(&retiring, "retiring").unwrap();

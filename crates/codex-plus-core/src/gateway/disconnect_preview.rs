@@ -10,13 +10,10 @@ use anyhow::Context;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::agents::{self, files::AgentStash};
 use super::apply::{self, ApplyContext};
-use super::restore;
 use super::store::{AgentBinding, GatewaySettings, GatewayStore};
 use crate::settings::{BackendSettings, SettingsStore};
 use crate::tools::ToolId;
-use crate::tools::claude::ClaudeContext;
 
 const MAX_SOURCE_BYTES: u64 = 16 * 1024 * 1024;
 /// 参与逐行 diff 的单侧最大行数；超过则不做 LCS，按整体删除 + 新增展示。
@@ -179,6 +176,7 @@ pub fn preview(
     settings: &BackendSettings,
     agent: &ToolId,
 ) -> anyhow::Result<DisconnectPreview> {
+    ctx.gateway.check_agent(agent)?;
     let mut result = DisconnectPreview {
         agent: agent.as_str().to_string(),
         preview_token: String::new(),
@@ -205,25 +203,17 @@ pub fn preview(
         .and_then(|gateway| gateway.binding(agent))
         .cloned();
     if gateway.is_some() && binding.is_none() && !apply::agent_points_at_gateway(ctx, agent) {
-        collect_agent_sources(ctx, agent, &mut sources)?;
-    } else if let Some(spec) = agents::spec(agent.as_str()) {
-        generic_preview(ctx, spec, &mut sources, &mut result)?;
-    } else if matches!(agent, ToolId::Claude | ToolId::Grok | ToolId::Codex) {
+        collect_agent_sources(ctx, &mut sources)?;
+    } else {
         native_preview(
             ctx,
             settings,
-            agent,
             binding.as_ref().unwrap_or(&AgentBinding::default()),
             gateway.as_ref(),
             settings_bytes.as_deref(),
             &mut sources,
             &mut result,
         )?;
-    } else {
-        result.can_disconnect = false;
-        result
-            .warnings
-            .push("该 Agent 没有可用的断开适配器。".into());
     }
     if !sources.unchanged()?
         || settings_bytes
@@ -240,100 +230,24 @@ pub fn preview(
 
 fn collect_agent_sources(
     ctx: &ApplyContext,
-    agent: &ToolId,
     sources: &mut Sources,
 ) -> anyhow::Result<()> {
-    match agent {
-        ToolId::Claude => {
-            sources.read(&ctx.claude.store_path)?;
-            sources.read(&ctx.claude.claude_home.join("settings.json"))?;
-            sources.read(&ctx.backup_root.join("claude-before-gateway.json"))?;
-        }
-        ToolId::Grok => {
-            sources.read(&ctx.grok_home.join("config.toml"))?;
-            sources.read(&ctx.backup_root.join("grok-before-gateway.json"))?;
-        }
-        ToolId::Codex => {
-            sources.read(&ctx.codex_home.join("config.toml"))?;
-            sources.read(&ctx.codex_home.join("auth.json"))?;
-            sources.read(&ctx.backup_root.join("codex-before-gateway.json"))?;
-        }
-        other => {
-            if let Some(spec) = agents::spec(other.as_str()) {
-                let path = agents::connect::stash_path(ctx, spec.id);
-                let saved = sources.read(&path)?;
-                sources.read(&(spec.config_path)(&ctx.agent_env))?;
-                if let Some(saved) = saved
-                    .as_deref()
-                    .and_then(|text| serde_json::from_str::<AgentStash>(text).ok())
-                {
-                    for path in saved.files.keys() {
-                        sources.read(path)?;
-                    }
-                }
-            }
-        }
-    }
+    sources.read(&ctx.codex_home.join("config.toml"))?;
+    sources.read(&ctx.codex_home.join("auth.json"))?;
+    sources.read(&ctx.backup_root.join("codex-before-gateway.json"))?;
     Ok(())
 }
 
-fn generic_preview(
-    ctx: &ApplyContext,
-    spec: &agents::AgentSpec,
-    sources: &mut Sources,
-    result: &mut DisconnectPreview,
-) -> anyhow::Result<()> {
-    collect_agent_sources(ctx, &ToolId::Unknown(spec.id.into()), sources)?;
-    let stash_path = agents::connect::stash_path(ctx, spec.id);
-    let saved = sources.read(&stash_path)?;
-    let Some(saved) = saved
-        .as_deref()
-        .and_then(|text| serde_json::from_str::<AgentStash>(text).ok())
-    else {
-        if agents::connect::points_at_gateway(ctx, spec) {
-            result.can_disconnect = false;
-            result
-                .warnings
-                .push("配置仍指向本地服务，但恢复存档缺失或损坏；未提供不完整的断开预览。".into());
-        }
-        return Ok(());
-    };
-    if !agents::connect::points_at_gateway(ctx, spec) {
-        result
-            .warnings
-            .push("配置已由其他工具改走；断开只清理本地服务记录，不覆盖当前配置。".into());
-        return Ok(());
-    }
-    for (path, record) in &saved.files {
-        let before = sources.read(path)?;
-        let after = match agents::files::restored_text(record, before.as_deref()) {
-            Ok(after) => after,
-            Err(_) => {
-                result.can_disconnect = false;
-                result.files.clear();
-                result
-                    .warnings
-                    .push("恢复存档无法与当前配置安全合并；请先检查配置语法后重新预览。".into());
-                return Ok(());
-            }
-        };
-        add_file(result, path, before.as_deref(), after.as_deref());
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
 fn native_preview(
     ctx: &ApplyContext,
     settings: &BackendSettings,
-    agent: &ToolId,
     binding: &AgentBinding,
     gateway: Option<&GatewaySettings>,
     settings_bytes: Option<&[u8]>,
     sources: &mut Sources,
     result: &mut DisconnectPreview,
 ) -> anyhow::Result<()> {
-    collect_agent_sources(ctx, agent, sources)?;
+    collect_agent_sources(ctx, sources)?;
     if gateway.is_none() {
         result.can_disconnect = false;
         result
@@ -341,114 +255,39 @@ fn native_preview(
             .push("本地服务状态无法读取；无法在隔离环境中精确预演此次还原。".into());
         return Ok(());
     }
-    if *agent != ToolId::Codex && super::drift::check(ctx, agent).is_some() {
-        let recorded = match agent {
-            ToolId::Claude => apply::agent_points_at_gateway(ctx, agent),
-            ToolId::Grok => ctx.backup_root.join("grok-before-gateway.json").exists(),
-            _ => false,
-        };
-        if recorded {
-            result
-                .warnings
-                .push("配置已由其他工具改走；断开只清理本地服务记录，不覆盖当前配置。".into());
-            return Ok(());
-        }
-    }
-    if *agent == ToolId::Grok
-        && apply::agent_points_at_gateway(ctx, agent)
-        && sources
-            .files
-            .get(&ctx.backup_root.join("grok-before-gateway.json"))
-            .and_then(Option::as_deref)
-            .and_then(|bytes| serde_json::from_slice::<restore::FileStash>(bytes).ok())
-            .is_none()
-        && settings
-            .tools
-            .get(&ToolId::Grok)
-            .and_then(crate::tools::grok::active_grok_profile)
-            .is_none_or(|profile| {
-                crate::tools::grok::parse_grok_model_list(&profile.model_list).is_empty()
-            })
-    {
-        result.can_disconnect = false;
-        result.warnings.push(
-            "Grok 仍连接本地服务，但没有可用的恢复存档，当前供应商也没有模型；请在 Grok 供应商页添加并应用一个直连供应商后再断开。".into(),
-        );
-        return Ok(());
-    }
     let sandbox = Sandbox::new()?;
     let copied = sandbox.context(ctx)?;
-    for (source, target) in [
-        (&ctx.gateway.path, copied.gateway.path.clone()),
-        (&ctx.claude.store_path, copied.claude.store_path.clone()),
-    ] {
-        if let Some(bytes) = sources.files.get(source).and_then(Option::as_deref) {
-            sandbox.write(&target, bytes)?;
-        }
+    if let Some(bytes) = sources.files.get(&ctx.gateway.path).and_then(Option::as_deref) {
+        sandbox.write(&copied.gateway.path, bytes)?;
     }
     if let Some(bytes) = settings_bytes {
         sandbox.write(&sandbox.root.join("settings.json"), bytes)?;
     }
-    let live_files = match agent {
-        ToolId::Claude => vec![(
-            ctx.claude.claude_home.join("settings.json"),
-            copied.claude.claude_home.join("settings.json"),
-        )],
-        ToolId::Grok => vec![(
-            ctx.grok_home.join("config.toml"),
-            copied.grok_home.join("config.toml"),
-        )],
-        ToolId::Codex => vec![
-            (
-                ctx.codex_home.join("config.toml"),
-                copied.codex_home.join("config.toml"),
-            ),
-            (
-                ctx.codex_home.join("auth.json"),
-                copied.codex_home.join("auth.json"),
-            ),
-        ],
-        _ => Vec::new(),
-    };
+    let live_files = ["config.toml", "auth.json"].map(|name| {
+        (ctx.codex_home.join(name), copied.codex_home.join(name))
+    });
     for (source, target) in &live_files {
         if let Some(bytes) = sources.files.get(source).and_then(Option::as_deref) {
             sandbox.write(target, bytes)?;
         }
     }
-    let stash_name = format!("{}-before-gateway.json", agent.as_str());
+    let stash_name = "codex-before-gateway.json";
     if let Some(bytes) = sources
         .files
-        .get(&ctx.backup_root.join(&stash_name))
+        .get(&ctx.backup_root.join(stash_name))
         .and_then(Option::as_deref)
     {
-        sandbox.write(&copied.backup_root.join(&stash_name), bytes)?;
+        sandbox.write(&copied.backup_root.join(stash_name), bytes)?;
     }
-    let projected = if *agent == ToolId::Codex {
-        apply::return_lent_login(&copied.gateway, &copied.codex_home)
-            .and_then(|_| apply::preview_codex_stashed_restore(&copied, binding))
-    } else {
-        apply::disable_binding(&copied, settings, agent)
-            .map(|_| {
-                Some(
-                    live_files
-                        .iter()
-                        .map(|(_, path)| {
-                            restore::read_optional(path).map(|text| (path.clone(), text))
-                        })
-                        .collect::<anyhow::Result<Vec<_>>>(),
-                )
-            })
-            .and_then(|files| files.transpose())
-    };
+    let projected = apply::return_lent_login(&copied.gateway, &copied.codex_home)
+        .and_then(|_| apply::preview_codex_stashed_restore(&copied, binding));
     let projected = match projected {
         Ok(Some(files)) => files,
         _ => {
             result.can_disconnect = false;
             // Codex 的存档投影给不出结果（没存档、要切回聚合供应商、存档损坏）时，真实断开
             // 走的是完整切换到直连供应商：在隔离副本里跑同一套切换，把结果文件读回来做 diff。
-            let full_switch = (*agent == ToolId::Codex)
-                .then(|| codex_full_switch_target(settings, binding))
-                .flatten();
+            let full_switch = codex_full_switch_target(settings, binding);
             match full_switch {
                 Some(target) => {
                     result.full_switch = Some(target);
@@ -486,7 +325,7 @@ fn native_preview(
                         ),
                     }
                 }
-                None if *agent == ToolId::Codex && settings.active_relay_id == apply::CODEX_GATEWAY_RELAY_ID => {
+                None if settings.active_relay_id == apply::CODEX_GATEWAY_RELAY_ID => {
                     result.needs_direct_provider = true;
                     result.warnings.push("Codex 的直连模式里没有别的供应商可切回：先在「连接与供应商」里添加一个直连供应商。".into());
                 }
@@ -504,9 +343,7 @@ fn native_preview(
             add_file(result, path, before.as_deref(), after.as_deref());
         }
     }
-    if *agent == ToolId::Codex {
-        result.warnings.push("Codex 配置按实时恢复存档计算；正式断开仍需成功切换直连供应商，并更新模型目录、应用状态和备份。供应商校验或写入失败时会中止断开。".into());
-    }
+    result.warnings.push("Codex 配置按实时恢复存档计算；正式断开仍需成功切换直连供应商，并更新模型目录、应用状态和备份。供应商校验或写入失败时会中止断开。".into());
     Ok(())
 }
 
@@ -683,34 +520,29 @@ impl Sandbox {
             "codexplus-disconnect-preview-{}",
             uuid::Uuid::new_v4()
         ));
-        let mut builder = fs::DirBuilder::new();
+        let builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let builder = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut builder = builder;
             builder.mode(0o700);
-        }
+            builder
+        };
         builder.create(&root).context("无法创建私有断开预演目录")?;
         Ok(Self { root })
     }
 
     fn context(&self, source: &ApplyContext) -> anyhow::Result<ApplyContext> {
         let path = |name| self.root.join(name);
-        for name in ["claude", "codex", "grok", "backups", "home"] {
+        for name in ["codex", "backups"] {
             fs::create_dir(path(name))?;
         }
         Ok(ApplyContext {
-            gateway: GatewayStore::at(path("gateway.json")),
-            claude: ClaudeContext {
-                store_path: path("claude-providers.json"),
-                claude_home: path("claude"),
-                backup_root: path("backups"),
-            },
+            gateway: GatewayStore::codex_at(path("gateway.json")),
             codex_home: path("codex"),
-            grok_home: path("grok"),
             settings: SettingsStore::new(path("settings.json")),
             backup_root: path("backups"),
             port: source.port,
-            agent_env: agents::AgentEnv::at(path("home")),
         })
     }
 
@@ -754,7 +586,7 @@ impl Drop for Sandbox {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gateway::agents::files::{AgentStash, FileSet};
+    use crate::gateway::restore;
     use crate::gateway::apply::{ProviderInput, create_provider, enable_binding};
     use crate::settings::{RelayMode, RelayProtocol};
     use serde_json::{Value, json};
@@ -769,21 +601,12 @@ mod tests {
         let state = temp.path().join("state");
         let ctx = ApplyContext {
             gateway: GatewayStore::at(state.join("gateway.json")),
-            claude: ClaudeContext {
-                store_path: state.join("claude-providers.json"),
-                claude_home: temp.path().join("claude"),
-                backup_root: state.join("backups"),
-            },
             codex_home: temp.path().join("codex"),
-            grok_home: temp.path().join("grok"),
             settings: SettingsStore::new(state.join("settings.json")),
             backup_root: state.join("backups"),
             port: 57491,
-            agent_env: agents::AgentEnv::at(temp.path().join("home")),
         };
-        for home in [&ctx.claude.claude_home, &ctx.codex_home, &ctx.grok_home] {
-            fs::create_dir_all(home).unwrap();
-        }
+        fs::create_dir_all(&ctx.codex_home).unwrap();
         create_provider(
             &ctx.gateway,
             &ProviderInput {
@@ -838,275 +661,14 @@ mod tests {
         files
     }
 
-    fn generic(fixture: &Fixture, before: Option<&str>) -> PathBuf {
-        let ctx = &fixture.ctx;
-        let spec = agents::spec("opencode").unwrap();
-        let path = (spec.config_path)(&ctx.agent_env);
-        if let Some(before) = before {
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(&path, before).unwrap();
-        }
-        let mut files = FileSet::new();
-        let root = files.json(&path).unwrap();
-        root.insert("model".into(), json!("gateway"));
-        root.insert(
-            "provider".into(),
-            json!({
-                "codexplus": {
-                    "baseURL": "http://127.0.0.1:57491/gw/opencode/v1",
-                    "apiKey": "fake-client-secret"
-                }
-            }),
-        );
-        let mut saved = AgentStash::default();
-        for change in files.changes().unwrap() {
-            saved.record(&change).unwrap();
-            agents::files::write_file(&change.path, change.after.as_deref()).unwrap();
-        }
-        restore::save_stash(&agents::connect::stash_path(ctx, spec.id), &saved).unwrap();
-        ctx.gateway
-            .update(|gateway| {
-                gateway.bindings.insert("opencode".into(), binding());
-                Ok(())
-            })
-            .unwrap();
-        path
-    }
-
     #[test]
-    fn generic_preview_matches_restore_without_writing_and_shows_all_values() {
+    fn disabled_clients_cannot_preview_or_change_files() {
         let fixture = fixture();
-        let before = "{\n // fake-comment-secret\n \"model\": \"mine\",\n \"apiKey\": \"fake-original-secret\",\n \"baseURL\": \"https://user:fake-url-secret@example.test/v1?token=fake-query-secret\",\n \"fake-field-secret\": \"fake-unknown-secret\"\n}\n";
-        let path = generic(&fixture, Some(before));
-        let snapshot_before = snapshot(fixture.temp.path());
-        let result = preview(
-            &fixture.ctx,
-            &BackendSettings::default(),
-            &ToolId::Unknown("opencode".into()),
-        )
-        .unwrap();
-        assert!(result.can_disconnect);
-        assert_eq!(result.files.len(), 1);
-        assert_eq!(result.files[0].kind, DisconnectFileKind::Modify);
-        assert_eq!(snapshot(fixture.temp.path()), snapshot_before);
-        let encoded = serde_json::to_string(&result).unwrap();
-        // 文件原文差异：当前值与还原值（含注释）都展示。
-        for shown in [
-            "fake-comment-secret",
-            "fake-original-secret",
-            "fake-url-secret",
-            "fake-query-secret",
-            "fake-field-secret",
-            "fake-unknown-secret",
-            "fake-client-secret",
-        ] {
-            assert!(encoded.contains(shown), "diff 应展示 {shown}");
-        }
-        // 网关内部的供应商密钥不写入 Agent 配置，不属于文件 diff。
-        assert!(!encoded.contains("fake-provider-secret"));
-        assert!(!encoded.contains("fingerprint"));
-        assert!(!encoded.contains(&result.fingerprint));
-        let current = fs::read_to_string(&path).unwrap();
-        apply::disable_binding(
-            &fixture.ctx,
-            &BackendSettings::default(),
-            &ToolId::Unknown("opencode".into()),
-        )
-        .unwrap();
-        let actual = fs::read_to_string(&path).unwrap();
-        assert_eq!(actual, before);
-        assert_eq!(
-            result.files[0].diff,
-            text_diff(Some(&current), Some(&actual))
-        );
-    }
-
-    #[test]
-    fn created_config_is_previewed_as_removal_and_fingerprint_tracks_unchanged_fields() {
-        let fixture = fixture();
-        let path = generic(&fixture, None);
-        let agent = ToolId::Unknown("opencode".into());
-        let first = preview(&fixture.ctx, &BackendSettings::default(), &agent).unwrap();
-        assert_eq!(first.files[0].kind, DisconnectFileKind::Remove);
-        let mut current = fs::read_to_string(&path).unwrap();
-        current = current.replace('{', "{ /* fake-new-comment */");
-        fs::write(&path, current).unwrap();
-        let second = preview(&fixture.ctx, &BackendSettings::default(), &agent).unwrap();
-        assert_ne!(first.fingerprint, second.fingerprint);
-        assert_eq!(second.files[0].kind, DisconnectFileKind::Modify);
-        assert!(second.files[0].diff.contains("fake-new-comment"));
-    }
-
-    #[test]
-    fn generic_drift_preserves_the_new_configuration() {
-        let fixture = fixture();
-        let path = generic(&fixture, Some("{\"model\":\"mine\"}"));
-        fs::write(&path, "{\"baseURL\":\"https://another.test/v1\"}").unwrap();
         let before = snapshot(fixture.temp.path());
-        let result = preview(
-            &fixture.ctx,
-            &BackendSettings::default(),
-            &ToolId::Unknown("opencode".into()),
-        )
-        .unwrap();
-        assert!(result.can_disconnect);
-        assert!(result.files.is_empty());
-        assert!(
-            result
-                .warnings
-                .iter()
-                .any(|warning| warning.contains("其他工具"))
-        );
+        for agent in [ToolId::Claude, ToolId::Grok, ToolId::Unknown("opencode".into())] {
+            assert!(preview(&fixture.ctx, &BackendSettings::default(), &agent).is_err());
+        }
         assert_eq!(snapshot(fixture.temp.path()), before);
-    }
-
-    #[test]
-    fn malformed_config_cannot_produce_a_partial_or_secret_bearing_preview() {
-        let fixture = fixture();
-        let path = generic(&fixture, None);
-        fs::write(&path, "not-json fake-parse-secret /gw/opencode").unwrap();
-        let result = preview(
-            &fixture.ctx,
-            &BackendSettings::default(),
-            &ToolId::Unknown("opencode".into()),
-        )
-        .unwrap();
-        assert!(!result.can_disconnect);
-        assert!(result.files.is_empty());
-        assert!(
-            !serde_json::to_string(&result)
-                .unwrap()
-                .contains("fake-parse-secret")
-        );
-    }
-
-    #[test]
-    fn claude_and_grok_preview_match_real_disconnect_without_touching_live_files() {
-        for agent in [ToolId::Claude, ToolId::Grok] {
-            let fixture = fixture();
-            let path = match agent {
-                ToolId::Claude => {
-                    let path = fixture.ctx.claude.claude_home.join("settings.json");
-                    fs::write(
-                        &path,
-                        "{\"env\":{\"ANTHROPIC_BASE_URL\":\"https://direct.test\",\"ANTHROPIC_AUTH_TOKEN\":\"fake-native-secret\"},\"permissions\":{\"deny\":[\"Bash(rm)\"]}}",
-                    )
-                    .unwrap();
-                    path
-                }
-                ToolId::Grok => {
-                    let path = fixture.ctx.grok_home.join("config.toml");
-                    fs::write(
-                        &path,
-                        "[ui]\nyolo = false\n[models]\ndefault = \"own\"\n[model.own]\nmodel = \"own\"\nbase_url = \"https://direct.test/v1\"\napi_key = \"fake-native-secret\"\napi_backend = \"responses\"\n",
-                    )
-                    .unwrap();
-                    path
-                }
-                _ => unreachable!(),
-            };
-            enable_binding(&fixture.ctx, &agent, binding()).unwrap();
-            let current = fs::read_to_string(&path).unwrap();
-            let before = snapshot(fixture.temp.path());
-            let result = preview(&fixture.ctx, &BackendSettings::default(), &agent).unwrap();
-            assert!(result.can_disconnect, "{:?}", result.warnings);
-            assert_eq!(snapshot(fixture.temp.path()), before);
-            assert!(
-                serde_json::to_string(&result)
-                    .unwrap()
-                    .contains("fake-native-secret")
-            );
-            apply::disable_binding(&fixture.ctx, &BackendSettings::default(), &agent).unwrap();
-            let actual = restore::read_optional(&path).unwrap();
-            assert_eq!(result.files.len(), 1);
-            assert_eq!(
-                result.files[0].diff,
-                text_diff(Some(&current), actual.as_deref())
-            );
-        }
-    }
-
-    #[test]
-    fn grok_without_stash_or_direct_models_explains_the_missing_target_without_writing() {
-        for saved in [None, Some("not-json fake-stash-secret")] {
-            let fixture = fixture();
-            let path = fixture.ctx.grok_home.join("config.toml");
-            fs::write(
-                &path,
-                "[model.gateway]\nbase_url = \"http://127.0.0.1:57491/gw/grok/v1\"\napi_key = \"fake-live-secret\"\n",
-            )
-            .unwrap();
-            fixture
-                .ctx
-                .gateway
-                .update(|gateway| {
-                    gateway.bindings.insert("grok".into(), binding());
-                    Ok(())
-                })
-                .unwrap();
-            if let Some(saved) = saved {
-                fs::create_dir_all(&fixture.ctx.backup_root).unwrap();
-                fs::write(
-                    fixture.ctx.backup_root.join("grok-before-gateway.json"),
-                    saved,
-                )
-                .unwrap();
-            }
-            let mut settings = BackendSettings::default();
-            settings.tools.insert(
-                ToolId::Grok,
-                crate::tools::ToolConfig {
-                    relay_profiles: vec![crate::settings::RelayProfile {
-                        id: "empty-models".into(),
-                        model_list: String::new(),
-                        api_key: "fake-profile-secret".into(),
-                        ..crate::settings::RelayProfile::default()
-                    }],
-                    active_relay_id: "empty-models".into(),
-                    ..crate::tools::ToolConfig::default()
-                },
-            );
-            fixture.ctx.settings.save(&settings).unwrap();
-            let before = snapshot(fixture.temp.path());
-            let result = preview(&fixture.ctx, &settings, &ToolId::Grok).unwrap();
-            assert!(!result.can_disconnect);
-            assert!(result.files.is_empty());
-            assert!(result.warnings.iter().any(|warning| {
-                warning.contains("Grok 供应商页添加并应用一个直连供应商")
-            }));
-            assert!(
-                !result
-                    .warnings
-                    .iter()
-                    .any(|warning| warning.contains("隔离预演未能完成"))
-            );
-            let encoded = serde_json::to_string(&result).unwrap();
-            for secret in [
-                "fake-stash-secret",
-                "fake-live-secret",
-                "fake-profile-secret",
-            ] {
-                assert!(!encoded.contains(secret));
-            }
-            assert_eq!(snapshot(fixture.temp.path()), before);
-
-            fs::write(
-                &path,
-                "[model.direct]\nbase_url = \"https://direct.test/v1\"\napi_key = \"fake-live-secret\"\n",
-            )
-            .unwrap();
-            let before = snapshot(fixture.temp.path());
-            let direct = preview(&fixture.ctx, &settings, &ToolId::Grok).unwrap();
-            assert!(direct.can_disconnect);
-            assert!(direct.files.is_empty());
-            assert!(
-                !direct
-                    .warnings
-                    .iter()
-                    .any(|warning| warning.contains("Grok 供应商页添加并应用一个直连供应商"))
-            );
-            assert_eq!(snapshot(fixture.temp.path()), before);
-        }
     }
 
     fn codex_direct(ctx: &ApplyContext) {
@@ -1371,7 +933,8 @@ mod tests {
     fn fingerprint_rejects_same_content_when_a_config_symlink_changes_target() {
         use std::os::unix::fs::symlink;
         let fixture = fixture();
-        let path = generic(&fixture, Some("{\"model\":\"mine\"}"));
+        let path = fixture.ctx.codex_home.join("config.toml");
+        fs::write(&path, "model = \"mine\"\n").unwrap();
         let content = fs::read(&path).unwrap();
         let first = fixture.temp.path().join("first.json");
         let second = fixture.temp.path().join("second.json");
@@ -1379,7 +942,7 @@ mod tests {
         fs::write(&second, &content).unwrap();
         fs::remove_file(&path).unwrap();
         symlink(&first, &path).unwrap();
-        let agent = ToolId::Unknown("opencode".into());
+        let agent = ToolId::Codex;
         let original = preview(&fixture.ctx, &BackendSettings::default(), &agent).unwrap();
         fs::remove_file(&path).unwrap();
         symlink(&second, &path).unwrap();

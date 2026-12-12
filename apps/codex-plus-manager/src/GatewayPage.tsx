@@ -1,4 +1,4 @@
-/** 本地网关：让 Claude Code、Grok 经 Codex++ 使用统一的共享供应商，支持多 Key 轮换与模型组。 */
+/** Codex 本地网关，支持共享供应商、多 Key 轮换与模型组。 */
 import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { closestCenter, DndContext, KeyboardSensor, pointerWithin, PointerSensor, useSensor, useSensors, type CollisionDetection, type DragEndEvent } from "@dnd-kit/core";
@@ -51,7 +51,6 @@ import {
   parseGatewayPort,
   shortProviderName,
   payloadForGroupEditor,
-  type AgentGroupsView,
 } from "./gateway-model";
 import { AgentsView, Floating, ModelList, type CodexRunControls } from "./GatewayAgents";
 import { AppSelect } from "./AppSelect";
@@ -167,7 +166,7 @@ export function GatewayPage({
         {payload && !payload.helperRunning && payload.agents.some((agent) => agent.enabled) ? (
           <div className="gw-alert" role="alert">
             <AlertTriangle className="h-4 w-4" />
-            <span>{t("Codex++ 本地服务当前没有运行，走本地服务的 Agent 会连不上。")}</span>
+            <span>{t("本地服务尚未运行，Codex 暂时无法通过网关连接。")}</span>
             <button
               className="cx-secondary gw-alert-action"
               disabled={busy !== null}
@@ -215,13 +214,11 @@ function RoutingView({ payload, busy, run, view, onManageProviders }: { payload:
 
 function RoutingSettings({ payload, busy, run, onManageProviders }: { payload: GatewayPayload | null; busy: string | null; run: Run; onManageProviders?: () => void }) {
   const [editing, setEditing] = useState<GatewayGroupEntry | "new" | null>(null);
-  // 搜索词、选中的 Agent 和自动组的展开状态在切换页签后保留。
+  // 保留搜索词和自动组的展开状态。
   const [query, setQuery] = useGatewayViewState("routing.query", "");
-  // 路由组按 Agent 各自一份（#2972）：已接入的 Agent 排在前面，默认选第一个。旧版后端没有 agentGroups 时不分 Agent。
-  const [agentPick, setAgentPick] = useGatewayViewState("routing.agent", "");
-  const agentViews = payload?.agentGroups ?? [];
-  const current = agentViews.find((view) => view.agent === agentPick) ?? agentViews[0] ?? null;
-  const agent = current?.agent;
+  // 旧版共享组在首次保存时由后端复制到 Codex。
+  const agent = "codex";
+  const current = payload?.agentGroups?.find((view) => view.agent === agent);
   const unavailable = current?.unavailable ?? NO_UNAVAILABLE;
   const ownGroups = current?.groups ?? payload?.groups ?? [];
   const autoOn = payload?.gateway.autoModels !== false;
@@ -269,14 +266,6 @@ function RoutingSettings({ payload, busy, run, onManageProviders }: { payload: G
 
   return (
     <>
-      {agentViews.length ? (
-        <RoutingAgentSwitch current={current} onChange={setAgentPick} views={agentViews} />
-      ) : null}
-      {current && !current.customized && ownGroups.length ? (
-        <p className="gw-muted gw-routing-shared-hint">
-          {tf("{0} 还在用各 Agent 共用的那份模型组；第一次修改时会复制一份给它，之后与其它 Agent 互不影响。", [current.name])}
-        </p>
-      ) : null}
       {/* 一行紧凑工具条：有组或正在搜索时显示搜索框；自动建组开关归位到「自动组」标题行右侧。 */}
       <div className="gw-models-toolbar cx-routing-toolbar">
         {hasAnyGroups || query ? (
@@ -330,7 +319,7 @@ function RoutingSettings({ payload, busy, run, onManageProviders }: { payload: G
       {payload ? (
         <SectionLabel
           aside={(
-            <div className="gw-models-auto" title={t("多家都有的模型自动成一个组：Agent 选不带供应商的模型名时走它。关掉后只列出你建的组，不带供应商的模型名按共享供应商的顺序依次尝试。")}>
+            <div className="gw-models-auto" title={t("多家供应商提供同一模型时自动成组。关闭后只显示自建组，未指定供应商的请求会按供应商顺序依次尝试。")}>
               <span>{t("自动建组")}</span>
               <Switch
                 disabled={busy !== null || !payload}
@@ -341,7 +330,7 @@ function RoutingSettings({ payload, busy, run, onManageProviders }: { payload: G
             </div>
           )}
         >
-          <button aria-expanded={autosShown} className="cx-section-toggle" onClick={() => setAutosOpen(!autosShown)} title={t("多家都有的模型自动成组，Agent 选不带供应商的模型名时走它")} type="button">
+          <button aria-expanded={autosShown} className="cx-section-toggle" onClick={() => setAutosOpen(!autosShown)} title={t("自动合并同名模型，按组路由未指定供应商的请求")} type="button">
             <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
             {t("自动组")}
           </button>
@@ -400,44 +389,6 @@ function RoutingSettings({ payload, busy, run, onManageProviders }: { payload: G
 }
 
 const NO_UNAVAILABLE: Record<string, string> = {};
-
-/**
- * 路由页顶部切换 Agent（#2972）：已接入的 Agent 是一排胶囊页签，其余收进「其它 Agent」下拉，保持界面整洁。
- * 选了没接入的 Agent 时，它也临时出现在页签里。
- */
-function RoutingAgentSwitch({ views, current, onChange }: { views: AgentGroupsView[]; current: AgentGroupsView | null; onChange: (agent: string) => void }) {
-  const tabs = views.filter((view) => view.connected || view.agent === current?.agent);
-  const others = views.filter((view) => !tabs.includes(view));
-  return (
-    <div className="gw-routing-agents">
-      <div aria-label={t("按 Agent 编辑模型组")} className="tp-tabs" role="group">
-        {tabs.map((view) => (
-          <button
-            aria-pressed={view.agent === current?.agent}
-            data-active={view.agent === current?.agent}
-            key={view.agent}
-            onClick={() => onChange(view.agent)}
-            title={view.connected ? undefined : t("还没接入本地服务")}
-            type="button"
-          >
-            <AgentGlyph agent={view.agent} />
-            {view.name}
-          </button>
-        ))}
-      </div>
-      {others.length ? (
-        <AppSelect
-          label={t("其它 Agent")}
-          onChange={onChange}
-          options={others.map((view) => ({ value: view.agent, label: view.name, hint: view.customized ? t("没接入，单独配置过模型组") : t("没接入") }))}
-          placeholder={t("其它 Agent")}
-          size="sm"
-          value=""
-        />
-      ) : null}
-    </div>
-  );
-}
 
 /** 组成员（和图像输入模型）在路由页上要显示的东西；`key` 是它们的指纹，卡片据此判断有没有变。 */
 type MemberView = {
@@ -830,7 +781,7 @@ function BatchMemberPicker({ payload, members, onAdd, onManageProviders }: { pay
           <div className="gw-empty">
             {rows.length ? t("没有匹配的模型") : (
               <>
-                <span>{t("还没有可用的供应商，请先到对应 Agent 的「供应商」页添加。")}</span>
+                <span>{t("请先在「连接与供应商」中添加供应商。")}</span>
                 {onManageProviders ? (
                   <button className="cx-secondary" onClick={onManageProviders} type="button">{t("前往添加供应商")}</button>
                 ) : null}
@@ -1194,7 +1145,7 @@ function GatewayPortRow({ notify }: { notify: Notify }) {
         return;
       }
       accept(result);
-      await notify(t("本地服务端口已保存"), t("完全退出 Codex++（含托盘）后重新打开生效；走本地服务的 Agent 会在启动时改到新端口，没跟上的在「Agent 接入」里重新接入一次。"), "ok");
+      await notify(t("本地服务端口已保存"), t("完全退出 Codex++（含托盘）并重新打开。若 Codex 仍在使用旧端口，请在「服务与接入」中重新连接。"), "ok");
     } catch (error) {
       await notify(t("调用失败"), String(error), "failed");
     } finally {
@@ -1206,14 +1157,14 @@ function GatewayPortRow({ notify }: { notify: Notify }) {
     : invalid
       ? tf("端口要在 {0}–{1} 之间。", [MIN_GATEWAY_PORT, MAX_GATEWAY_PORT])
       : info.restartRequired && info.runningPort
-        ? tf("已改为 {0}，当前仍在 {1} 上监听：需要重启 Codex++ 并重新接入 Agent 后生效。", [info.configuredPort, info.runningPort])
-        : tf("和其它程序端口冲突时换一个（默认 {0}）。保存后需要重启 Codex++ 并重新接入 Agent 后生效。", [info.defaultPort]);
+        ? tf("已改为 {0}，当前仍在监听 {1}。请重启 Codex++ 并重新连接 Codex。", [info.configuredPort, info.runningPort])
+        : tf("端口冲突时可修改默认值 {0}。保存后请重启 Codex++ 并重新连接 Codex。", [info.defaultPort]);
   return (
     <CxRow
       badges={info.restartRequired ? <CxBadge tone="warn">{t("待重启")}</CxBadge> : null}
       detail={detail}
       title={t("本地服务端口")}
-      tooltip={t("Agent 配置里写的是这个端口。保存时会检测端口是否被占用；旧端口会被记住，旧配置里的地址仍认作 Codex++ 的地址。")}
+      tooltip={t("保存前会检查端口是否可用，旧端口仍可用于识别已有的 Codex 配置。")}
     >
       <Input
         aria-invalid={invalid || undefined}
@@ -1262,7 +1213,6 @@ function GatewayView({
   const disableOnAuthError = payload.gateway.keyPolicy.disableOnAuthError !== false;
   const restoreOnExit = payload.gateway.restoreOnExit;
   const modelSuffix = payload.gateway.modelSuffix !== false;
-  const localDiscovery = payload.gateway.localLoginDiscovery === true;
   const responsesWebsocket = payload.gateway.responsesWebsocket === true;
   const websocketHint = t("Codex 与 Codex++ 之间改用 WebSocket 长连接，延迟更低。只建议上游是 ChatGPT 官方账号或 OpenAI API 时打开；第三方中转常不保留连接内的上下文，会导致工具调用后丢上下文。关着时走 HTTP，与 2.6 一致。新连接生效。");
   const subagentFollow = payload.gateway.subagentModelFollowRequest === true;
@@ -1325,15 +1275,12 @@ function GatewayView({
     ? t("上游返回 401/403 认证错误时自动停用该 Key，直到更换 Key 或手动重置；适合多 Key 池快速避开失效密钥。")
     : t("401/403 认证错误不再停用 Key，仅短冷却 10 秒后自动恢复；适合自建中转偶发鉴权报错。");
   const restoreHint = restoreOnExit
-    ? t("本地服务只在 Codex++ 运行时可用。退出时把 Agent 切回直连，下次启动再自动指回本地服务。")
-    : t("Agent 一直指着本地服务：退出 Codex++ 后连不上，再打开就恢复。安装更新前照样会切回直连。");
+    ? t("退出 Codex++ 时将 Codex 切回直连，下次启动时重新连接本地服务。")
+    : t("退出 Codex++ 后本地服务将停止，重新打开即可恢复连接。");
   const suffixHint = modelSuffix
     ? t("多家都有的模型，在 Codex 的模型列表和输入框里显示成「GPT-6 Astra（ChatGPT Pro）」，自动组显示「（自动）」。")
     : t("只显示模型名「GPT-6 Astra」，看不出是哪一家；Codex 选择器里仍按供应商分组。");
-  const discoveryHint = localDiscovery
-    ? t("读取 Kiro、Cursor、Gemini CLI、Devin、Droid、Command Code 本机的登录文件，供应商页提示可以导入；不读钥匙串，导入前不会加进共享供应商。")
-    : t("关着时不读其它客户端的登录文件。打开后，本机已登录的 Kiro、Cursor 等账号会在供应商页提示导入。");
-  // 合并为单张「本地服务选项」卡片：监听地址、端口、轮换和退出恢复放前面；其余高级开关、新旧共用参数与各 Agent 接入地址收进折叠区。
+  // 合并为单张「本地服务选项」卡片：监听地址、端口、轮换和退出恢复放前面；其余高级开关、新旧共用参数与Codex 接入地址收进折叠区。
   return (
     <CxSection title={t("本地服务选项")}>
       <CxCard>
@@ -1342,7 +1289,7 @@ function GatewayView({
           detail={<code className="cx-set-path">{listen}</code>}
           icon={<Waypoints />}
           title={t("监听地址")}
-          tooltip={t("只监听本机；各 Agent 用自己的路径和 token 接入。")}
+          tooltip={t("仅监听本机，使用 Codex 专属路径和 token 接入。")}
         >
           {copyButton("listen", listen)}
         </CxRow>
@@ -1375,7 +1322,7 @@ function GatewayView({
         <details className="cx-set-disclosure" open={defaultAdvancedOpen || undefined}>
           <summary>
             {t("更多设置与接入地址")}
-            <span className="cx-set-summary-hint">{t("模型后缀 · WebSocket · 超时 · 各 Agent 地址")}</span>
+            <span className="cx-set-summary-hint">{t("模型后缀 · WebSocket · 超时 · Codex 地址")}</span>
           </summary>
           <CxRow detail={suffixHint} title={t("模型名后带供应商")}>
             <Switch
@@ -1391,14 +1338,6 @@ function GatewayView({
               label={t("Codex 用 WebSocket 连接")}
               on={responsesWebsocket}
               onToggle={() => void run("responses-websocket", "save_gateway_responses_websocket", { enabled: !responsesWebsocket }, t("保存本地服务选项"), true)}
-            />
-          </CxRow>
-          <CxRow detail={discoveryHint} title={t("发现本机已登录的订阅账号")}>
-            <Switch
-              pending={busy !== null}
-              label={t("发现本机已登录的订阅账号")}
-              on={localDiscovery}
-              onToggle={() => void run("local-login-discovery", "save_gateway_local_login_discovery", { enabled: !localDiscovery }, t("保存本地服务选项"), true)}
             />
           </CxRow>
           <CxRow
@@ -1463,7 +1402,7 @@ function GatewayView({
                 icon={<AgentGlyph agent={agent.agent} />}
                 key={agent.agent}
                 title={agent.name}
-                tooltip={agent.enabled ? t("已写入该 Agent 的配置") : t("开启后写入该 Agent 的配置")}
+                tooltip={agent.enabled ? t("已写入 Codex 配置") : t("开启后写入 Codex 配置")}
               >
                 {rotated === agent.agent && binding?.token ? (
                   <button className="cx-secondary" onClick={() => copy(`token:${agent.agent}`, binding.token)} type="button">

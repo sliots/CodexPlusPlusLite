@@ -6,7 +6,60 @@
 
 use serde_json::{Map, Value};
 
-use crate::config_doctor::{mask_secret, redact_secrets};
+/// 打码：短 key 全遮，长 key 留头 4 位与末 2 位，中间固定 `***`。
+fn mask_secret(secret: &str) -> String {
+    let secret = secret.trim();
+    if secret.is_empty() {
+        return String::new();
+    }
+    let chars: Vec<char> = secret.chars().collect();
+    if chars.len() <= 8 {
+        return "***".into();
+    }
+    let head: String = chars[..4].iter().collect();
+    let tail: String = chars[chars.len() - 2..].iter().collect();
+    format!("{head}***{tail}")
+}
+
+/// 解析不了的诊断文本也要遮住凭据。
+fn redact_secrets(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    // 见过 `Bearer` 之后紧跟的那一段一律当凭据处理：它本身可能不够长，不合通用启发式。
+    let mut expect_secret = false;
+    for token in text.split_inclusive(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ':' | ';' | ')' | '(')) {
+        let trimmed = token.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ':' | ';' | ')' | '('));
+        let suffix = &token[trimmed.len()..];
+        let lower = trimmed.to_ascii_lowercase();
+        let is_scheme = matches!(lower.as_str(), "bearer" | "basic" | "token" | "apikey" | "api_key" | "authorization");
+        if (expect_secret && trimmed.len() >= 8) || looks_secret(trimmed) {
+            out.push_str("«已脱敏»");
+        } else {
+            out.push_str(trimmed);
+        }
+        expect_secret = is_scheme;
+        out.push_str(suffix);
+    }
+    out
+}
+
+fn looks_secret(token: &str) -> bool {
+    let value = token.trim();
+    if value.len() < 12 {
+        return false;
+    }
+    let lower = value.to_ascii_lowercase();
+    if lower.starts_with("sk-") || lower.starts_with("sk_") || lower.starts_with("gsk_") || lower.starts_with("aiza") {
+        return true;
+    }
+    if lower.starts_with("bearer") {
+        return true;
+    }
+    // 连续的长 token（无标点、无中文）：API Key 的典型形状。
+    value.len() >= 24
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && value.chars().any(|c| c.is_ascii_digit())
+        && value.chars().any(|c| c.is_ascii_alphabetic())
+}
 
 /// 键名（去掉大小写、下划线和连字符后）里含这些词的，值按凭据处理。
 const SECRET_WORDS: &[&str] = &[

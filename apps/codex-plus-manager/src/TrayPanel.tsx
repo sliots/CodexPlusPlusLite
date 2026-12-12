@@ -3,7 +3,7 @@ import "./flow-provider-colors.css";
 /**
  * 托盘快捷面板：四个页签——
  * 概览（Codex 状态与启动 / 重启 / 停止、今日速览、常用入口）、
- * 用量（今天 / 7 天的请求与 token、订阅额度、余额）、网关（各 Agent 换模型、最近请求）、
+ * 用量（今天 / 7 天的请求与 token、订阅额度、余额）、网关（切换 Codex 模型、最近请求）、
  * 实时（Agent → Codex++ → 供应商的实时请求流，每条真实请求一颗来回的光点）。
  * 旧版的直连供应商切换不放进面板：供应商统一在网关里管。
  *
@@ -129,7 +129,7 @@ const REQUEST_TIMEOUT_MS = 90_000;
 const TAB_META: Record<TrayTabId, { label: string; icon: LucideIcon }> = {
   home: { label: "概览", icon: House },
   usage: { label: "用量", icon: ChartColumn },
-  // 各 Agent 经本地服务用的模型（原「网关」页签）。
+  // Codex 经本地服务用的模型（原「网关」页签）。
   gateway: { label: "模型", icon: Waypoints },
   flow: { label: "实时", icon: Radio },
 };
@@ -409,7 +409,7 @@ export function TrayPanel() {
             <button aria-selected={tab === id} className="tp-tab" data-active={tab === id} key={id} onClick={() => setTab(id)} role="tab" type="button">
               <Icon aria-hidden="true" />
               <span>{t(meta.label)}</span>
-              {badge ? <i className="tp-tab-badge" title={t("有 Agent 已接入本地服务")} /> : null}
+              {badge ? <i className="tp-tab-badge" title={t("Codex 已接入本地服务")} /> : null}
             </button>
           );
         })}
@@ -528,7 +528,7 @@ function LinkButton({ label, onClick }: { label: string; onClick: () => void }) 
 const QUICK_LINKS: Array<{ route: TrayRoute; label: string; icon: LucideIcon }> = [
   { route: "sessions", label: "会话", icon: MessagesSquare },
   { route: "requestLog", label: "请求日志", icon: ScrollText },
-  { route: "gateway", label: "Agent 接入", icon: Waypoints },
+  { route: "gateway", label: "服务与接入", icon: Waypoints },
   { route: "gatewayRouting", label: "路由", icon: Split },
   { route: "gatewayUsage", label: "用量统计", icon: Activity },
 ];
@@ -806,7 +806,7 @@ function GatewayTab({
       <div className="tp-card tp-intro">
         <Waypoints aria-hidden="true" className="tp-intro-icon" />
         <strong>{t("还没用上本地服务")}</strong>
-        <p>{t("本地服务把 Codex、Claude Code、Grok 接到同一个共享供应商：一处管理 Key 和模型，在这里就能随时给每个 Agent 换模型。")}</p>
+        <p>{t("接入本地服务后，可在这里切换 Codex 模型。")}</p>
         <div className="tp-intro-actions">
           <button className="tp-button" data-variant="primary" onClick={() => void onOpenRoute("addDirectProvider")} type="button">{t("添加供应商")}</button>
           <button className="tp-button" onClick={() => void onOpenRoute("gateway")} type="button">{t("了解本地服务")}</button>
@@ -825,7 +825,7 @@ function GatewayTab({
         <LinkButton label={t("管理")} onClick={() => void onOpenRoute("gateway")} />
       </div>
 
-      <Section title={t("各 Agent 用的模型")}>
+      <Section title={t("Codex 使用的模型")}>
         <div className="tp-card tp-list">
           {glanceAgents(payload?.agents).map((agent) => (
             <PanelAgentRow agent={agent} key={agent.agent} onRun={run} payload={payload} onAddDirectProvider={() => void onOpenRoute("addDirectProvider")} />
@@ -932,7 +932,7 @@ function FlowTab({ today, payload, onOpenRoute }: { today: UsageSummary | null; 
         <div className="tp-card tp-list tp-flow-list">
           {visible.slice(0, FLOW_LIST_LIMIT).map((entry) => <FlowRequestRow entry={entry} payload={payload} key={entry.id} now={now} />)}
           {!loaded ? <div className="tp-empty">{t("读取中…")}</div> : null}
-          {loaded && visible.length === 0 ? <div className="tp-empty">{t("还没有经过 Codex++ 的请求。在接入的 Agent 里发一条消息，这里会实时显示。")}</div> : null}
+          {loaded && visible.length === 0 ? <div className="tp-empty">{t("还没有经过 Codex++ 的请求。在 Codex 里发一条消息，这里会实时显示。")}</div> : null}
         </div>
       </Section>
     </>

@@ -458,9 +458,9 @@ test("第二步：可以不启动直接完成；Codex 正在运行时主按钮�
   button(wizard(tree), "界面导览").props.onClick();
   assert.deepEqual(f.tours, [1]);
   button(wizard(tree), "万物皆拓展").props.onClick();
-  button(wizard(tree), "Claude 增强").props.onClick();
-  assert.deepEqual(f.navigation, [{ target: "userScripts", agent: undefined }, { target: "claude", agent: "claude" }]);
-  assert.deepEqual(f.opened, [false, false], "去别的页面前先收起向导");
+  assert.equal(hasButton(wizard(tree), "Claude 增强"), false);
+  assert.deepEqual(f.navigation, [{ target: "userScripts", agent: undefined }]);
+  assert.deepEqual(f.opened, [false], "去别的页面前先收起向导");
   f.props.open = true;
   button(wizard(f.render()), "上一步").props.onClick();
   assert.equal(wizard(f.render())?.props["data-step"], "connect");

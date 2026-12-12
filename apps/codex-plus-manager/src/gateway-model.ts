@@ -1,6 +1,6 @@
 /** 网关模式的前端数据模型：与 `codex_plus_core::gateway` 的序列化结构一一对应，外加表单转换。
  *
- * 网关模式与直连模式完全独立：共享供应商、模型组只属于网关；所有接入的 Agent 共用整个池。
+ * 网关按 Codex 的绑定和模型组为请求选择供应商。
  * 模型名三种写法：裸模型名（池里提供它的供应商依次尝试）、`<供应商 id>/<模型>`、`group/<组 id>`。
  */
 import { PRESETS, type ProviderPreset } from "./presets.ts";
@@ -8,15 +8,13 @@ import { modelSlugFromRowName } from "./model-metadata.ts";
 import { normalizeSubscriptionPolicy, type SubscriptionPolicy, type SubscriptionPolicyInput } from "./subscription-policy.ts";
 import { providerHeaderInputs, providerHeaderRows, providerHeadersValidationMessage, type ProviderHeaderRow, type ProviderHeaderView } from "./relay-headers.ts";
 
-/** 内置三个之外，通用 Agent 的 id 由后端的规格表决定（如 "opencode"）。 */
-export type GatewayAgentId = "codex" | "claude" | "grok" | (string & {});
+export type GatewayAgentId = "codex";
 export type UnknownModelPolicy = "mapToDefault" | "passthrough";
 export type KeyRotationMode = "sticky" | "roundRobin";
 export type GroupMode = "inOrder" | "rotate" | "weighted" | "usage" | "fast" | "manual";
 /** 同一会话在组里固定用哪个成员：缓存有效期内（默认）/ 整个会话 / 不固定。 */
 export type GroupSticky = "cache" | "session" | "off";
 
-export type ClaudeRoleModels = { opus: string; sonnet: string; haiku: string; subagent: string };
 
 export type DefaultModelSelection = { providerId: string; upstreamModel: string; providerSource: string; providerRemoved?: boolean };
 
@@ -25,7 +23,6 @@ export type AgentBinding = {
   model: string;
   defaultModelSelection?: DefaultModelSelection | null;
   extraModels: string[];
-  claudeRoles: ClaudeRoleModels;
   unknownModel: UnknownModelPolicy;
   /** 审批模型（#2703，Codex 用）：codex-auto-review 改发到这个模型；空或没有是不单独指定（旧版后端没有）。 */
   autoReviewModel?: string;
@@ -36,13 +33,12 @@ export type AgentBinding = {
   /** 改发到压缩模型时用的推理强度；空或没有是沿用原请求。 */
   compactionReasoningEffort?: string;
   contextWindow?: number | null;
-  claudeEnableEffort: boolean;
   /** 这个 Agent 不用的池内供应商（「挑选」里取消勾选的）。 */
   poolExclude?: string[];
   /** 往池里添加供应商时默认也给它用（旧版后端没有这个字段，视为开）。 */
   autoJoinProviders?: boolean;
   token: string;
-  restore?: { claudePreviousProviderId?: string; appliedPort?: number | null };
+  restore?: { appliedPort?: number | null };
 };
 
 export type GatewaySettings = {
@@ -56,8 +52,6 @@ export type GatewaySettings = {
   autoModels?: boolean;
   /** 多家都有的模型在 Codex 里名字后面带不带「（供应商）」（旧版后端没有，视为带）。 */
   modelSuffix?: boolean;
-  /** 发现本机已登录的订阅账号，供应商页提示导入（旧版后端没有，视为关）。 */
-  localLoginDiscovery?: boolean;
   /** Codex 与 Codex++ 之间用 Responses WebSocket（默认关，走 HTTP/SSE）。 */
   responsesWebsocket?: boolean;
   /** 模型收藏（管理器模型下拉里的星标），Codex 的选择器里也显示。 */
@@ -125,8 +119,7 @@ export type GatewayPoolEntry = {
   disableToolSearch?: boolean;
   /** 供应商级 Multi-Agent 子代理协议默认（"" 自动 / "v1" / "v2"）（#3486）。旧版后端没有。 */
   multiAgent?: string;
-  /** 归哪个 Agent 的页面：codex（引用 Codex 直连供应商的）、claude（Claude 页添加或导入的）；本地服务页加的为空。旧版后端没有。 */
-  owner?: "codex" | "claude" | null;
+  owner?: "codex" | null;
   /** 引用的 Codex 直连供应商 id：地址、Key、模型在 Codex「连接与供应商」里改，共享供应商里只读。旧版后端没有。 */
   linkedCodexRelay?: string | null;
   /** 登录得到的账号：chatgpt / copilot / grok；普通供应商为空。 */
@@ -342,8 +335,6 @@ export type SpeedView = { relayId: string; model: string; ms: number; samples: n
 /** 私有接口订阅的登录方式。 */
 export type SubscriptionLoginMethod = "browser" | "deviceCode" | "importLocal" | "paste";
 export type SubscriptionView = { id: string; name: string; methods: SubscriptionLoginMethod[]; note: string };
-/** 本机官方客户端已登录、还没进池的订阅账号（`scan_gateway_local_logins`）；`account` 登录文件里没有时为空。 */
-export type LocalLogin = { id: string; name: string; account: string };
 /** 开始登录的结果：要打开的网址、验证码、说明，以及原样传回去的状态。 */
 export type SubscriptionLoginStart = { openUrl?: string; userCode?: string; message: string; state: unknown };
 
@@ -379,12 +370,8 @@ export type GatewayDisconnectPreview = {
 export type GatewayAgentView = {
   agent: GatewayAgentId;
   name: string;
-  /** 本机 CLI 版本，后台探测完成前为空。 */
-  version?: string | null;
   /** 网关改写的配置文件。 */
   configPath?: string;
-  /** 通用 Agent：在 Agent 里怎么切模型、接入后要不要重启等提示。 */
-  hint?: string;
   enabled: boolean;
   /** 原生配置可能仍由网关管理，即使绑定记录已经关闭。 */
   requiresDisconnectPreview?: boolean;
@@ -399,8 +386,6 @@ export type GatewayAgentView = {
   diagnostics?: GatewayAgentDiagnostics | null;
   /** Agent 自带的模型：用它自己的登录或 Key 直连厂商，不经 Codex++；选中即断开网关。 */
   ownModels?: OwnModels | null;
-  /** Claude Code 没接入、正直连共享供应商里的一家时，那一家的 id。 */
-  directPoolProvider?: string | null;
 };
 
 export type OwnModel = { id: string; label: string };
@@ -481,16 +466,8 @@ export type GatewayPayload = {
   codexProviders: GatewayPoolEntry[];
   /** 能在网关里登录的私有接口订阅（Cursor、Kiro 等）；旧版后端没有。 */
   subscriptions?: SubscriptionView[];
-  claudeProviders: Array<{ id: string; name: string }>;
-  /** CC Switch 里的 Claude / Claude Desktop 供应商（旧后端没有这一项）。 */
-  ccSwitchClaude?: Array<{ id: string; name: string }>;
-  /** ClaudeMom 的上游（旧后端没有这一项）。 */
-  claudeMomProfiles?: Array<{ id: string; name: string }>;
   /** Magpie 的供应商（旧后端没有这一项）。 */
   magpieProviders?: Array<{ id: string; name: string }>;
-  grokProfiles: Array<{ id: string; name: string }>;
-  /** OpenCode 里保存的 OpenCode Go / Zen Key。 */
-  opencodeKeys?: Array<{ id: string; name: string }>;
   /** 直连模式里能搬成模型组的聚合供应商（按模型聚合、没有成员的不在这里）：成员进池，建同名模型组。 */
   codexAggregates?: Array<{ id: string; name: string; members: number; mode: GroupMode; sticky: GroupSticky; imported: boolean }>;
   /** 直连模式的官方登录账号：不能复制，要在网关里单独登录。名字已打码。 */
@@ -528,17 +505,12 @@ export type GatewayResult = { status: string; message: string } & Partial<Gatewa
 export type BindingDraft = {
   model: string;
   extraModels: string;
-  opus: string;
-  sonnet: string;
-  haiku: string;
-  subagent: string;
   unknownModel: UnknownModelPolicy;
   autoReviewModel: string;
   titleModel: string;
   compactionModel: string;
   compactionReasoningEffort: string;
   contextWindow: string;
-  claudeEnableEffort: boolean;
   poolExclude: string[];
   autoJoinProviders: boolean;
 };
@@ -548,10 +520,8 @@ export function blankBinding(): AgentBinding {
     enabled: false,
     model: "",
     extraModels: [],
-    claudeRoles: { opus: "", sonnet: "", haiku: "", subagent: "" },
     unknownModel: "mapToDefault",
     contextWindow: null,
-    claudeEnableEffort: false,
     token: "",
   };
 }
@@ -561,17 +531,12 @@ export function draftFromBinding(binding: AgentBinding | undefined): BindingDraf
   return {
     model: source.model,
     extraModels: source.extraModels.join("\n"),
-    opus: source.claudeRoles.opus,
-    sonnet: source.claudeRoles.sonnet,
-    haiku: source.claudeRoles.haiku,
-    subagent: source.claudeRoles.subagent,
     unknownModel: source.unknownModel,
     autoReviewModel: source.autoReviewModel ?? "",
     titleModel: source.titleModel ?? "",
     compactionModel: source.compactionModel ?? "",
     compactionReasoningEffort: source.compactionReasoningEffort ?? "",
     contextWindow: source.contextWindow ? String(source.contextWindow) : "",
-    claudeEnableEffort: source.claudeEnableEffort,
     poolExclude: [...(source.poolExclude ?? [])],
     autoJoinProviders: source.autoJoinProviders !== false,
   };
@@ -698,19 +663,12 @@ export function bindingFromDraft(draft: BindingDraft, previous: AgentBinding | u
       ? item.defaultModelSelection ?? null
       : model.toLowerCase() === base.model.trim().toLowerCase() ? base.defaultModelSelection ?? null : null,
     extraModels: splitModels(draft.extraModels),
-    claudeRoles: {
-      opus: draft.opus.trim(),
-      sonnet: draft.sonnet.trim(),
-      haiku: draft.haiku.trim(),
-      subagent: draft.subagent.trim(),
-    },
     unknownModel: draft.unknownModel,
     autoReviewModel: draft.autoReviewModel.trim(),
     titleModel: draft.titleModel.trim(),
     compactionModel: draft.compactionModel.trim(),
     compactionReasoningEffort: draft.compactionReasoningEffort.trim(),
     contextWindow: window && Number.isFinite(window) ? window : null,
-    claudeEnableEffort: draft.claudeEnableEffort,
     poolExclude: [...draft.poolExclude],
     autoJoinProviders: draft.autoJoinProviders,
   };
@@ -718,15 +676,10 @@ export function bindingFromDraft(draft: BindingDraft, previous: AgentBinding | u
 
 export const GROUP_MODEL_PREFIX = "group/";
 
-/** 路由组记在哪个 Agent 名下：Claude Desktop 完整功能模式的内部绑定和 Claude Desktop 共用一份（与后端 `group_owner` 一致）。 */
-export function groupOwner(agent: string): string {
-  return agent === "claude-desktop-local" ? "claude-desktop" : agent;
-}
-
-/** 某个 Agent 的路由组（#2972）：单独配置过就是它自己的，否则沿用共用的那份。 */
+/** Codex 尚未单独配置路由组时，沿用旧版共享组。 */
 export function groupsForAgent(payload: GatewayPayload | null, agent: string): GatewayGroupEntry[] {
-  const owner = groupOwner(agent);
-  return payload?.agentGroups?.find((view) => view.agent === owner)?.groups ?? payload?.groups ?? [];
+  if (agent !== "codex") return [];
+  return payload?.agentGroups?.find((view) => view.agent === agent)?.groups ?? payload?.groups ?? [];
 }
 
 const agentPayloads = new WeakMap<GatewayPayload, Map<string, GatewayPayload>>();
@@ -736,7 +689,7 @@ const agentPayloads = new WeakMap<GatewayPayload, Map<string, GatewayPayload>>()
  * （与后端 `GatewaySettings::for_agent` 一致）。同一份数据同一个 Agent 返回同一个对象，可直接当依赖。
  */
 export function payloadForAgent(payload: GatewayPayload | null, agent: string): GatewayPayload | null {
-  if (!payload) return payload;
+  if (!payload || agent !== "codex") return null;
   const groups = groupsForAgent(payload, agent);
   if (groups === payload.groups) return payload;
   let cache = agentPayloads.get(payload);
@@ -765,7 +718,7 @@ export function allGroups(payload: GatewayPayload | null): GatewayGroupEntry[] {
 export function payloadForGroupEditor(payload: GatewayPayload | null, agent: string): GatewayPayload | null {
   const scoped = payloadForAgent(payload, agent);
   if (!scoped) return scoped;
-  const exclude = scoped.gateway.bindings[groupOwner(agent)]?.poolExclude ?? [];
+  const exclude = scoped.gateway.bindings.codex?.poolExclude ?? [];
   return { ...scoped, pool: agentPoolProviders(scoped, exclude) };
 }
 
@@ -897,30 +850,16 @@ export function formatRemaining(ms: number | null | undefined): string {
 }
 
 
-/** Claude 供应商列表里网关托管的那一条。 */
-export const GATEWAY_CLAUDE_PROVIDER_ID = "codex-plus-gateway";
+export const GATEWAY_AGENT_NAMES: Record<string, string> = { codex: "Codex" };
 
-export const GATEWAY_AGENT_NAMES: Record<string, string> = { claude: "Claude Code", grok: "Grok", codex: "Codex" };
-
-/** 内置的三个 Agent：总览、托盘里总是列出。 */
-export const BUILTIN_GATEWAY_AGENTS = ["codex", "claude", "grok"];
-
-/** 总览、托盘这类一屏看全的地方：内置的三个，加上已经接入网关的通用 Agent；
- * 本机装了但没接入的只在「Agent 接入」页里列出。 */
-export function glanceAgents<T extends { agent: string; enabled: boolean }>(agents: T[] | undefined): T[] {
-  return (agents ?? []).filter((agent) => agent.enabled || BUILTIN_GATEWAY_AGENTS.includes(agent.agent));
+export function glanceAgents<T extends { agent: string }>(agents: T[] | undefined): T[] {
+  return (agents ?? []).filter((agent) => agent.agent === "codex");
 }
 
 export function agentName(agent: string): string {
   return GATEWAY_AGENT_NAMES[agent] ?? agent;
 }
 
-/** 记下后端给的 Agent 名字（通用 Agent 的名字只在网关数据里有），会话、用量等页面按 id 取名时用。 */
-export function rememberAgentNames(agents: Array<{ agent: string; name: string }> | undefined) {
-  for (const item of agents ?? []) {
-    if (item.name && !GATEWAY_AGENT_NAMES[item.agent]) GATEWAY_AGENT_NAMES[item.agent] = item.name;
-  }
-}
 
 export type PickerItem = {
   /** 选中后写进绑定的模型名。 */
@@ -1431,7 +1370,7 @@ export function routeNarrative(agent: string, record: RouteRecordView, payload: 
 
 /** 已接入网关的 Agent（它们共用整个池）。 */
 export function connectedAgents(payload: GatewayPayload | null): GatewayAgentId[] {
-  return (payload?.agents ?? []).filter((view) => view.enabled).map((view) => view.agent);
+  return glanceAgents(payload?.agents).filter((view) => view.enabled).map((view) => view.agent);
 }
 
 export type DispatchProvider = { id: string; name: string; baseUrl: string; excludedBy: GatewayAgentId[] };
@@ -1893,21 +1832,6 @@ export function shortDate(date: string, english = false): string {
   return `${month}月${day}日`;
 }
 
-/* —————————————— 会话 —————————————— */
-
-export type SessionAgent = "codex" | "claude" | "grok";
-/** `surface: "desktop"` 是 Claude Desktop 里的会话；`resumeId` 是在终端恢复时用的 id（Desktop 会话与列表 id 不同）。 */
-export type AgentSessionView = { agent: SessionAgent; id: string; title: string; cwd: string; updatedAtMs: number; surface?: "desktop"; archived?: boolean; resumeId?: string };
-
-/** 合并各 Agent 的会话：按更新时间倒序，按 Agent 和关键词（标题、目录、id）过滤。 */
-export function filterSessions(sessions: AgentSessionView[], agent: SessionAgent | "all", query: string): AgentSessionView[] {
-  const needle = query.trim().toLowerCase();
-  return sessions
-    .filter((session) => agent === "all" || session.agent === agent)
-    .filter((session) => !needle || [session.title, session.cwd, session.id].some((value) => value.toLowerCase().includes(needle)))
-    .sort((left, right) => right.updatedAtMs - left.updatedAtMs);
-}
-
 /** `/Users/me/code/app` → `~/code/app`；太长时只留最后两级。 */
 export function shortPath(path: string, home = ""): string {
   // Windows 上 Codex 记录的 cwd 带 `\\?\` 长路径前缀（#3030），显示时去掉。
@@ -1987,7 +1911,7 @@ function maskToken(value: string): string {
 
 /* —————————————— 从直连模式导入 —————————————— */
 
-export type ImportSource = "codex" | "claude" | "ccswitch" | "claudemom" | "magpie" | "grok" | "opencode" | "aggregate";
+export type ImportSource = "codex" | "magpie" | "aggregate";
 export type ImportCandidate = { source: ImportSource; id: string; name: string; imported: boolean };
 
 /** 能导入网关的供应商（不含官方登录账号）：已导入过的标 `imported`。 */
@@ -1998,12 +1922,7 @@ export function importCandidates(payload: GatewayPayload | null): ImportCandidat
   return [
     ...plain("codex", payload?.codexProviders),
     ...(payload?.codexAggregates ?? []).map((item) => ({ source: "aggregate" as const, id: item.id, name: item.name, imported: item.imported })),
-    ...plain("claude", payload?.claudeProviders),
-    ...plain("ccswitch", payload?.ccSwitchClaude),
-    ...plain("claudemom", payload?.claudeMomProfiles),
     ...plain("magpie", payload?.magpieProviders),
-    ...plain("grok", payload?.grokProfiles),
-    ...plain("opencode", payload?.opencodeKeys),
   ];
 }
 

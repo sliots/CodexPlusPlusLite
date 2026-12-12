@@ -688,10 +688,6 @@
       return;
     }
     if (kind === "new") {
-      if (value === "toggle-others") {
-        codexPlusGatewayPageState.showOthers = !codexPlusGatewayPageState.showOthers;
-        return renderCodexPlusProviderPage();
-      }
       if (value === "shared") {
         void codexPlusProviderConfirmDiscard().then(async (ok) => {
           if (!ok || !(await codexPlusGatewayConfirmDiscard())) return;
@@ -1293,7 +1289,6 @@
       folded ? `<span class="codex-plus-provider-badge">${mode === "direct" ? "仅聚合" : "仅直连"}</span>` : "",
       !folded && mode === "direct" && profile && codexPlusProviderEditingApi.relayProviderView(profile) !== "direct"
         ? '<span class="codex-plus-provider-badge" data-tone="warn" title="这一家需要 Codex++ 转发或转换协议，关掉 Codex++ 后无法直连">需 Codex++</span>' : "",
-      entry?.owner && entry.owner !== "codex" ? `<span class="codex-plus-provider-badge">来自 ${escapeHtml(entry.owner === "claude" ? "Claude" : entry.owner)}</span>` : "",
     ].join("");
     const muted = folded || (mode === "aggregate" ? !aggOn : (!isChatgpt && !enabled));
     let control = "";
@@ -1384,10 +1379,7 @@
     const { items, active } = codexPlusProviderUnifiedItems();
     if (!items.length) {
       if (!gateway.payload && gateway.busy === "load") return '<div class="codex-plus-provider-card"><div class="codex-plus-provider-help">正在读取供应商…</div></div>';
-      const hiddenOthers = codexPlusGatewayEntries().length > 0;
-      return `<div class="codex-plus-provider-card"><div class="codex-plus-provider-help">${hiddenOthers
-        ? "这里没有 Codex 自己的供应商：其他 Agent 的供应商已隐藏，「+ 新建」菜单里可以显示。"
-        : "还没有供应商。加进来的供应商直连和聚合两种模式都能用；Claude 等其它 Agent 也能共用。"}</div></div>`;
+      return '<div class="codex-plus-provider-card"><div class="codex-plus-provider-help">还没有供应商。添加后可在直连和聚合模式中使用。</div></div>';
     }
     const sections = codexPlusProviderEditingApi.unified.codexProviderListSections(items, mode, {
       excludedIds: gateway.payload?.gateway?.bindings?.codex?.poolExclude,
@@ -1423,7 +1415,6 @@
     // 「+ 新建」：聚合时加共享供应商；直连时加直连供应商，或直连专用的模型聚合 / 故障转移。
     const newOptions = [
       ...(aggregate ? [["shared", "添加供应商"]] : [["direct", "添加供应商"], ["model", "新建模型聚合"], ["failover", "新建故障转移"]]),
-      ["toggle-others", codexPlusGatewayPageState.showOthers ? "隐藏其他 Agent 的供应商" : "显示其他 Agent 的供应商"],
     ];
     const model = codexPlusGatewayPageState.payload?.gateway?.bindings?.codex?.model || "";
     const connection = [

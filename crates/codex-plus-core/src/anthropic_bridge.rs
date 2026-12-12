@@ -30,11 +30,6 @@ pub const ANTHROPIC_DEFAULT_MAX_TOKENS: u64 = 8192;
 /// 认证字段：`x-api-key`（Anthropic 原生）或 `authorization`（多数中转网关）。
 pub const ANTHROPIC_AUTH_HEADER_API_KEY: &str = "x-api-key";
 pub const ANTHROPIC_AUTH_HEADER_BEARER: &str = "authorization";
-/// 伪装 Claude Code 客户端时使用的 UA / 头 / 首行身份（取自官方 Claude CLI）。
-pub const CLAUDE_CODE_USER_AGENT: &str = "claude-cli/1.0.119 (external, cli)";
-pub const CLAUDE_CODE_BETA: &str = "claude-code-20250219";
-pub const CLAUDE_CODE_SYSTEM_IDENTITY: &str =
-    "You are Claude Code, Anthropic's official CLI for Claude.";
 /// 1M 上下文 beta 头；模型声明窗口达到该阈值时自动附带。
 pub const ANTHROPIC_BETA_CONTEXT_1M: &str = "context-1m-2025-08-07";
 pub const CONTEXT_1M_THRESHOLD: u64 = 1_000_000;
@@ -85,8 +80,6 @@ pub struct AnthropicRequestOptions {
     pub force_max_tokens: bool,
     /// 注入提示缓存断点（`cache_control`）。
     pub prompt_cache: bool,
-    /// 伪装 Claude Code 客户端（系统提示首行身份；请求头由协议层补）。
-    pub impersonate_claude_code: bool,
     /// 思考模式。
     pub thinking_mode: AnthropicThinkingMode,
 }
@@ -97,7 +90,6 @@ impl Default for AnthropicRequestOptions {
             max_tokens: ANTHROPIC_DEFAULT_MAX_TOKENS,
             force_max_tokens: false,
             prompt_cache: true,
-            impersonate_claude_code: false,
             thinking_mode: AnthropicThinkingMode::Auto,
         }
     }
@@ -110,7 +102,6 @@ pub fn request_options(profile: &crate::settings::RelayProfile) -> AnthropicRequ
         max_tokens: profile.anthropic_max_tokens(),
         force_max_tokens: profile.anthropic_max_tokens != 0,
         prompt_cache: profile.anthropic_prompt_cache,
-        impersonate_claude_code: profile.anthropic_impersonate_claude_code,
         thinking_mode: profile.anthropic_thinking_mode(),
     }
 }
@@ -134,7 +125,7 @@ pub fn anthropic_messages_url(base_url: &str) -> String {
 /// 除结构转换外还负责三件协议专有的事：
 /// 1. `reasoning.effort` → `thinking.budget_tokens`（并按 `max_tokens` 夹取）；
 /// 2. 把历史里带签名的思考块（存在 `reasoning.encrypted_content`）原样放回助手消息；
-/// 3. 提示缓存断点与 Claude Code 身份伪装（按选项）。
+/// 3. 提示缓存断点。
 pub fn responses_to_anthropic_messages(
     body: Value,
     options: &AnthropicRequestOptions,
@@ -158,9 +149,6 @@ pub fn responses_to_anthropic_messages(
     apply_thinking(&mut result, effort.as_deref(), &thinking_groups, options.thinking_mode);
     if options.prompt_cache {
         inject_prompt_cache(&mut result);
-    }
-    if options.impersonate_claude_code {
-        prepend_claude_code_identity(&mut result);
     }
     Ok(result)
 }
@@ -596,40 +584,9 @@ fn inject_message_breakpoint(message: &mut Value) -> bool {
     false
 }
 
-/// 伪装 Claude Code：系统提示首行必须是官方身份串（幂等）。
-fn prepend_claude_code_identity(result: &mut Value) {
-    let identity = json!({ "type": "text", "text": CLAUDE_CODE_SYSTEM_IDENTITY });
-    let mut blocks: Vec<Value> = vec![identity];
-    match result.get("system") {
-        Some(Value::String(existing)) if !existing.is_empty() => {
-            blocks.push(json!({ "type": "text", "text": existing }));
-        }
-        Some(Value::Array(existing)) => {
-            if existing
-                .first()
-                .and_then(|block| block.get("text"))
-                .and_then(Value::as_str)
-                == Some(CLAUDE_CODE_SYSTEM_IDENTITY)
-            {
-                return;
-            }
-            blocks.extend(existing.iter().cloned());
-        }
-        _ => {}
-    }
-    result["system"] = Value::Array(blocks);
-}
-
-/// 上游 `anthropic-beta` 头取值：伪装身份与 1M 上下文按需组合，空则不发。
-pub fn anthropic_beta_header(impersonate_claude_code: bool, context_1m: bool) -> Option<String> {
-    let mut betas: Vec<&str> = Vec::new();
-    if impersonate_claude_code {
-        betas.push(CLAUDE_CODE_BETA);
-    }
-    if context_1m {
-        betas.push(ANTHROPIC_BETA_CONTEXT_1M);
-    }
-    (!betas.is_empty()).then(|| betas.join(","))
+/// 为声明了 1M 上下文的模型附加 beta 头。
+pub fn anthropic_beta_header(context_1m: bool) -> Option<&'static str> {
+    context_1m.then_some(ANTHROPIC_BETA_CONTEXT_1M)
 }
 
 /// 该模型是否声明了 ≥1M 的上下文窗口（决定要不要发 1M beta 头）。
@@ -2377,35 +2334,16 @@ mod tests {
     }
 
     #[test]
-    fn claude_code_identity_is_prepended_once() {
-        let mut body = json!({ "system": "你是助手" });
-        prepend_claude_code_identity(&mut body);
-        prepend_claude_code_identity(&mut body);
-        let system = body["system"].as_array().unwrap();
-        assert_eq!(system.len(), 2);
-        assert_eq!(system[0]["text"], CLAUDE_CODE_SYSTEM_IDENTITY);
-        assert_eq!(system[1]["text"], "你是助手");
-
-        let mut empty = json!({});
-        prepend_claude_code_identity(&mut empty);
-        assert_eq!(empty["system"].as_array().unwrap().len(), 1);
-    }
-
-    #[test]
     fn context_marker_and_beta_header() {
         assert_eq!(strip_context_marker("claude-sonnet-5[1m]"), "claude-sonnet-5");
         assert_eq!(strip_context_marker("claude-sonnet-5[1M]"), "claude-sonnet-5");
         assert_eq!(strip_context_marker("claude-sonnet-5"), "claude-sonnet-5");
 
         assert_eq!(
-            anthropic_beta_header(true, true).unwrap(),
-            "claude-code-20250219,context-1m-2025-08-07"
-        );
-        assert_eq!(
-            anthropic_beta_header(false, true).unwrap(),
+            anthropic_beta_header(true).unwrap(),
             "context-1m-2025-08-07"
         );
-        assert!(anthropic_beta_header(false, false).is_none());
+        assert!(anthropic_beta_header(false).is_none());
 
         let mut profile = crate::settings::RelayProfile {
             model_windows: r#"{"claude-sonnet-5":"1M"}"#.to_string(),

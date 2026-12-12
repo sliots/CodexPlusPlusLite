@@ -17,7 +17,6 @@ const previewEnglish = (() => {
 const L = (zh: string, en: string) => (previewEnglish ? en : zh);
 
 const demoSettings = {
-  claudeAppExtensions: false,
   revision: "web-preview",
   codexAppPath: "/Applications/Codex.app",
   codexAppAutoTakeover: false,
@@ -125,7 +124,6 @@ const demoSettings = {
     anthropicAuthHeader: "x-api-key",
     anthropicMaxTokens: 0,
     anthropicPromptCache: true,
-    anthropicImpersonateClaudeCode: false,
     anthropicThinkingMode: "",
   }, {
     id: "sub2api-demo",
@@ -166,7 +164,6 @@ const demoSettings = {
     anthropicAuthHeader: "x-api-key",
     anthropicMaxTokens: 0,
     anthropicPromptCache: true,
-    anthropicImpersonateClaudeCode: false,
     anthropicThinkingMode: "",
   }],
   relayCommonConfigContents: "",
@@ -177,7 +174,6 @@ const demoSettings = {
   activeAggregateRelayId: "",
   relayTestModel: "gpt-5.4-mini",
   tools: {},
-  activeTool: "codex",
   codexAppWhaleBalanceProtocol: "auto",
   codexAppWhaleBalancePath: "",
   codexAppWhaleBalanceField: "",
@@ -269,21 +265,17 @@ const overview = ok({
 const tools = ok({
   tools: [
     { id: "codex", name: "Codex", homeDir: "~/.codex", switchable: true, active: true, activeRelayName: L("默认中转", "Default relay"), relayCount: 3 },
-    { id: "grok", name: "Grok", homeDir: "~/.grok", switchable: false, active: false, activeRelayName: null, relayCount: 0 },
-    { id: "claude", name: "Claude Code", homeDir: "~/.claude", switchable: true, active: false, activeRelayName: null, relayCount: 0 },
   ],
   activeTool: "codex",
 });
 
-// 网关演示数据：Codex 与 Claude Code 已接入、Grok 未接入；池里有订阅账号、官方 API 和中转站，
+// 网关演示数据：Codex 已接入，池里有订阅账号、官方 API 和中转站。
 // 一家有 Key 在冷却，另有两个自建组与两个自动组，看总览连线、供应商池和路由页的完整样子。
 const gatewayBinding = (model: string, extra: Partial<Record<string, unknown>> = {}) => ({
   enabled: true,
   model,
   extraModels: [],
-  claudeRoles: { opus: "", sonnet: "", haiku: "", subagent: "" },
   unknownModel: "mapToDefault",
-  claudeEnableEffort: false,
   token: "demo",
   ...extra,
 });
@@ -322,7 +314,6 @@ const gateway = ok({
     version: 1,
     bindings: {
       codex: gatewayBinding("group/coding"),
-      claude: gatewayBinding("deepseek-v4-pro", { claudeRoles: { opus: "chatgpt-pro/gpt-5.5", sonnet: "deepseek-v4-pro", haiku: "deepseek-v4-flash", subagent: "" }, poolExclude: ["sub2api-pool"] }),
     },
     keyPolicy: { mode: "sticky", disableOnAuthError: true },
     restoreOnExit: false,
@@ -343,17 +334,9 @@ const gateway = ok({
     { id: "coding", name: L("主力编程", "Main coding"), mode: "inOrder", sticky: "cache", members: [{ model: "chatgpt-pro/gpt-5.5", weight: 1 }, { model: "sub2api-pool/gpt-5.5", weight: 1 }, { model: "deepseek/deepseek-v4-pro", weight: 1 }] },
     { id: "budget", name: L("便宜轮换", "Budget rotation"), mode: "rotate", sticky: "session", members: [{ model: "deepseek/deepseek-v4-flash", weight: 2 }, { model: "zhipu/glm-5", weight: 1 }, { model: "kimi/kimi-k2-turbo", weight: 1 }] },
   ],
-  // 模型组按 Agent 各自一份（#2972）：Codex 沿用共用的那份；Claude Code 单独配置过，
-  // 其中 sub2api 站点没接入 Claude Code，那个成员留着但标成不可用。
   agentGroups: [
     { agent: "codex", name: "Codex", connected: true, customized: false, unavailable: {}, groups: [
       { id: "coding", name: L("主力编程", "Main coding"), mode: "inOrder", sticky: "cache", members: [{ model: "chatgpt-pro/gpt-5.5", weight: 1 }, { model: "sub2api-pool/gpt-5.5", weight: 1 }, { model: "deepseek/deepseek-v4-pro", weight: 1 }] },
-      { id: "budget", name: L("便宜轮换", "Budget rotation"), mode: "rotate", sticky: "session", members: [{ model: "deepseek/deepseek-v4-flash", weight: 2 }, { model: "zhipu/glm-5", weight: 1 }, { model: "kimi/kimi-k2-turbo", weight: 1 }] },
-    ] },
-    { agent: "claude", name: "Claude Code", connected: true, customized: true, unavailable: { "sub2api-pool/deepseek-v4-pro": "未接入该 Agent" }, groups: [
-      { id: "claude-main", name: L("Claude 主力", "Claude main"), mode: "inOrder", sticky: "cache", members: [{ model: "deepseek/deepseek-v4-pro", weight: 1 }, { model: "sub2api-pool/deepseek-v4-pro", weight: 1 }, { model: "newapi-pool/claude-sonnet-5-5", weight: 1 }] },
-    ] },
-    { agent: "grok", name: "Grok", connected: false, customized: true, unavailable: {}, groups: [
       { id: "budget", name: L("便宜轮换", "Budget rotation"), mode: "rotate", sticky: "session", members: [{ model: "deepseek/deepseek-v4-flash", weight: 2 }, { model: "zhipu/glm-5", weight: 1 }, { model: "kimi/kimi-k2-turbo", weight: 1 }] },
     ] },
   ],
@@ -363,9 +346,7 @@ const gateway = ok({
     { id: "auto:kimi-k2-turbo", name: "kimi-k2-turbo", mode: "inOrder", sticky: "cache", members: [{ model: "kimi/kimi-k2-turbo", weight: 1 }, { model: "newapi-pool/kimi-k2-turbo", weight: 1 }], hidden: false, customized: false },
   ],
   agents: [
-    { agent: "codex", name: "Codex", version: "26.1029", enabled: true, baseUrl: "http://127.0.0.1:63130/codex", defaultModel: "group/coding", models: [] },
-    { agent: "claude", name: "Claude Code", version: "2.9.12", enabled: true, baseUrl: "http://127.0.0.1:63130/claude", defaultModel: "deepseek-v4-pro", models: [] },
-    { agent: "grok", name: "Grok", enabled: false, baseUrl: "http://127.0.0.1:63130/grok", defaultModel: "", models: [] },
+    { agent: "codex", name: "Codex", version: "26.1029", enabled: true, baseUrl: "http://127.0.0.1:63130/gw/codex", defaultModel: "group/coding", models: [] },
   ],
   health: { keys: [{ relayId: "zhipu", keyId: "k1", state: "cooling", remainingMs: 42000 }], providers: [] },
   speeds: [
@@ -391,21 +372,6 @@ const gateway = ok({
         finishedAtMs: Date.now() - 4000,
         elapsedMs: 4200,
       },
-    }, {
-      agent: "claude",
-      requests: 396,
-      rerouted: 14,
-      errors: 1,
-      inFlight: [],
-      last: {
-        requestedModel: "claude-sonnet-4-5",
-        model: "deepseek-v4-pro",
-        planned: [{ relayId: "deepseek", relayName: "DeepSeek", model: "deepseek-v4-pro" }],
-        steps: [{ relayId: "deepseek", relayName: "DeepSeek", keyId: "k1", model: "deepseek-v4-pro", outcome: "answered", elapsedMs: 1840 }],
-        result: "answered",
-        finishedAtMs: Date.now() - 8000,
-        elapsedMs: 1840,
-      },
     }],
   },
   imageOptions: [{ id: "chatgpt-pro/gpt-image-2", providerId: "chatgpt-pro", providerName: "ChatGPT Pro", model: "gpt-image-2", vendorPicks: true }],
@@ -419,15 +385,13 @@ const gateway = ok({
     { id: "default", name: "默认中转", protocol: "responses", baseUrl: "https://api.deepseek.com/v1" },
     { id: "sub2api-demo", name: "sub2api 中转（演示）", protocol: "responses", baseUrl: "https://sub2api.example.com/v1" },
   ],
-  claudeProviders: [{ id: "official", name: "Claude Official" }],
-  grokProfiles: [],
 });
 const usageCounts = (calls: number, errors = 0) => ({ calls, errors, inputTokens: calls * 9000, outputTokens: calls * 700, cachedTokens: calls * 5600, reasoningTokens: calls * 180 });
 const gatewayUsage = ok({
   totals: usageCounts(908, 8),
   // 近 7 天，用来看用量图表的悬停效果
   days: [320, 610, 240, 760, 450, 130, 908].map((calls, index) => ({ date: new Date(Date.now() - (6 - index) * 86_400_000).toISOString().slice(0, 10), ...usageCounts(calls, index === 3 ? 4 : 0) })),
-  byAgent: [{ key: "codex", label: "codex", ...usageCounts(512, 3) }, { key: "claude", label: "claude", ...usageCounts(396, 5) }],
+  byAgent: [{ key: "codex", label: "codex", ...usageCounts(908, 8) }],
   byProvider: [
     { key: "chatgpt-pro", label: "ChatGPT Pro", ...usageCounts(402, 1) },
     { key: "deepseek", label: "DeepSeek", ...usageCounts(281, 2), costs: [{ currency: "CNY", amount: 21.6 }] },
@@ -458,26 +422,25 @@ const demoRequest = (index: number, minutesAgo: number, fields: Record<string, u
   ...fields,
 });
 const codexRequest = { agent: "codex", path: "/v1/responses", wireApi: "responses" };
-const claudeRequest = { agent: "claude", path: "/v1/messages", wireApi: "chat" };
 const demoRequestLogs = () => [
   demoRequest(1, 0, { ...codexRequest, state: "running", model: "gpt-5.5", upstreamModel: "gpt-5.5", relayId: "chatgpt-pro", relayName: "ChatGPT Pro", durationMs: 0, firstTokenMs: 760, estimatedOutputTokens: 412, threadTitle: L("重构网关的路由面板", "Refactor the gateway routing panel") }),
   demoRequest(2, 0.5, { ...codexRequest, model: "gpt-5.5", upstreamModel: "gpt-5.5", relayId: "chatgpt-pro", relayName: "ChatGPT Pro", durationMs: 18_400, firstTokenMs: 820, usage: { inputTokens: 86_420, outputTokens: 2_310, cachedTokens: 84_992, reasoningTokens: 640 }, cacheHitRatio: 0.983, threadTitle: L("重构网关的路由面板", "Refactor the gateway routing panel") }),
-  demoRequest(3, 1, { ...claudeRequest, model: "claude-sonnet-4-5", upstreamModel: "deepseek-v4-pro", relayId: "deepseek", relayName: "DeepSeek", durationMs: 6_200, firstTokenMs: 1_480, usage: { inputTokens: 52_130, outputTokens: 1_204, cachedTokens: 49_920 }, cacheHitRatio: 0.958, cost: { currency: "CNY", amount: 0.043 } }),
+  demoRequest(3, 1, { ...codexRequest, model: "claude-sonnet-4-5", upstreamModel: "deepseek-v4-pro", relayId: "deepseek", relayName: "DeepSeek", durationMs: 6_200, firstTokenMs: 1_480, usage: { inputTokens: 52_130, outputTokens: 1_204, cachedTokens: 49_920 }, cacheHitRatio: 0.958, cost: { currency: "CNY", amount: 0.043 } }),
   demoRequest(4, 2, { ...codexRequest, model: "gpt-5.5", upstreamModel: "gpt-5.5", relayId: "sub2api-pool", relayName: L("sub2api 站点（演示）", "sub2api relay (demo)"), durationMs: 21_900, firstTokenMs: 3_900, attempts: 2, autoRetries: 1, retryReasons: ["429 Too Many Requests"], attemptDetails: [{ attempt: 1, code: "429", message: "rate limited" }], usage: { inputTokens: 84_000, outputTokens: 1_880, cachedTokens: 81_408 }, cacheHitRatio: 0.969, threadTitle: L("重构网关的路由面板", "Refactor the gateway routing panel") }),
-  demoRequest(5, 4, { ...claudeRequest, model: "claude-opus-4-5", upstreamModel: "kimi-k2-turbo", relayId: "kimi", relayName: "Kimi", durationMs: 3_100, firstTokenMs: 940, usage: { inputTokens: 31_800, outputTokens: 690, cachedTokens: 28_672 }, cacheHitRatio: 0.902, cost: { currency: "CNY", amount: 0.031 } }),
-  demoRequest(6, 6, { ...claudeRequest, model: "claude-haiku-4-5", upstreamModel: "glm-5", relayId: "zhipu", relayName: L("智谱 GLM", "Zhipu GLM"), durationMs: 900, statusCode: 429, success: false, error: L("上游限流（429），Key 冷却 42 秒，已换下一家", "Upstream rate limited (429); key cooling for 42s, moved to the next provider") }),
+  demoRequest(5, 4, { ...codexRequest, model: "claude-opus-4-5", upstreamModel: "kimi-k2-turbo", relayId: "kimi", relayName: "Kimi", durationMs: 3_100, firstTokenMs: 940, usage: { inputTokens: 31_800, outputTokens: 690, cachedTokens: 28_672 }, cacheHitRatio: 0.902, cost: { currency: "CNY", amount: 0.031 } }),
+  demoRequest(6, 6, { ...codexRequest, model: "claude-haiku-4-5", upstreamModel: "glm-5", relayId: "zhipu", relayName: L("智谱 GLM", "Zhipu GLM"), durationMs: 900, statusCode: 429, success: false, error: L("上游限流（429），Key 冷却 42 秒，已换下一家", "Upstream rate limited (429); key cooling for 42s, moved to the next provider") }),
   demoRequest(7, 9, { ...codexRequest, model: "deepseek-v4-flash", upstreamModel: "deepseek-v4-flash", relayId: "deepseek", relayName: "DeepSeek", durationMs: 2_400, firstTokenMs: 610, usage: { inputTokens: 12_400, outputTokens: 380, cachedTokens: 11_264 }, cacheHitRatio: 0.908, cost: { currency: "CNY", amount: 0.003 }, threadTitle: L("给会话起名", "Name the conversation") }),
-  demoRequest(8, 14, { ...claudeRequest, model: "claude-sonnet-4-5", upstreamModel: "deepseek-v4-pro", relayId: "deepseek", relayName: "DeepSeek", durationMs: 9_800, firstTokenMs: 1_620, usage: { inputTokens: 48_900, outputTokens: 2_040, cachedTokens: 46_080 }, cacheHitRatio: 0.942, cost: { currency: "CNY", amount: 0.052 } }),
+  demoRequest(8, 14, { ...codexRequest, model: "claude-sonnet-4-5", upstreamModel: "deepseek-v4-pro", relayId: "deepseek", relayName: "DeepSeek", durationMs: 9_800, firstTokenMs: 1_620, usage: { inputTokens: 48_900, outputTokens: 2_040, cachedTokens: 46_080 }, cacheHitRatio: 0.942, cost: { currency: "CNY", amount: 0.052 } }),
   demoRequest(9, 21, { ...codexRequest, model: "gpt-5.5", upstreamModel: "gpt-5.5", relayId: "chatgpt-pro", relayName: "ChatGPT Pro", durationMs: 14_200, firstTokenMs: 790, usage: { inputTokens: 71_300, outputTokens: 1_560, cachedTokens: 70_144, reasoningTokens: 420 }, cacheHitRatio: 0.984, threadTitle: L("修复托盘余额显示", "Fix tray balance display") }),
-  demoRequest(10, 33, { ...claudeRequest, model: "claude-sonnet-4-5", upstreamModel: "claude-sonnet-5-5", relayId: "newapi-pool", relayName: L("new-api 站点（演示）", "new-api relay (demo)"), durationMs: 7_300, firstTokenMs: 1_210, usage: { inputTokens: 39_400, outputTokens: 1_120, cachedTokens: 36_864 }, cacheHitRatio: 0.936 }),
+  demoRequest(10, 33, { ...codexRequest, model: "claude-sonnet-4-5", upstreamModel: "claude-sonnet-5-5", relayId: "newapi-pool", relayName: L("new-api 站点（演示）", "new-api relay (demo)"), durationMs: 7_300, firstTokenMs: 1_210, usage: { inputTokens: 39_400, outputTokens: 1_120, cachedTokens: 36_864 }, cacheHitRatio: 0.936 }),
 ];
 
 // 实时请求流演示（托盘「流量」页签、总览拓扑图）：在演示日志之上每隔一两秒「发出」一条请求，
 // 几秒后答完（偶尔失败），光点据此来回走。
 const demoFlowTemplates = [
   { ...codexRequest, model: "gpt-5.5", upstreamModel: "gpt-5.5", relayId: "chatgpt-pro", relayName: "ChatGPT Pro" },
-  { ...claudeRequest, model: "claude-sonnet-4-5", upstreamModel: "deepseek-v4-pro", relayId: "deepseek", relayName: "DeepSeek" },
-  { ...claudeRequest, model: "claude-opus-4-5", upstreamModel: "kimi-k2-turbo", relayId: "kimi", relayName: "Kimi" },
+  { ...codexRequest, model: "claude-sonnet-4-5", upstreamModel: "deepseek-v4-pro", relayId: "deepseek", relayName: "DeepSeek" },
+  { ...codexRequest, model: "claude-opus-4-5", upstreamModel: "kimi-k2-turbo", relayId: "kimi", relayName: "Kimi" },
   { ...codexRequest, model: "gpt-5.5", upstreamModel: "gpt-5.5", relayId: "sub2api-pool", relayName: L("sub2api 站点（演示）", "sub2api relay (demo)") },
 ];
 const demoFlow = { live: [] as Array<Record<string, unknown> & { finishAt: number }>, nextAt: 0, seq: 0 };
@@ -537,7 +500,7 @@ const demoRequestFlow = (limit: number) => {
   return [...demoFlow.live, ...base].slice(0, limit);
 };
 
-// 会话页演示数据：Codex 的本地会话与 Claude Code / Grok 的会话放在一起。
+// Codex 本地会话。
 const demoCodexSessions = () => [
   { id: "c1", title: L("重构网关的路由面板", "Refactor the gateway routing panel"), cwd: "/Users/demo/Projects/codex-plus", modelProvider: "codex_plus_gateway", archived: false, updatedAtMs: Date.now() - 30_000, rolloutPath: "", dbPath: "" },
   { id: "c2", title: L("修复托盘余额显示", "Fix tray balance display"), cwd: "/Users/demo/Projects/codex-plus", modelProvider: "codex_plus_gateway", archived: false, updatedAtMs: Date.now() - 21 * 60_000, rolloutPath: "", dbPath: "" },
@@ -557,15 +520,12 @@ const agentCacheReport = {
     cacheGroup("codex-cache", "Codex", "cache", 83, 80, 412),
     cacheGroup("codex-logs", "Codex", "logs", 221, 153, 96),
     cacheGroup("codex-tmp", "Codex", "temporary", 894, 0, 0),
-    cacheGroup("claude-cache", "Claude", "cache", 23, 23, 120),
-    cacheGroup("claude-logs", "Claude", "logs", 36, 36, 40),
     cacheGroup("plus-update", "Codex++", "update", 459, 459, 2),
     cacheGroup("plus-cache", "Codex++", "cache", 0.07, 0.07, 6),
   ],
 };
 
-// MCP 演示数据：Claude Code 与 Grok 各自已有的服务器（Codex 一列来自设置里的公共配置）。
-// Skills 页演示数据：内置、已安装（启用到不同 Agent）、仓库里未安装的各几条。
+// Skills 演示数据覆盖内置、启用、停用和待安装。
 const demoSkill = (id: string, repoKey: string, description: string, extra: Record<string, unknown> = {}) =>
   ({ id, name: id, description, repoKey, installed: false, enabled: false, bundled: false, updateAvailable: false, agents: [], managed: true, ...extra });
 const demoSkills = {
@@ -573,15 +533,15 @@ const demoSkills = {
   skills: [
     demoSkill("imagegen", "", "Generate or edit raster images when the task benefits from AI-created bitmap visuals.", { installed: true, enabled: true, bundled: true, agents: ["codex"], managed: false }),
     demoSkill("skill-creator", "", "Create or update a Codex skill with appropriately scoped instructions.", { installed: true, enabled: true, bundled: true, agents: ["codex"], managed: false }),
-    demoSkill("pdf", "anthropics/skills@main", "Read, merge, split and fill PDF files.", { installed: true, enabled: true, agents: ["codex", "claude"] }),
-    demoSkill("frontend-design", "anthropics/skills@main", "Build distinctive, production-grade frontend interfaces.", { installed: true, enabled: false, agents: ["claude"], updateAvailable: true }),
+    demoSkill("pdf", "anthropics/skills@main", "Read, merge, split and fill PDF files.", { installed: true, enabled: true, agents: ["codex"] }),
+    demoSkill("frontend-design", "anthropics/skills@main", "Build distinctive, production-grade frontend interfaces.", { installed: true, enabled: false, agents: [], updateAvailable: true }),
     demoSkill("algorithmic-art", "anthropics/skills@main", "Creating algorithmic art using p5.js with seeded randomness."),
     demoSkill("academy-guide", "anthropics/skills@main", "Check this skill before answering questions about courses."),
   ],
   repos: [{ owner: "anthropics", name: "skills", branch: "main", subdir: "", enabled: true }],
   repositorySkills: [], repoCounts: { "anthropics/skills@main": 20 }, repoErrors: [],
   skillsDir: "~/.codex-plus/skills", codexSkillsDir: "~/.codex/skills",
-  agentSkillsDirs: { codex: "~/.codex/skills", claude: "~/.claude/skills", grok: "~/.grok/skills" },
+  agentSkillsDirs: {},
 };
 
 // 插件市场演示数据：几条长短不一的说明，看卡片排版。
@@ -606,75 +566,6 @@ const demoPluginMarket = {
   ],
 };
 
-const demoAgentMcp: Record<string, unknown> = {
-  claude: { agent: "claude", configPath: "~/.claude.json", exists: true, entries: [
-    { id: "context7", enabled: true, tomlBody: "command = \"npx\"\nargs = [\"-y\", \"@upstash/context7-mcp\"]\n" },
-    { id: "github", enabled: true, tomlBody: "url = \"https://api.githubcopilot.com/mcp/\"\n" },
-  ] },
-  grok: { agent: "grok", configPath: "~/.grok/config.toml", exists: true, entries: [
-    { id: "context7", enabled: true, tomlBody: "command = \"npx\"\nargs = [\"-y\", \"@upstash/context7-mcp\"]\n" },
-  ] },
-};
-
-// Computer Use 各客户端的接入状态。
-const demoComputerUseTarget = (id: string, label: string, configPath: string, registered: boolean) =>
-  ({ id, label, configPath, registered, state: registered ? "registered" : "missing", message: "" });
-const demoComputerUseTargets = () => ({
-  claudeCode: demoComputerUseTarget("claudeCode", "Claude Code", "~/.claude.json", true),
-  baocode: demoComputerUseTarget("baocode", "BaoCode", "~/.claude.json", false),
-  antigravity: demoComputerUseTarget("antigravity", "Antigravity", "~/.gemini/config/mcp_config.json", false),
-  antigravityBaoCode: demoComputerUseTarget("antigravityBaoCode", "Antigravity (BaoCode)", "~/Library/Application Support/baocode/antigravity/home/config/mcp_config.json", false),
-  claudeDesktop: demoComputerUseTarget("claudeDesktop", "Claude Desktop", "~/Library/Application Support/Claude/claude_desktop_config.json", false),
-  dsh: demoComputerUseTarget("dsh", "DeepSeek Harness", "~/.dsh/config.toml", true),
-  zcode: demoComputerUseTarget("zcode", "ZCode", "~/.zcode/mcp.json", false),
-  workBuddy: demoComputerUseTarget("workBuddy", "WorkBuddy AI", "~/.workbuddy/mcp.json", false),
-  devin: demoComputerUseTarget("devin", "Devin", "~/.config/devin/mcp_config.json", false),
-});
-const demoClaudeEnhance = {
-  supported: true,
-  sourceApp: "/Applications/Claude.app",
-  copyApp: "~/Applications/Claude (Codex++).app",
-  sourceVersion: "1.3.12",
-  copyVersion: "1.3.12",
-  prepared: true,
-  needsRebuild: false,
-  running: false,
-  nodeAvailable: true,
-  pythonAvailable: true,
-  shellLocale: "zh-CN",
-  catalogEntries: 2864,
-  voiceInput: false,
-  localization: true,
-  extensions: false,
-  computerUse: true,
-  computerUseSupported: true,
-  bashTimeout: { enabled: false, defaultEnabled: false, defaultSeconds: 120, maxEnabled: false, maxSeconds: 600 },
-};
-// Claude 本地模式演示数据：原版 Claude 以完整功能模式连着本地服务，证书已信任、听写与运行环境就绪。
-const demoClaudeLocal = {
-  supported: true,
-  sourceApp: "/Applications/Claude.app",
-  version: "1.3.12",
-  claudeRunning: true,
-  running: true,
-  localProcess: true,
-  connected: true,
-  port: 63140,
-  caReady: true,
-  caTrusted: true,
-  nodeAvailable: true,
-  dictationReady: true,
-  config: {
-    enabled: true, model: "deepseek-v4-pro", localization: true, voiceInput: true, computerUse: true, backgroundMode: false,
-    displayName: "", plan: "max", sessionSync: true, listAllModels: false, hideUnroutedModels: true,
-  },
-  models: ["deepseek/deepseek-v4-pro", "chatgpt-pro/gpt-6.1-sol", "kimi/kimi-k2-turbo", "group/coding"],
-  contextWindow: 1_000_000,
-  hiddenModels: [],
-  warning: null,
-  needsRestart: false,
-};
-
 // 本地拓展演示数据：一个单文件脚本、一个已加载的拓展包、一个清单有误的拓展包。
 const demoBuiltins = [
   ["agent-pet", "Agent 桌宠", true, null], ["dictation", "语音听写", false, null],
@@ -685,7 +576,7 @@ const demoBuiltins = [
   ["plugin-market-unlock", "插件市场解锁", true, null],
   ["session-title-hook", "会话标题中间件", true, null],
 ].map(([id, name, enabled, replacedBy]) => ({ id, key: `builtin:${id}`, name, description: "", enabled, replacedBy }));
-const demoUserScripts = { enabled: true, claude_enabled: false, skip_next_start: false, builtins: demoBuiltins, scripts: [
+const demoUserScripts = { enabled: true, skip_next_start: false, builtins: demoBuiltins, scripts: [
   { key: "user:copy-title.js", name: "copy-title.js", source: "user", kind: "script", package: null, enabled: true, status: "loaded", error: "" },
   { key: "user:pomodoro_timer", name: "番茄钟", source: "user", kind: "package", enabled: true, status: "loaded", error: "",
     package: { id: "pomodoro_timer", version: "0.1.0", description: "在左侧图标栏提供可持久化的 25 分钟番茄钟", engine: 1, routes: [],
@@ -706,10 +597,6 @@ const demoUserScripts = { enabled: true, claude_enabled: false, skip_next_start:
       config: { minutes: 25, sound: true, theme: "red", note: "休息一下\n喝口水", tags: ["工作"], webhook: { url: "", retry: 1 } } } },
   { key: "user:future-ext", name: "未来拓展", source: "user", kind: "package", enabled: true, status: "failed",
     error: "需要拓展 API v2，当前 Codex++ 提供 v1，请升级 Codex++", package: { id: "future-ext", version: "1.0.0", description: "", engine: 2, routes: [] } },
-  { key: "user:claude-extension-demo", name: "Claude 连通测试", source: "user", kind: "package",
-    enabled: false, claude_enabled: true, status: "disabled", error: "",
-    package: { id: "claude-extension-demo", version: "0.1.0", description: "按钮、后台工具与会话事件", engine: 1, routes: [], backend: true,
-      claudeDesktop: { buttons: [{ id: "status", label: "Status", method: "status" }] } } },
 ] };
 const settingsResult = () => ok({ revision: "web-preview", settings: demoSettings, settings_path: "演示模式", user_scripts: demoUserScripts });
 
@@ -768,17 +655,7 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "list_installed_skills":
     case "refresh_skill_catalog": return demoSkills as T;
     case "refresh_plugin_market": return demoPluginMarket as T;
-    case "load_agent_mcp":
-    case "save_agent_mcp": return ok({ config: demoAgentMcp[String(args.agent)] }) as T;
     case "load_gateway_usage": return gatewayUsage as T;
-    // Agent 概览仪表板的演示数据
-    case "list_agent_sessions": return ok({ sessions: args.agent === "claude" ? [
-      { agent: "claude", id: "s1", title: L("重新设计当前程序的 UI", "Redesign the app UI"), cwd: "/Users/demo/Projects/codex-plus", updatedAtMs: Date.now() - 60_000 },
-      { agent: "claude", id: "s2", title: L("审查 GitHub 全部 issue 和 PR", "Review all GitHub issues and PRs"), cwd: "/Users/demo/Projects/codex-plus", updatedAtMs: Date.now() - 20_000 },
-      { agent: "claude", id: "s3", title: L("帮我清理一点电脑垃圾", "Clean up some disk space"), cwd: "/Users/demo", updatedAtMs: Date.now() - 57 * 60_000 },
-    ] : args.agent === "grok" ? [
-      { agent: "grok", id: "g1", title: L("解释这段正则", "Explain this regex"), cwd: "/Users/demo/Projects/data-tools", updatedAtMs: Date.now() - 5 * 3_600_000 },
-    ] : [] }) as T;
     case "load_request_logs": return ok({ entries: demoRequestLogs() }) as T;
     // 「日志与诊断」演示：几条诊断日志（含出错和重试）和一份诊断报告。
     case "read_latest_logs": {
@@ -810,24 +687,14 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "refresh_user_script_inventory":
       if (command === "save_settings" && args.settings) {
         Object.assign(demoSettings, args.settings);
-        tools.activeTool = demoSettings.activeTool;
       }
       return settingsResult() as T;
     case "set_user_scripts_enabled":
-      if (args.host === "claude") {
-        demoUserScripts.claude_enabled = Boolean(args.enabled);
-        demoSettings.claudeAppExtensions = Boolean(args.enabled);
-        demoClaudeEnhance.extensions = Boolean(args.enabled);
-      } else {
-        demoUserScripts.enabled = Boolean(args.enabled);
-      }
+      demoUserScripts.enabled = Boolean(args.enabled);
       return settingsResult() as T;
     case "set_user_script_enabled": {
       const script = demoUserScripts.scripts.find((item) => item.key === args.key);
-      if (script) {
-        if (args.host === "claude") script.claude_enabled = Boolean(args.enabled);
-        else script.enabled = Boolean(args.enabled);
-      }
+      if (script) script.enabled = Boolean(args.enabled);
       return settingsResult() as T;
     }
     case "relay_status": return ok({ authenticated: true, authSource: "演示", accountLabel: "Web preview", configPath: "演示模式", configured: true, requiresOpenaiAuth: false, hasBearerToken: true, backupPath: null }) as T;
@@ -848,24 +715,6 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "load_ccs_providers": return ok({ providers: [] }) as T;
     case "load_local_sessions":
     case "list_local_sessions": return ok({ dbPath: "演示模式", dbPaths: [], sessions: demoCodexSessions(), offset: 0, limit: 50, hasMore: false, totalCount: 4 }) as T;
-    // Computer Use 演示数据：找到了 ChatGPT.app，Claude Code 与 DeepSeek Harness 已接入（Claude Desktop 用增强版自带的那份）。
-    case "computer_use_status": return ok({ runtimeFound: true, appPath: "/Applications/ChatGPT.app", packageVersion: "1.2026.300", targets: demoComputerUseTargets() }) as T;
-    case "computer_use_browser_extension_status": return { installed: true, storeUrl: "" } as T;
-    case "computer_use_approval_get": return ok({ mode: "auto", cuMode: "js", pip: true, approvals: [], lastClient: { name: "claude-code", version: "2.9.12", at: Date.now() - 120_000 } }) as T;
-    // Claude 增强演示数据：增强版已制作，开了界面汉化与 Computer Use。
-    case "claude_localization_status": return ok(demoClaudeEnhance) as T;
-    case "claude_local_status":
-    case "claude_local_action": return ok(demoClaudeLocal) as T;
-    case "claude_local_configure": {
-      Object.assign(demoClaudeLocal.config, (args as { config?: object }).config ?? {});
-      return ok(demoClaudeLocal) as T;
-    }
-    case "claude_localization_set_extensions": {
-      demoClaudeEnhance.extensions = Boolean(args.enabled);
-      demoSettings.claudeAppExtensions = Boolean(args.enabled);
-      demoUserScripts.claude_enabled = Boolean(args.enabled);
-      return ok(demoClaudeEnhance) as T;
-    }
     case "load_relay_environment":
     case "check_relay_environment": return ok({ clashVergeTun: { enabled: false, configPath: null }, proxyEnvironment: { variables: [] }, codexEnvFile: { exists: false, path: "" } }) as T;
     // 中转站识别：演示供应商按地址返回 sub2api（倍率 + 钱包余额）或 new-api（分组倍率 + Key 额度），其余识别不出。
@@ -906,22 +755,15 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       verified: args.action === "verify" ? { results: 1 } : null,
     } as T;
     case "image_mcp_request": {
-      const cfg = (args.config as { defaultSize?: string; defaultAspectRatio?: string; extraParams?: unknown[]; outputDir?: string } | undefined) ?? { defaultSize: "", defaultAspectRatio: "", extraParams: [], outputDir: "" };
-      const defaultOutputDir = "/Users/demo/Pictures/Codex++";
+      const cfg = (args.config as { defaultSize?: string; defaultAspectRatio?: string; extraParams?: unknown[] } | undefined) ?? { defaultSize: "", defaultAspectRatio: "", extraParams: [], outputDir: "" };
       return {
-        serverId: "codex_plus_image",
-        tomlBodies: Object.fromEntries(["claude", "grok"].map((agent) => [agent, `command = "/Applications/Codex++.app/Contents/MacOS/CodexPlusPlus"\nargs = ["--codex-plus-image-mcp", "--state-dir", "/Users/demo/.codex-session-delete", "--agent", "${agent}"]\n`])),
-        staleAgents: [],
-        gatewayReady: true,
         imageModels: ["gpt-image-2", "qwen-image"],
-        outputDir: cfg.outputDir?.trim() || defaultOutputDir,
-        defaultOutputDir,
-        config: { defaultSize: cfg.defaultSize ?? "", defaultAspectRatio: cfg.defaultAspectRatio ?? "", extraParams: cfg.extraParams ?? [], outputDir: cfg.outputDir ?? "" },
+        config: { defaultSize: cfg.defaultSize ?? "", defaultAspectRatio: cfg.defaultAspectRatio ?? "", extraParams: cfg.extraParams ?? [] },
         imageOptions: [
           { id: "chatgpt/gpt-image-2", providerId: "chatgpt", providerName: "ChatGPT", model: "gpt-image-2", vendorPicks: true },
           { id: "qwen/qwen-image", providerId: "qwen", providerName: "Qwen", model: "qwen-image", vendorPicks: false },
         ],
-        agentModels: (args.agentModels as Record<string, string> | undefined) ?? { codex: "", claude: "", grok: "" },
+        agentModels: { codex: (args.agentModels as { codex?: string } | undefined)?.codex ?? "" },
         autoChoice: "ChatGPT / gpt-image-2",
       } as T;
     }

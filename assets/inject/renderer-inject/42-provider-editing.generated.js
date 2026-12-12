@@ -1757,7 +1757,6 @@ ${key} = ${value}`]);
       anthropicAuthHeader: normalizeAnthropicAuthHeader(profile.anthropicAuthHeader),
       anthropicMaxTokens: normalizeAnthropicMaxTokens(profile.anthropicMaxTokens),
       anthropicPromptCache: profile.anthropicPromptCache !== false,
-      anthropicImpersonateClaudeCode: profile.anthropicImpersonateClaudeCode === true,
       anthropicThinkingMode: normalizeAnthropicThinkingMode(profile.anthropicThinkingMode)
     };
     const derived = relayProfileUsesLiveFiles(normalized) ? deriveRelayProfileFromFiles(normalized) : normalized;
@@ -1767,14 +1766,12 @@ ${key} = ${value}`]);
   // apps/codex-plus-manager/src/gateway-model.ts
   var gateway_model_exports = {};
   __export(gateway_model_exports, {
-    BUILTIN_GATEWAY_AGENTS: () => BUILTIN_GATEWAY_AGENTS,
     COMPACTION_FALLBACK_REASON_PREFIX: () => COMPACTION_FALLBACK_REASON_PREFIX,
     COMPACTION_MODEL_REASON_PREFIX: () => COMPACTION_MODEL_REASON_PREFIX,
     CREDENTIAL_ROTATIONS: () => CREDENTIAL_ROTATIONS,
     DIRECT_PROXY: () => DIRECT_PROXY,
     FOREIGN_COMPACTION_DROPPED_REASON: () => FOREIGN_COMPACTION_DROPPED_REASON,
     GATEWAY_AGENT_NAMES: () => GATEWAY_AGENT_NAMES,
-    GATEWAY_CLAUDE_PROVIDER_ID: () => GATEWAY_CLAUDE_PROVIDER_ID,
     GROUP_MODEL_PREFIX: () => GROUP_MODEL_PREFIX,
     MAGPIE_UPSTREAM_ID: () => MAGPIE_UPSTREAM_ID,
     MAX_GATEWAY_PORT: () => MAX_GATEWAY_PORT,
@@ -1805,7 +1802,6 @@ ${key} = ${value}`]);
     dispatchStatus: () => dispatchStatus,
     draftFromBinding: () => draftFromBinding,
     failureLabel: () => failureLabel,
-    filterSessions: () => filterSessions,
     foreignCompactionDropped: () => foreignCompactionDropped,
     formatElapsed: () => formatElapsed,
     formatMoney: () => formatMoney,
@@ -1822,7 +1818,6 @@ ${key} = ${value}`]);
     groupModeDescription: () => groupModeDescription,
     groupModeLabel: () => groupModeLabel,
     groupModelId: () => groupModelId,
-    groupOwner: () => groupOwner,
     groupStickyDescription: () => groupStickyDescription,
     groupStickyLabel: () => groupStickyLabel,
     groupsForAgent: () => groupsForAgent,
@@ -1875,7 +1870,6 @@ ${key} = ${value}`]);
     relativeTime: () => relativeTime,
     relayFilterArgs: () => relayFilterArgs,
     relayFilterFromFocus: () => relayFilterFromFocus,
-    rememberAgentNames: () => rememberAgentNames,
     routeNarrative: () => routeNarrative,
     servingProviders: () => servingProviders,
     shortDate: () => shortDate,
@@ -1924,7 +1918,7 @@ ${key} = ${value}`]);
       id: "zhipu-glm",
       name: "Zhipu GLM",
       websiteUrl: "https://open.bigmodel.cn",
-      apiKeyUrl: "https://www.bigmodel.cn/claude-code?ic=RRVJPB5SII",
+      apiKeyUrl: "https://open.bigmodel.cn/usercenter/apikeys",
       category: "cn_official",
       baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4",
       protocol: "chatCompletions",
@@ -2041,7 +2035,7 @@ ${key} = ${value}`]);
       id: "siliconflow",
       name: "SiliconFlow",
       websiteUrl: "https://siliconflow.cn",
-      apiKeyUrl: "https://cloud.siliconflow.cn/i/drGuwc9k",
+      apiKeyUrl: "https://cloud.siliconflow.cn/account/ak",
       category: "aggregator",
       baseUrl: "https://api.siliconflow.cn/v1",
       protocol: "chatCompletions",
@@ -2246,10 +2240,8 @@ ${count + 1}`;
       enabled: false,
       model: "",
       extraModels: [],
-      claudeRoles: { opus: "", sonnet: "", haiku: "", subagent: "" },
       unknownModel: "mapToDefault",
       contextWindow: null,
-      claudeEnableEffort: false,
       token: ""
     };
   }
@@ -2258,17 +2250,12 @@ ${count + 1}`;
     return {
       model: source.model,
       extraModels: source.extraModels.join("\n"),
-      opus: source.claudeRoles.opus,
-      sonnet: source.claudeRoles.sonnet,
-      haiku: source.claudeRoles.haiku,
-      subagent: source.claudeRoles.subagent,
       unknownModel: source.unknownModel,
       autoReviewModel: source.autoReviewModel ?? "",
       titleModel: source.titleModel ?? "",
       compactionModel: source.compactionModel ?? "",
       compactionReasoningEffort: source.compactionReasoningEffort ?? "",
       contextWindow: source.contextWindow ? String(source.contextWindow) : "",
-      claudeEnableEffort: source.claudeEnableEffort,
       poolExclude: [...source.poolExclude ?? []],
       autoJoinProviders: source.autoJoinProviders !== false
     };
@@ -2351,34 +2338,24 @@ ${count + 1}`;
       model,
       defaultModelSelection: item ? item.defaultModelSelection ?? null : model.toLowerCase() === base.model.trim().toLowerCase() ? base.defaultModelSelection ?? null : null,
       extraModels: splitModels(draft.extraModels),
-      claudeRoles: {
-        opus: draft.opus.trim(),
-        sonnet: draft.sonnet.trim(),
-        haiku: draft.haiku.trim(),
-        subagent: draft.subagent.trim()
-      },
       unknownModel: draft.unknownModel,
       autoReviewModel: draft.autoReviewModel.trim(),
       titleModel: draft.titleModel.trim(),
       compactionModel: draft.compactionModel.trim(),
       compactionReasoningEffort: draft.compactionReasoningEffort.trim(),
       contextWindow: window && Number.isFinite(window) ? window : null,
-      claudeEnableEffort: draft.claudeEnableEffort,
       poolExclude: [...draft.poolExclude],
       autoJoinProviders: draft.autoJoinProviders
     };
   }
   var GROUP_MODEL_PREFIX = "group/";
-  function groupOwner(agent) {
-    return agent === "claude-desktop-local" ? "claude-desktop" : agent;
-  }
   function groupsForAgent(payload, agent) {
-    const owner = groupOwner(agent);
-    return payload?.agentGroups?.find((view) => view.agent === owner)?.groups ?? payload?.groups ?? [];
+    if (agent !== "codex") return [];
+    return payload?.agentGroups?.find((view) => view.agent === agent)?.groups ?? payload?.groups ?? [];
   }
   var agentPayloads = /* @__PURE__ */ new WeakMap();
   function payloadForAgent(payload, agent) {
-    if (!payload) return payload;
+    if (!payload || agent !== "codex") return null;
     const groups = groupsForAgent(payload, agent);
     if (groups === payload.groups) return payload;
     let cache2 = agentPayloads.get(payload);
@@ -2400,7 +2377,7 @@ ${count + 1}`;
   function payloadForGroupEditor(payload, agent) {
     const scoped = payloadForAgent(payload, agent);
     if (!scoped) return scoped;
-    const exclude = scoped.gateway.bindings[groupOwner(agent)]?.poolExclude ?? [];
+    const exclude = scoped.gateway.bindings.codex?.poolExclude ?? [];
     return { ...scoped, pool: agentPoolProviders(scoped, exclude) };
   }
   function groupModelId(id) {
@@ -2505,19 +2482,12 @@ ${count + 1}`;
     if (hours >= 24) return `${Math.floor(hours / 24)}d${hours % 24 ? `${hours % 24}h` : ""}`;
     return `${hours}h${minutes % 60 ? `${minutes % 60}m` : ""}`;
   }
-  var GATEWAY_CLAUDE_PROVIDER_ID = "codex-plus-gateway";
-  var GATEWAY_AGENT_NAMES = { claude: "Claude Code", grok: "Grok", codex: "Codex" };
-  var BUILTIN_GATEWAY_AGENTS = ["codex", "claude", "grok"];
+  var GATEWAY_AGENT_NAMES = { codex: "Codex" };
   function glanceAgents(agents) {
-    return (agents ?? []).filter((agent) => agent.enabled || BUILTIN_GATEWAY_AGENTS.includes(agent.agent));
+    return (agents ?? []).filter((agent) => agent.agent === "codex");
   }
   function agentName(agent) {
     return GATEWAY_AGENT_NAMES[agent] ?? agent;
-  }
-  function rememberAgentNames(agents) {
-    for (const item of agents ?? []) {
-      if (item.name && !GATEWAY_AGENT_NAMES[item.agent]) GATEWAY_AGENT_NAMES[item.agent] = item.name;
-    }
   }
   function matches(query, ...values) {
     if (!query) return true;
@@ -2892,7 +2862,7 @@ ${count + 1}`;
     return lines;
   }
   function connectedAgents(payload) {
-    return (payload?.agents ?? []).filter((view) => view.enabled).map((view) => view.agent);
+    return glanceAgents(payload?.agents).filter((view) => view.enabled).map((view) => view.agent);
   }
   function modelDispatch(payload) {
     const connected = connectedAgents(payload);
@@ -3192,10 +3162,6 @@ ${count + 1}`;
     if (english) return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month - 1]} ${day}`;
     return `${month}月${day}日`;
   }
-  function filterSessions(sessions, agent, query) {
-    const needle = query.trim().toLowerCase();
-    return sessions.filter((session) => agent === "all" || session.agent === agent).filter((session) => !needle || [session.title, session.cwd, session.id].some((value) => value.toLowerCase().includes(needle))).sort((left, right) => right.updatedAtMs - left.updatedAtMs);
-  }
   function shortPath(path, home = "") {
     let text = path.trim().replace(/^\\\\\?\\UNC\\/, "\\\\").replace(/^\\\\\?\\(?=[A-Za-z]:)/, "");
     if (home && text.startsWith(home)) text = `~${text.slice(home.length)}`;
@@ -3245,12 +3211,7 @@ ${count + 1}`;
     return [
       ...plain("codex", payload?.codexProviders),
       ...(payload?.codexAggregates ?? []).map((item) => ({ source: "aggregate", id: item.id, name: item.name, imported: item.imported })),
-      ...plain("claude", payload?.claudeProviders),
-      ...plain("ccswitch", payload?.ccSwitchClaude),
-      ...plain("claudemom", payload?.claudeMomProfiles),
-      ...plain("magpie", payload?.magpieProviders),
-      ...plain("grok", payload?.grokProfiles),
-      ...plain("opencode", payload?.opencodeKeys)
+      ...plain("magpie", payload?.magpieProviders)
     ];
   }
   var MAGPIE_UPSTREAM_ID = "@gateway";

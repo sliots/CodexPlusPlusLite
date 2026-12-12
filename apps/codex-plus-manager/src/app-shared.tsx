@@ -26,15 +26,12 @@ import {
   hydrateAggregateRelayProfile,
   normalizeRelayProfile,
 } from "./relay-profile-editing";
-import { normalizeHiddenSidebarAgents } from "./sidebar-agents";
 import { CxBadge } from "./cx-layout";
 import type {
   Actions,
   AutoSaveOutcome,
   AutoTakeoverResult,
   BackendSettings,
-  ClaudeLocalizationStatus,
-  ClaudeLocalStatus,
   CommandResult,
   OverviewResult,
   RelayContextSelection,
@@ -66,8 +63,6 @@ export const defaultSettings: BackendSettings = {
   codexAppPath: "",
   codexAppAutoTakeover: false,
   codexAppAutoTakeoverWhenActive: "defer",
-  claudeAppAutoTakeover: false,
-  claudeDesktopLocal: { enabled: false, model: "", localization: true, voiceInput: true, computerUse: false, backgroundMode: false },
   codexExtraArgs: [],
   dictation: defaultDictationSettings(),
   providerSyncEnabled: false,
@@ -186,8 +181,6 @@ export const defaultSettings: BackendSettings = {
   activeAggregateRelayId: "",
   relayTestModel: "gpt-5.4-mini",
   tools: {},
-  activeTool: "codex",
-  hiddenSidebarAgents: [],
 };
 
 /** 请求来自哪个 Agent：网关记录带 agent 字段，Codex 直连代理的记录没有。 */
@@ -226,20 +219,15 @@ export function gatewayProviderDeleteImpact(
     const binding = payload.gateway.bindings[agent.agent];
     const exclude = binding?.poolExclude ?? [];
     const imageModel = payload.gateway.imageModels?.[agent.agent] ?? "";
-    const directHit = agent.directPoolProvider === entry.id;
     const bindingHit = Boolean(binding && (
       binding.defaultModelSelection?.providerId === entry.id
       || refsModel(binding.model, exclude)
       || refsModel(binding.titleModel, exclude)
       || refsModel(binding.compactionModel, exclude)
       || refsModel(binding.autoReviewModel, exclude)
-      || refsModel(binding.claudeRoles?.opus, exclude)
-      || refsModel(binding.claudeRoles?.sonnet, exclude)
-      || refsModel(binding.claudeRoles?.haiku, exclude)
-      || refsModel(binding.claudeRoles?.subagent, exclude)
     ));
     const imageHit = imageModel.trim().toLowerCase().startsWith(prefix);
-    if (directHit || bindingHit || imageHit) {
+    if (bindingHit || imageHit) {
       affectedAgents.push(agent.name);
     }
   }
@@ -300,7 +288,7 @@ export async function confirmRemoveRelayProfile(
   const affectedSummary = options?.affectedSummary ?? gatewayProviderDeleteImpact(gatewayPayload, linkedPoolEntry);
   const baseMessage = tf("删除供应商「{0}」？它的 API Key、模型列表和配置文件会一并删除，不能撤销。", [name]);
   const extraParts: string[] = [];
-  if (sharedWithGateway) extraParts.push(t("该供应商已共享给本地服务与其他 Agent，删除后也会一并移除。"));
+  if (sharedWithGateway) extraParts.push(t("删除后，本地服务也会移除该供应商。"));
   if (affectedSummary) extraParts.push(affectedSummary);
   const message = extraParts.length ? `${baseMessage}\n\n${extraParts.join("\n")}` : baseMessage;
   if (!(await appConfirm(message, { title: t("删除供应商"), confirmText: t("删除"), danger: true }))) return null;
@@ -477,24 +465,6 @@ export function TaskProgressBox({ progress, title, completedTitle = t("上次修
     </div>
   );
 }
-
-/** 隐藏模型列表最多列 5 个，其余用「等」收尾。 */
-export const claudeLocalMemo: {
-  status: CommandResult<ClaudeLocalStatus> | null;
-  autoDetected: boolean;
-} = { status: null, autoDetected: false };
-
-/**
- * Claude 增强页跨挂载的记忆：Codex++ 运行期间只在第一次进入时自动检测一次，
- * 之后再进来直接显示上次结果，需要时手动点「检测 Claude」刷新。
- *
- * 检测已在后台线程跑、带 15 秒超时，未安装 Claude 时直接早退（#2539 的死机不会再现），
- * 所以首次进入自动检测是安全的；但每次切回来都重新探测进程和运行时没有必要。
- */
-export const claudeLocalizationMemo: {
-  status: CommandResult<ClaudeLocalizationStatus> | null;
-  autoDetected: boolean;
-} = { status: null, autoDetected: false };
 
 /// 设置行：左边标题 + 一句短说明，右边控件；长说明放进悬停提示（`detail`）。
 /// `stacked` 时控件放到说明下方，给状态码编辑、多行输入这类宽控件用。
@@ -777,7 +747,6 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
     ...settings,
     sessionSourceRules: settings.sessionSourceRules ?? [],
     sessionRetentionPolicies: settings.sessionRetentionPolicies ?? [],
-    hiddenSidebarAgents: normalizeHiddenSidebarAgents(settings.hiddenSidebarAgents),
     usageHistoryEnabled: settings.usageHistoryEnabled === true,
     ...normalizeWhaleBalanceSettings(settings),
     ccsDbPath: (settings.ccsDbPath || "").trim(),

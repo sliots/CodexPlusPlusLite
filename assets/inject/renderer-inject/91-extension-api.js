@@ -390,13 +390,13 @@
       version: codexPlusExtensionAdapterVersion,
       apiVersion: codexPlusExtensionApiVersion,
       /**
-       * 当前宿主。同一份拓展脚本也能跑在 Claude Desktop 里（清单的 claudeDesktop.renderer），那边是 "claudeDesktop"。
+       * Lite 的拓展宿主固定为 Codex。
        * 老版本没有这个成员，判断时写 `codexPlus.host ?? "codex"`。
        */
       host: "codex",
       /**
        * 某个接口 / 挂载点在当前宿主可不可用，例如 supports("registerComposerAction")、supports("registerSlot:composer.above")。
-       * Codex 里公开接口都有；Claude Desktop 里有些挂载点没有对应位置，先问一下再注册。
+       * 注册前可先检查当前版本是否提供对应的挂载点。
        */
       supports(name) {
         const [member, detail] = String(name || "").split(":");

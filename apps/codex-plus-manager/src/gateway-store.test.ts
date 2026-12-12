@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { glanceAgents } from "./gateway-model.ts";
 
 const source = ts.transpileModule(readFileSync(new URL("./gateway-store.ts", import.meta.url), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -46,7 +47,7 @@ function harness() {
           return new Promise((resolve, reject) => pending.push({ resolve, reject }));
         },
       };
-      if (name === "./gateway-model") return { rememberAgentNames: () => {} };
+      if (name === "./gateway-model") return { glanceAgents };
       if (name === "./window-visibility") return {
         isWindowVisible: () => document.visibilityState === "visible",
         subscribeWindowVisibility: (listener: (visible: boolean) => void) => {
@@ -133,6 +134,38 @@ test("数据没变不通知；轮询不加版本号", async () => {
   await flush();
   assert.equal(notified, 1, "一样的数据不重渲染");
   assert.equal(store.getGatewayState(), first);
+});
+
+test("轮询和写入响应都隔离旧版客户端，保留 Codex 和模型供应商", async () => {
+  const { store, pending } = harness();
+  const agents = ["claude", "codex", "grok", "opencode"].map((agent) => ({ agent, enabled: true }));
+  const legacy = {
+    ...payload(63130),
+    agents, agentGroups: agents, activity: { agents },
+    gateway: {
+      bindings: { claude: { token: "legacy-only" }, codex: { enabled: true } },
+      imageModels: { cursor: "other", codex: "model" },
+      imageKeepUrls: ["grok", "codex"],
+      hideOwnModels: ["claude"],
+    },
+    pool: [{ id: "anthropic", models: ["claude-sonnet"] }],
+  };
+  const refresh = store.refreshGateway();
+  pending.shift()!.resolve(legacy);
+  const result = await refresh;
+  store.publishGatewayPayload(legacy);
+  for (const scoped of [result, store.getGatewayState().payload]) {
+    assert.deepEqual(scoped.agents, [agents[1]]);
+    assert.deepEqual(scoped.agentGroups, [agents[1]]);
+    assert.deepEqual(scoped.activity.agents, [agents[1]]);
+    assert.deepEqual(Object.keys(scoped.gateway.bindings), ["codex"]);
+    assert.deepEqual(Object.keys(scoped.gateway.imageModels), ["codex"]);
+    assert.deepEqual(scoped.gateway.imageKeepUrls, ["codex"]);
+    assert.equal(scoped.gateway.hideOwnModels.length, 0);
+    assert.deepEqual(scoped.pool, legacy.pool);
+    assert.ok(!JSON.stringify(scoped).includes("legacy-only"));
+  }
+  assert.equal(legacy.agents.length, 4);
 });
 
 test("读取期间保存过：旧答复丢掉，不盖回刚保存的状态", async () => {

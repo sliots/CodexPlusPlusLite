@@ -1,6 +1,6 @@
 /** 本地网关 · 供应商：网关自己的共享供应商（可开关、排序、编辑、删除），右上角「添加供应商」打开目录弹窗。
  *
- * 这里的增删改只动 gateway.json；「导入…」是把 Claude、Grok 等来源的供应商复制一份过来。Codex 的直连供应商不用导：
+ * 这里的增删改只动 gateway.json。Codex 的直连供应商不用导入，
  * 能共享的默认就以引用的方式在这里（卡片上标「来自 Codex」），地址、Key、模型在 Codex「连接与供应商」里改，这里只读、不能删。
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -64,7 +64,6 @@ import {
   keyLabel,
   type ImportCandidate,
   type ImportSource,
-  type LocalLogin,
   type SubscriptionLoginMethod,
   type SubscriptionLoginStart,
   type SubscriptionView,
@@ -106,20 +105,15 @@ export function poolProviderDeleteImpact(payload: GatewayPayload | null | undefi
     const binding = payload.gateway.bindings[agent.agent];
     const exclude = binding?.poolExclude ?? [];
     const imageModel = payload.gateway.imageModels?.[agent.agent] ?? "";
-    const directHit = agent.directPoolProvider === entry.id;
     const bindingHit = Boolean(binding && (
       binding.defaultModelSelection?.providerId === entry.id
       || refsModel(binding.model, exclude)
       || refsModel(binding.titleModel, exclude)
       || refsModel(binding.compactionModel, exclude)
       || refsModel(binding.autoReviewModel, exclude)
-      || refsModel(binding.claudeRoles?.opus, exclude)
-      || refsModel(binding.claudeRoles?.sonnet, exclude)
-      || refsModel(binding.claudeRoles?.haiku, exclude)
-      || refsModel(binding.claudeRoles?.subagent, exclude)
     ));
     const imageHit = imageModel.trim().toLowerCase().startsWith(prefix);
-    if (directHit || bindingHit || imageHit) affectedAgents.push(agent.name);
+    if (bindingHit || imageHit) affectedAgents.push(agent.name);
   }
   const affectedGroups: string[] = [];
   // 删供应商会从所有 Agent 的路由组里移除它的成员（#2972）。
@@ -418,11 +412,7 @@ export function ProvidersView({
     </DndContext>
   );
 
-  const { login, importLocal, pending: loginPending, dialog: loginDialog } = useAccountLogin(payload, run, notify);
-  const localLogins = useLocalLogins(payload?.gateway.localLoginDiscovery === true, pool.map((entry) => entry.id).join("\n"));
-  // 本次打开页面里点过关闭就不再显示（下次进来、或池子变了扫出新的还会提示）。
-  const [localDismissed, setLocalDismissed] = useState("");
-  const localKey = localLogins.map((item) => `${item.id}:${item.account}`).join("\n");
+  const { login, pending: loginPending, dialog: loginDialog } = useAccountLogin(payload, run, notify);
   // 编辑弹窗里打开的上下文窗口弹窗：按编辑中的模型列表列出（null 表示没打开）。
   const [formWindows, setFormWindows] = useState<string[] | null>(null);
   // 编辑中的供应商取最新数据（窗口刚保存过，弹窗里要显示新的）。
@@ -472,16 +462,13 @@ export function ProvidersView({
           ) : null}
         </div>
       ) : null}
-      {localLogins.length && localDismissed !== localKey ? (
-        <LocalLoginsCard busy={busy !== null} found={localLogins} onDismiss={() => setLocalDismissed(localKey)} onImport={importLocal} pending={loginPending} />
-      ) : null}
       {payload !== null && pool.length === 0 ? (
         <div className="gw-card gw-pool-empty">
           <strong>{t("共享供应商还是空的")}</strong>
           {pendingImports ? (
             <span>{tf("直连模式里有 {0} 个供应商，可以一次导入本地服务；之后两边各改各的。也可以登录订阅，或添加新的厂商 API、中转站。", [pendingImports])}</span>
           ) : (
-            <span>{t("登录订阅，或添加厂商 API、中转站的 Key。所有接入的 Agent 共用这里的供应商。")}</span>
+            <span>{t("为 Codex 登录订阅账号，或添加供应商和中转站的 API Key。")}</span>
           )}
           <div className="gw-pool-empty-actions">
             {pendingImports ? (
@@ -661,66 +648,7 @@ export function useAccountLogin(payload: GatewayPayload | null, run: Run, notify
   ) : pending ? (
     <LoginPendingBar label={accountLabel(payload, pending)} onCancel={cancel} />
   ) : null;
-  /** 直接导入本机已登录的订阅（供应商页的「发现本机登录」提示用），不再弹登录方式选择。 */
-  const importLocal = (id: string) => {
-    const item = payload?.subscriptions?.find((entry) => entry.id === id);
-    if (item) void loginSubscription(item, "importLocal", "");
-  };
-  return { login, importLocal, pending, dialog };
-}
-
-/** 本机已登录、还没进池的订阅账号：开关开着时扫描一次，池子变了再扫。 */
-function useLocalLogins(enabled: boolean, poolKey: string) {
-  const [found, setFound] = useState<LocalLogin[]>([]);
-  useEffect(() => {
-    if (!enabled) {
-      setFound([]);
-      return;
-    }
-    let alive = true;
-    invoke<{ status: string; logins?: LocalLogin[] }>("scan_gateway_local_logins")
-      .then((result) => { if (alive) setFound(result.status === "ok" ? result.logins ?? [] : []); })
-      .catch(() => { if (alive) setFound([]); });
-    return () => { alive = false; };
-  }, [enabled, poolKey]);
-  return found;
-}
-
-/**
- * 发现本机已登录的订阅账号：列表下面一行小字（「发现 2 个本机已登录的订阅账号：Cursor、Kiro · 导入」），
- * 点开才列出账号逐个导入；不再整块卡片压在供应商列表上面。× 关掉这次的提示，长期不想看到在「网关」页关掉。
- */
-function LocalLoginsCard({ found, busy, pending, onImport, onDismiss }: { found: LocalLogin[]; busy: boolean; pending: string | null; onImport: (id: string) => void; onDismiss: () => void }) {
-  const [open, setOpen] = useState(false);
-  const names = found.map((item) => maskAccountName(item.name)).join("、");
-  return (
-    <div className="gw-local-logins">
-      <div className="gw-local-logins-line">
-        <button aria-expanded={open} className="gw-pool-off-toggle gw-local-logins-toggle" onClick={() => setOpen(!open)} title={t("来自这些官方客户端的登录文件，导入时复制一份登录凭据进本地服务。不想看到这条提示，可以在「本地服务设置」里关掉「发现本机已登录的订阅账号」。")} type="button">
-          <ChevronRight className="h-3.5 w-3.5" />
-          {tf("发现 {0} 个本机已登录的订阅账号：{1}", [found.length, names])}
-          <span className="gw-local-logins-action">{t("导入")}</span>
-        </button>
-        <button aria-label={t("关闭")} className="gw-icon-button gw-local-logins-dismiss" onClick={onDismiss} title={t("这次不再提示")} type="button"><X className="h-3.5 w-3.5" /></button>
-      </div>
-      {open ? (
-        <div className="gw-card gw-local-logins-card">
-          {found.map((item) => (
-            <div className="gw-setting-row" key={`${item.id}:${item.account}`}>
-              <div>
-                <strong>{maskAccountName(item.name)}</strong>
-                <small>{item.account ? maskAccountName(item.account) : t("本机官方客户端已登录")}</small>
-              </div>
-              <span />
-              <button className="gw-text-button strong" disabled={busy || pending !== null} onClick={() => onImport(item.id)} type="button">
-                {pending === `sub:${item.id}` ? t("导入中…") : t("导入")}
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
+  return { login, pending, dialog };
 }
 
 /** 「添加供应商」整套流程：目录弹窗 → 填写表单或订阅登录，顶部可选给哪些 Agent 用。
@@ -732,8 +660,6 @@ export function ProviderAdder({
   notify,
   onClose,
   startWith = "catalog",
-  includeAgents = [],
-  owner,
   scope,
   directOnly = false,
   onSubmitDraft,
@@ -745,26 +671,13 @@ export function ProviderAdder({
   onClose: () => void;
   /** 「import」：引导卡片点进来，直接打开从直连模式导入。 */
   startWith?: "catalog" | "import";
-  /** 不管「添加供应商时自动加入」怎么设都预先勾上的 Agent（从 Claude 页添加时勾上 Claude Desktop）。 */
-  includeAgents?: GatewayAgentId[];
-  /** 从哪个 Agent 的页面加的：Claude 页传 `claude`，记进供应商，两边的「显示其他 Agent 的供应商」按它筛。 */
-  owner?: "claude";
-  /** 当前所在 Agent 视角（codex / claude / claude-desktop）：独立模式下去掉底部全局 Agent 勾选，按当前 Agent 默认归属与协议。 */
-  scope?: "codex" | "claude" | "claude-desktop";
+  scope?: "codex";
   /** 直连模式下打开目录时，不列出只能经本地服务代登录的订阅账号。 */
   directOnly?: boolean;
   /** 可选的自定义提交（例如 Codex 原生协议写进直连列表）：返回 "done" 关闭，"cancel" 保持打开，"fallback" 继续走共享池创建。 */
   onSubmitDraft?: (draft: ProviderDraft) => Promise<"done" | "fallback" | "cancel">;
 }) {
-  const effectiveScope = scope ?? owner;
-  // 独立模式下按所在页只给当前 Agent 打开（其它 Agent 记入 skipAgents，需要时随时在它自己的页面拨开）；
-  // 非独立入口（例如旧总览）仍按各 Agent 的「添加供应商时自动加入」预选并允许勾选。
-  const [picked, setPicked] = useState<GatewayAgentId[]>(() => {
-    if (effectiveScope === "codex") return ["codex"];
-    if (effectiveScope === "claude") return includeAgents.length ? [...new Set<GatewayAgentId>(includeAgents)] : ["claude"];
-    if (effectiveScope === "claude-desktop") return includeAgents.length ? [...new Set<GatewayAgentId>(includeAgents)] : ["claude-desktop"];
-    return [...new Set([...defaultProviderAgents(payload), ...includeAgents])];
-  });
+  const [picked, setPicked] = useState<GatewayAgentId[]>(() => scope ? ["codex"] : defaultProviderAgents(payload));
   const skipAgents = skippedAgents(payload, picked);
   const [catalogOpen, setCatalogOpen] = useState(startWith === "catalog");
   const [importOnly, setImportOnly] = useState(startWith === "import");
@@ -773,8 +686,8 @@ export function ProviderAdder({
   const [pasteAuthText, setPasteAuthText] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
   const { login, dialog } = useAccountLogin(payload, run, notify);
-  const agentPicks = effectiveScope ? null : <AgentPicks onChange={setPicked} payload={payload} picked={picked} />;
-  const defaultProtocol = effectiveScope === "claude" || effectiveScope === "claude-desktop" ? "anthropicMessages" : effectiveScope === "codex" ? "responses" : undefined;
+  const agentPicks = scope ? null : <AgentPicks onChange={setPicked} payload={payload} picked={picked} />;
+  const defaultProtocol = scope ? "responses" : undefined;
   const submit = async (draft: ProviderDraft) => {
     if (!form || form.mode === "edit") return;
     if (onSubmitDraft) {
@@ -786,7 +699,7 @@ export function ProviderAdder({
       if (outcome === "cancel") return;
     }
     const input = providerInput(draft);
-    if (await run("add:create", "create_gateway_provider", { input, source: form.mode === "preset" ? `preset:${form.preset.key}` : "custom", skipAgents, ...(owner ? { owner } : {}) }, t("添加供应商"))) onClose();
+    if (await run("add:create", "create_gateway_provider", { input, source: form.mode === "preset" ? `preset:${form.preset.key}` : "custom", skipAgents }, t("添加供应商"))) onClose();
   };
   return (
     <>
@@ -805,10 +718,9 @@ export function ProviderAdder({
           }}
           onPasteAuthJson={() => { setCatalogOpen(false); setPasteAuthOpen(true); }}
           onPreset={(preset) => { setCatalogOpen(false); setForm({ mode: "preset", preset }); }}
-          owner={owner}
           payload={payload}
           run={run}
-          scope={effectiveScope}
+          scope={scope}
           skipAgents={skipAgents}
         />
       ) : null}
@@ -822,7 +734,6 @@ export function ProviderAdder({
             setLoggingIn(true);
             void login("chatgpt", skipAgents).finally(onClose);
           }}
-          owner={owner}
           payload={payload}
           run={run}
           skipAgents={skipAgents}
@@ -856,7 +767,7 @@ export function ProviderAdder({
             else onClose();
           }}
           onSubmit={(draft) => void submit(draft)}
-          submitLabel={effectiveScope ? t("添加供应商") : t("添加到共享供应商")}
+          submitLabel={scope ? t("添加供应商") : t("添加到共享供应商")}
         />
       ) : null}
     </>
@@ -1049,7 +960,7 @@ function PoolRow({
             <div className="gw-detail-row">
               <span className="gw-detail-label">{t("来源")}</span>
               <div className="gw-detail-value gw-detail-hint">
-                {t("Codex 的直连供应商，默认共享给所有 Agent：地址、Key、模型、上下文窗口和思考等级在 Codex「连接与供应商」里改，这里跟着变；在 Codex 里删掉它，这里也一起去掉")}
+                {t("在「连接与供应商」修改或删除直连供应商时，这里会同步更新。")}
               </div>
             </div>
           ) : null}
@@ -1086,8 +997,8 @@ function PoolRow({
               <div className="gw-detail-value gw-chip-row">
                 {imageModels.map((model) => <code className="gw-chip" key={model}>{imageModelLabel(model, entry.account === "chatgpt")}</code>)}
               </div>
-              <span className="gw-detail-actions gw-detail-hint" title={entry.account === "chatgpt" ? t("ChatGPT 后端自己选生图模型；在「Agent 接入」里选用哪个") : t("Agent 不和它们对话，不在模型列表里；在「Agent 接入」里选用哪个")}>
-                {t("在「Agent 接入」里选用")}
+              <span className="gw-detail-actions gw-detail-hint" title={entry.account === "chatgpt" ? t("在「服务与接入」启用生图。ChatGPT 会自动选择模型。") : t("生图模型单独在「服务与接入」里选择。")}>
+                {t("在「服务与接入」选用")}
               </span>
             </div>
           ) : null}
@@ -1360,7 +1271,7 @@ function AgentPicks({ payload, picked, onChange }: { payload: GatewayPayload | n
   if (!agents.length) return null;
   return (
     <div className="gw-agent-picks">
-      <span>{t("添加后给这些 Agent 用")}</span>
+      <span>{t("添加后启用")}</span>
       {agents.map((agent) => {
         const on = picked.includes(agent.agent);
         return (
@@ -1377,7 +1288,7 @@ function AgentPicks({ payload, picked, onChange }: { payload: GatewayPayload | n
           </button>
         );
       })}
-      {picked.length === 0 ? <em>{t("都不选也能添加，之后在 Agent 的「挑选」里再打开")}</em> : null}
+      {picked.length === 0 ? <em>{t("也可以稍后在「挑选」里启用")}</em> : null}
     </div>
   );
 }
@@ -1397,7 +1308,7 @@ function EditAgentPicks({ payload, busy, run, entry }: { payload: GatewayPayload
   };
   return (
     <div className="gw-agent-picks">
-      <span>{t("给这些 Agent 用")}</span>
+      <span>{t("用于")}</span>
       {agents.map((agent) => {
         const on = !(payload?.gateway.bindings[agent.agent]?.poolExclude ?? []).includes(entry.id);
         return (
@@ -1432,7 +1343,6 @@ function ProviderCatalog({
   onPasteAuthJson,
   agentPicks,
   skipAgents,
-  owner,
   scope,
   directOnly = false,
 }: {
@@ -1447,10 +1357,8 @@ function ProviderCatalog({
   onPasteAuthJson?: () => void;
   agentPicks: ReactNode;
   skipAgents: GatewayAgentId[];
-  /** 同 ProviderAdder 的 `owner`。 */
-  owner?: "claude";
   /** 所在 Agent 页：独立模式下隐藏顶部重复的「导入…」与底部全局 Agent 勾选。 */
-  scope?: "codex" | "claude" | "claude-desktop";
+  scope?: "codex";
   /** 直连模式下不显示只能经本地服务代登录的订阅账号。 */
   directOnly?: boolean;
 }) {
@@ -1518,7 +1426,7 @@ function ProviderCatalog({
   // 有搜索词时跨全部分类匹配，不锁死在某个分页里。
   const activeCategory = needle || !allSections.some((section) => section.key === category) ? "all" : category;
   const visibleSections = activeCategory === "all" ? allSections : allSections.filter((section) => section.key === activeCategory);
-  const scopeLabel = scope === "codex" ? "Codex" : scope === "claude" ? "Claude Code" : scope === "claude-desktop" ? "Claude Desktop" : null;
+  const scopeLabel = scope ? "Codex" : null;
 
   // Esc 栈：从这里打开的「导入…」在上面一层，Esc 先关导入，不会把整个添加流程关掉。
   const titleId = useId();
@@ -1612,7 +1520,6 @@ function ProviderCatalog({
           busy={busy}
           onClose={() => setImporting(false)}
           onLogin={() => { setImporting(false); onLogin("chatgpt"); }}
-          owner={owner}
           payload={payload}
           run={run}
           skipAgents={skipAgents}
@@ -1624,7 +1531,7 @@ function ProviderCatalog({
 }
 
 /**
- * 导入：把直连模式里 Codex、Claude Code、Grok 的供应商复制一份进网关（之后两边互不影响），或用 OpenCode 里保存的 Key。
+ * 导入 Codex 和 Magpie 的供应商。
  * 多选，默认勾上还没导入的，一次导完；聚合供应商搬成「成员进池 + 同名模型组」；官方登录账号不能复制，直接去登录。
  */
 function ImportDialog({
@@ -1635,7 +1542,6 @@ function ImportDialog({
   onLogin,
   skipAgents,
   agentPicks,
-  owner,
 }: {
   payload: GatewayPayload | null;
   busy: string | null;
@@ -1644,8 +1550,6 @@ function ImportDialog({
   onLogin: () => void;
   skipAgents: GatewayAgentId[];
   agentPicks?: ReactNode;
-  /** 同 ProviderAdder 的 `owner`。 */
-  owner?: "claude";
 }) {
   const titleId = useId();
   const { backdropProps, dialogProps } = useModalShell<HTMLDivElement>({ onClose, labelledBy: titleId });
@@ -1658,7 +1562,7 @@ function ImportDialog({
   const chosen = candidates.filter((item) => picked.has(keyOf(item)));
   const submit = async () => {
     const items = chosen.map((item) => ({ source: item.source, id: item.id }));
-    if (await run("import:batch", "import_gateway_providers", { items, skipAgents, ...(owner ? { owner } : {}) }, t("导入供应商"))) onClose();
+    if (await run("import:batch", "import_gateway_providers", { items, skipAgents }, t("导入供应商"))) onClose();
   };
   const codexEntry = (id: string) => payload?.codexProviders.find((entry) => entry.id === id);
   const aggregate = (id: string) => payload?.codexAggregates?.find((item) => item.id === id);
@@ -1672,32 +1576,17 @@ function ImportDialog({
         const info = aggregate(item.id);
         return info ? tf("{0} 个成员 · {1} · {2}，成员一起导入", [info.members, t(groupModeLabel(info.mode)), t(groupStickyLabel(info.sticky))]) : "";
       }
-      case "claude":
-        return t("Anthropic 协议，原样转发");
-      case "ccswitch":
-        return t("CC Switch 里的 Claude 供应商，复制一份进本地服务");
-      case "claudemom":
-        return t("ClaudeMom 的上游，Anthropic 协议");
       case "magpie":
         // `@gateway` 不是复制某一家，而是把 Magpie 本身当作一个上游（指向它的本地网关）。
         return item.id === MAGPIE_UPSTREAM_ID
           ? t("把 Magpie 当作一个上游：请求经 Magpie 转发，用它里面的账号和路由，Magpie 要开着；和下面的复制二选一")
           : t("Magpie 的供应商，复制一份进本地服务，模型导入后自动获取；和上面的当作上游二选一");
-      case "grok":
-        return t("Grok 页里配置的供应商");
-      default:
-        return t("opencode auth login 保存的 Key，按模型自动选协议");
     }
   };
   const sections: Array<{ key: ImportSource; title: string }> = [
     { key: "codex", title: t("Codex 的供应商") },
     { key: "aggregate", title: t("模型组（来自 Codex 的聚合供应商）") },
-    { key: "claude", title: t("Claude Code 的供应商") },
-    { key: "ccswitch", title: t("CC Switch 里的 Claude 供应商") },
-    { key: "claudemom", title: t("ClaudeMom 的上游") },
     { key: "magpie", title: t("Magpie 的供应商") },
-    { key: "grok", title: t("Grok 的供应商") },
-    { key: "opencode", title: t("OpenCode 里保存的 Key") },
   ];
   const official = payload?.codexOfficial ?? [];
   const chatgptLoggedIn = Boolean(payload?.pool.some((entry) => entry.account === "chatgpt"));

@@ -6,14 +6,14 @@ name: Check claude-local pin
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "41 1 * * *"
 
 permissions:
   contents: read
 
 jobs:
   check:
+    # Lite 没有 ClaudeMom 依赖，上游工作流仅保留为手动参考。
+    if: github.repository == 'BigPizzaV3/CodexPlusPlus'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

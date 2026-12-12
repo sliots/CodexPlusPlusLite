@@ -133,6 +133,7 @@ fn codex_changes_do_not_touch_other_tool_shards() {
 
     // 再走一次正常的 Codex 保存流程。
     let mut settings = store.load().unwrap();
+    assert!(!settings.tools.contains_key(&ToolId::Grok));
     settings.active_relay_id = "codex-a".into();
     store.save(&settings).unwrap();
 
@@ -168,16 +169,50 @@ fn unknown_tool_shard_survives_load_and_save() {
     let store = SettingsStore::new(path.clone());
     let settings = store.load().unwrap();
 
-    assert_eq!(settings.active_tool, ToolId::Unknown("new-tool".into()));
-    let new_tool = settings.tool_config(&ToolId::Unknown("new-tool".into()));
-    assert_eq!(new_tool.active_relay_id, "claude-a");
-    assert_eq!(new_tool.relay_profiles[0].name, "Claude 供应商");
+    assert_eq!(settings.tools.keys().collect::<Vec<_>>(), [&ToolId::Codex]);
+    let public = serde_json::to_value(&settings).unwrap();
+    assert!(public.get("activeTool").is_none());
+    assert!(public["tools"].get("new-tool").is_none());
 
     store.save(&settings).unwrap();
     let raw: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(raw["tools"]["new-tool"]["activeRelayId"], "claude-a");
     assert_eq!(raw["activeTool"], "new-tool");
+}
+
+#[test]
+fn malformed_inactive_client_is_opaque_and_codex_keeps_nested_fields() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("settings.json");
+    let raw = serde_json::json!({
+        "relayProfiles": [{"id": "a", "name": "Active", "relayMode": "pureApi"}],
+        "activeRelayId": "a",
+        "tools": {
+            "codex": {
+                "activeRelayId": "stale",
+                "relayProfiles": [{"id": "a", "name": "Stale", "futureProfile": 7}],
+                "futureTool": {"keep": true}
+            },
+            "claude": {"relayProfiles": "future format", "activeRelayId": 99}
+        }
+    });
+    std::fs::write(&path, raw.to_string()).unwrap();
+    let store = SettingsStore::new(path.clone());
+    let settings = store.load().unwrap();
+    assert_eq!(settings.tools.len(), 1);
+    assert_eq!(settings.tools[&ToolId::Codex].active_relay_id, "a");
+    store
+        .update(serde_json::json!({"providerSyncEnabled": true}))
+        .unwrap();
+    store.save(&store.load().unwrap()).unwrap();
+    let disk: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(disk["tools"]["claude"], raw["tools"]["claude"]);
+    let codex = &disk["tools"]["codex"];
+    assert_eq!(codex["activeRelayId"], "a");
+    assert_eq!(codex["relayProfiles"][0]["name"], "Active");
+    assert_eq!(codex["relayProfiles"][0]["futureProfile"], 7);
+    assert_eq!(codex["futureTool"]["keep"], true);
 }
 
 /// 未知工具的分片在 Codex 保存流程里也不能被抹掉。

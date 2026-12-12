@@ -2,7 +2,7 @@
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, FolderOpen, LayoutGrid, List, Loader2, Play, RotateCcw, Search, Shuffle, Square, Star, Waypoints, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, FolderOpen, LayoutGrid, List, Loader2, Play, RotateCcw, Search, Shuffle, Square, Star, Waypoints, X } from "lucide-react";
 import { t, tf } from "./i18n";
 import { appConfirm } from "./app-dialog";
 import { modelSlugFromRowName } from "./model-metadata";
@@ -47,7 +47,7 @@ import { AppSelect } from "./AppSelect";
 import { GatewayNavContext, publishGatewayPayload, takeGatewayJump, useGatewayViewState } from "./gateway-store";
 import { useEscapeLayer } from "./use-escape-layer";
 import { useModalShell } from "./use-modal-shell";
-import { CxBadge, CxCard, CxEmpty, CxLoading, CxSection, CxStatusIcon } from "./cx-layout";
+import { CxCard, CxEmpty, CxLoading, CxStatusIcon } from "./cx-layout";
 import { AutoTag, Avatar, ModelViewGlyph, Switch, avatarOf, loadFavorites, moveOptionFocus, saveFavorites, type Notify, type Run, AgentIcon } from "./gateway-ui";
 import { ProviderRowReadings, providerRowSubtitle } from "./ProviderRowReadings";
 import { enabledProvidersFirst, keepListOrder, poolProviderOn } from "./codex-unified-providers";
@@ -60,24 +60,6 @@ export type CodexRunControls = {
   onStart: () => void;
   onStop: () => void;
 };
-
-/**
- * `claude_local_status` / `claude_local_action` 的返回：`CommandResult` 把状态字段 flatten 到顶层，
- * 失败时只有 `{ status, message }`，所以每个字段都可能缺。
- */
-type ClaudeLocalRunStatus = {
-  status: string;
-  message?: string;
-  running?: boolean;
-  localProcess?: boolean;
-  supported?: boolean;
-  claudeRunning?: boolean;
-  nodeAvailable?: boolean;
-  config?: { enabled?: boolean };
-};
-
-/** 主列表里的 Agent：Codex++ 专注做增强的这几个，其余通用 Agent 算实验。 */
-const CORE_AGENTS = new Set<string>(["codex", "claude", "claude-desktop", "grok"]);
 
 export function AgentsView({
   payload,
@@ -100,29 +82,12 @@ export function AgentsView({
   /** 嵌在别的页面的弹窗里：展开状态不和「Agent 接入」页共用。 */
   embedded?: boolean;
 }) {
-  const agents = payload?.agents ?? [];
-  // 展开的那一行、「未接入」折叠状态在切换页签后保留；嵌在弹窗里时不和页面共用。
-  // 从总览点某个 Agent 跳过来：展开那一行并滚到它（没接入的先展开「未接入」）。
+  const codex = payload?.agents.find((agent) => agent.agent === "codex");
   const [jumped] = useState(() => (embedded ? null : takeGatewayJump("agent")));
   const [expanded, setExpanded] = useGatewayViewState<string | null>(embedded ? null : "agents.expanded", null, jumped ?? undefined);
-  const connected = agents.filter((agent) => agent.enabled);
-  // 没接入的通用 Agent（Codex / Claude / Grok 之外）收进「更多 Agent（实验）」：不再新增，已接入的照常在「已接入」里。
-  const others = agents.filter((agent) => !agent.enabled && CORE_AGENTS.has(agent.agent));
-  const experimental = agents.filter((agent) => !agent.enabled && !CORE_AGENTS.has(agent.agent));
-  const [othersOpen, setOthersOpen] = useGatewayViewState<boolean | null>(
-    embedded ? null : "agents.othersOpen",
-    null,
-    jumped && others.some((agent) => agent.agent === jumped) ? true : undefined,
-  );
-  const [experimentalOpen, setExperimentalOpen] = useGatewayViewState<boolean>(
-    embedded ? null : "agents.experimentalOpen",
-    false,
-    jumped && experimental.some((agent) => agent.agent === jumped) ? true : undefined,
-  );
   useEffect(() => {
     if (jumped) document.querySelector(`[data-agent-row="${CSS.escape(jumped)}"]`)?.scrollIntoView({ block: "center" });
   }, [jumped]);
-  const othersShown = othersOpen ?? connected.length === 0;
   const row = (agent: GatewayAgentView) => (
     <AgentRow
       agent={agent}
@@ -138,49 +103,11 @@ export function AgentsView({
       run={run}
     />
   );
-  // 参照 Cursor 的 Customize：「已接入」「未接入」两节，每个 Agent 一行；选模型 + 打开开关就算接入，详情在行下展开。
-  const list = (items: GatewayAgentView[]) => <CxCard className="gw-agent-card">{items.map(row)}</CxCard>;
   return (
     <div className="gw-agents cx-page">
-      {!payload ? <CxCard><CxLoading rows={4} /></CxCard> : null}
-      {payload && agents.length === 0 ? (
-        <CxCard>
-          <CxEmpty
-            detail={t("安装 Codex、Claude Code、Claude Desktop 或其他支持的 Agent 后，点击右上角刷新即可检测并接入。")}
-            title={t("未检测到已安装的 Agent")}
-          />
-        </CxCard>
-      ) : null}
-      {connected.length ? <CxSection count={connected.length} title={t("已接入")}>{list(connected)}</CxSection> : null}
-      {/* 未接入的默认折叠，点标题展开；一个都没接入时直接展开，新用户不用再点一下。 */}
-      {others.length ? (
-        <CxSection
-          className="gw-agents-others"
-          title={(
-            <button aria-expanded={othersShown} className="cx-section-toggle" onClick={() => setOthersOpen(!othersShown)} type="button">
-              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
-              {t("未接入")}
-              <span className="cx-section-count">{others.length}</span>
-            </button>
-          )}
-        >
-          {othersShown ? list(others) : null}
-        </CxSection>
-      ) : null}
-      {experimental.length ? (
-        <CxSection
-          className="gw-agents-others"
-          title={(
-            <button aria-expanded={experimentalOpen} className="cx-section-toggle" onClick={() => setExperimentalOpen(!experimentalOpen)} title={t("Codex++ 专注 Codex 与 Claude 的增强，这些 Agent 的接入不再扩充；已经接入的照常可用。")} type="button">
-              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
-              {t("更多 Agent（实验）")}
-              <span className="cx-section-count">{experimental.length}</span>
-            </button>
-          )}
-        >
-          {experimentalOpen ? list(experimental) : null}
-        </CxSection>
-      ) : null}
+      <CxCard className="gw-agent-card">
+        {!payload ? <CxLoading rows={1} /> : codex ? row(codex) : <CxEmpty title={t("未检测到 Codex")} />}
+      </CxCard>
     </div>
   );
 }
@@ -212,13 +139,13 @@ export function AgentConnectDialog({
     <div className="gw-modal-backdrop" {...backdropProps}>
       <div {...dialogProps} className="gw-modal gw-agent-modal">
         <header>
-          <strong id={titleId}>{t("接入 Agent")}</strong>
+          <strong id={titleId}>{t("接入 Codex")}</strong>
           <button aria-label={t("关闭")} className="gw-icon-button" onClick={onClose} type="button"><X className="h-4 w-4" /></button>
         </header>
         <div className="gw-modal-body gw-agent-modal-body">
-          <OpenAgentConfig.Provider value={openConfig && (target => {
-            if (target.agent === "codex") onClose();
-            openConfig(target);
+          <OpenAgentConfig.Provider value={openConfig && (() => {
+            onClose();
+            openConfig();
           })}>
             <AgentsView busy={busy} embedded notify={notify} onManage={onManage} onOpenCodexProviderSettings={onOpenCodexProviderSettings} payload={payload} run={run} />
           </OpenAgentConfig.Provider>
@@ -264,57 +191,8 @@ function AgentRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bindingKey]);
 
-  // 「Agent 接入」页里 Claude Desktop 的绑定 id 是 `claude-desktop`；`claude` 是 Claude Code（命令行），
-  // 两行都要能展开档位，但只有前者有本地启动器。
-  const isClaude = agent.agent === "claude" || agent.agent === "claude-desktop";
-  /** 只有「Claude Desktop」这一行有本地启动器；`claude` 是 Claude Code（命令行），不在这里启动。 */
-  const canLaunchClaudeDesktop = agent.agent === "claude-desktop";
   const isCodex = agent.agent === "codex";
   const connected = agent.enabled;
-  /**
-   * Claude Desktop 有本地启动器：行上给一个启动 / 停止键（Codex 的启动入口在侧栏和总览，这里不重复）。
-   * 状态读一次 `claude_local_status`（要查进程和钥匙串，不轮询），动作完成后再读一次。
-   */
-  const [claudeRun, setClaudeRun] = useState<{ running: boolean; unavailableReason: string | null } | null>(null);
-  const [claudeBusy, setClaudeBusy] = useState(false);
-  const refreshClaudeRun = async () => {
-    try {
-      const result = await invoke<ClaudeLocalRunStatus>("claude_local_status");
-      if (result.status !== "ok") return;
-      // 代理活着、或 Claude 还挂在我们的代理端口上，都算「在跑」：按钮该给停止，点了就能收尾。
-      const attached = Boolean(result.running || result.localProcess);
-      setClaudeRun({
-        running: attached,
-        unavailableReason: !result.supported
-          ? t("未检测到支持的 Claude Desktop")
-          : result.claudeRunning && !attached
-            ? t("Claude 正在运行，请先完全退出，再从 Codex++ 启动")
-            : result.config?.enabled && !result.nodeAvailable
-              ? t("缺少 Node.js，无法启动本地服务")
-              : null,
-      });
-    } catch {
-      // 读不到状态（比如非 macOS）：不显示启动键，比显示一个点了必失败的键好。
-    }
-  };
-  useEffect(() => {
-    if (canLaunchClaudeDesktop) void refreshClaudeRun();
-    // 只在 Claude 那一行探测一次；动作后自己会刷新。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isClaude]);
-  const claudeAction = async (action: "launch" | "stop") => {
-    if (claudeBusy) return;
-    setClaudeBusy(true);
-    try {
-      const result = await invoke<ClaudeLocalRunStatus>("claude_local_action", { action });
-      if (result.status !== "ok") await notify(t("Claude 本地模式"), result.message ?? t("操作失败"), "failed");
-    } catch (error) {
-      await notify(t("Claude 本地模式"), String(error), "failed");
-    } finally {
-      setClaudeBusy(false);
-      await refreshClaudeRun();
-    }
-  };
   const save = async (next: BindingDraft, updateDraft = true, item?: PickerItem) => {
     const error = validateDraft(next, payload, connected ? binding?.model : undefined, connected && !item ? binding?.defaultModelSelection : null);
     if (error) {
@@ -364,8 +242,6 @@ function AgentRow({
     run(`save:${agent.agent}`, "save_gateway_binding", { agent: agent.agent, binding: bindingFromDraft(draft, binding), reconnect: true }, t("重新接入"));
   const note = diagnostic.reconnect
     ? drift?.by ? tf("配置被 {0} 改了", [drift.by]) : t("当前文件与接入配置不一致")
-    : connected && isClaude
-    ? "opus · sonnet · haiku"
     : "";
 
   return (
@@ -391,7 +267,6 @@ function AgentRow({
           <span className="cx-row-copy">
             <span className="cx-row-title">
               <strong>{agent.name}</strong>
-              {agent.version ? <CxBadge>{agent.version}</CxBadge> : null}
             </span>
             <span className="cx-row-detail gw-agent-meta" title={drift?.endpoint ? tf("现在连的是 {0}", [drift.endpoint]) : undefined}>
               {/* 「等待请求验证」读起来像出了问题：还没见到请求只是还没用过，写「还没收到请求」。 */}
@@ -455,31 +330,11 @@ function AgentRow({
                   : <Play aria-hidden="true" className="h-4 w-4" />}
             </button>
           ) : null}
-          {canLaunchClaudeDesktop && claudeRun ? (
-            <button
-              aria-label={claudeRun.running ? t("停止本地服务") : t("启动 Claude")}
-              className="gw-icon-button gw-agent-run"
-              data-running={claudeRun.running}
-              disabled={claudeBusy || (!claudeRun.running && Boolean(claudeRun.unavailableReason))}
-              onClick={(event) => {
-                event.stopPropagation();
-                void claudeAction(claudeRun.running ? "stop" : "launch");
-              }}
-              title={claudeBusy ? t("处理中…") : claudeRun.running ? t("停止本地服务") : claudeRun.unavailableReason ?? t("启动 Claude")}
-              type="button"
-            >
-              {claudeBusy
-                ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                : claudeRun.running
-                  ? <Square aria-hidden="true" className="h-4 w-4" />
-                  : <Play aria-hidden="true" className="h-4 w-4" />}
-            </button>
-          ) : null}
           {binding ? <ResetModelSelections agent={agent} busy={busy !== null} run={run} /> : null}
           <Switch pending={busy !== null} label={tf("{0} 接入 Codex++", [agent.name])} on={connected} onToggle={toggle} />
           <button
             aria-expanded={expanded}
-            aria-label={isClaude ? t("档位") : t("详情")}
+            aria-label={t("详情")}
             className="gw-chevron"
             data-open={expanded}
             disabled={!connected}
@@ -527,7 +382,7 @@ function ResetModelSelections({ agent, busy, run }: { agent: GatewayAgentView; b
 }
 
 /**
- * 展开的详情（行下展开，不跳页）：接入状态、用哪些供应商、Claude 档位，常用的就这几行；
+ * 展开的详情（行下展开，不跳页）：接入状态和供应商，
  * 起名 / 审批 / 生图模型、未知模型名、默认窗口这些默认值大多数人不用改，收进「高级」。底部是改动的文件、查看差异、断开并还原。
  */
 function AgentDetail({
@@ -550,23 +405,11 @@ function AgentDetail({
   /** 去对应 Agent 的供应商页管理（弹窗里是关掉弹窗再去）。 */
   onManage: (agent?: string) => void;
 }) {
-  // 「Agent 接入」页里 Claude Desktop 的绑定 id 是 `claude-desktop`；`claude` 是 Claude Code（命令行），
-  // 两行都要能展开档位，但只有前者有本地启动器。
-  const isClaude = agent.agent === "claude" || agent.agent === "claude-desktop";
   const [selecting, setSelecting] = useState(false);
   /** 「挑选」弹层打开时排好的顺序：勾选只改勾，不让这一行跳到别处。 */
   const [pickOrder, setPickOrder] = useState<string[] | null>(null);
   const [windowText, setWindowText] = useState(draft.contextWindow);
   const [windowError, setWindowError] = useState("");
-  // 通用 Agent 有的只能在自己界面里填 Key（如 Zed 存在钥匙串里）：给出地址和本 Agent 的网关 token 一键复制。
-  const [copied, setCopied] = useState<"url" | "token" | null>(null);
-  const token = payload?.gateway.bindings[agent.agent as GatewayAgentId]?.token ?? "";
-  const copy = (kind: "url" | "token", text: string) => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(kind);
-      window.setTimeout(() => setCopied((current) => (current === kind ? null : current)), 1500);
-    }).catch(() => undefined);
-  };
   const selectRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setWindowText(draft.contextWindow);
@@ -576,13 +419,6 @@ function AgentDetail({
   const providers = keepListOrder(sortedProviders, (entry) => entry.id, selecting ? pickOrder : null).items;
   const used = agentPoolProviders(payload, draft.poolExclude);
   const groups = (payload?.groups ?? []).filter((group) => !group.disabled && group.members.length);
-  const tiers: Array<[keyof BindingDraft, string]> = [
-    ["opus", "Opus"],
-    ["sonnet", "Sonnet"],
-    ["haiku", t("小模型")],
-    ["subagent", t("子代理")],
-  ];
-
   const usedModels = used.reduce((sum, entry) => sum + entry.models.length, 0);
   const usedNames = used.map((entry) => maskAccountName(shortProviderName(entry.name)));
   const providerHint = used.length
@@ -599,24 +435,6 @@ function AgentDetail({
           正常时 Agent 名字下面那行状态就够了，不单独占一行。 */}
       {agentDiagnosticPresentation(agent, Boolean(payload?.helperRunning)).tone === "error" ? (
         <AgentDiagnostics agent={agent} helperRunning={Boolean(payload?.helperRunning)} />
-      ) : null}
-      {agent.hint ? (
-        <SetLine hint={t(agent.hint)} title={tf("在 {0} 里", [agent.name])}>
-          {agent.enabled ? (
-            <>
-              <button className="gw-text-button" onClick={() => copy("url", `${agent.baseUrl}/v1`)} type="button">
-                {copied === "url" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {t("复制地址")}
-              </button>
-              {token ? (
-                <button className="gw-text-button" onClick={() => copy("token", token)} type="button">
-                  {copied === "token" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  {t("复制 token")}
-                </button>
-              ) : null}
-            </>
-          ) : null}
-        </SetLine>
       ) : null}
       {/* 供应商不再一家一个长标签铺三行：一排头像 + 「几家 · 几个模型」，名字在悬停提示里，点「挑选」改。 */}
       <SetLine hint={providerHint} title={t("用哪些供应商")} tooltip={usedNames.join("、")}>
@@ -635,7 +453,7 @@ function AgentDetail({
         </button>
         <Floating anchorRef={selectRef} onClose={() => setSelecting(false)} open={selecting} width={440}>
           <div className="gw-select-list">
-            <div className="gw-popover-heading">{t("给这个 Agent 用的供应商")}</div>
+            <div className="gw-popover-heading">{t("Codex 使用的供应商")}</div>
             {providers.map((entry) => {
               const on = !draft.poolExclude.includes(entry.id);
               return (
@@ -663,34 +481,12 @@ function AgentDetail({
           </div>
         </Floating>
       </SetLine>
-      {/* 只有 Claude Code 的档位切换需要说明，放在悬停提示里；其它 Agent 在自己的模型列表里直接选。 */}
-      {isClaude ? (
-        <SetLine
-          className="gw-set-line-tiers"
-          hint={t("在 /model 里切换的几档")}
-          title={t("档位")}
-          tooltip={tf("在 Claude Code 的 {0} 里切换 opus · sonnet · haiku 档，各档用的模型在下面设置。", ["/model"])}
-        >
-          {tiers.map(([key, label]) => (
-            <TierPicker
-              key={key}
-              label={label}
-              onManageProviders={() => onManage(agent.agent)}
-              onPick={(model) => onSave({ ...draft, [key]: model })}
-              payload={payload}
-              exclude={draft.poolExclude}
-              value={String(draft[key])}
-            />
-          ))}
-        </SetLine>
-      ) : null}
       <details className="gw-detail-advanced">
         <summary>
           <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
           {t("高级")}
         </summary>
         {agent.ownModels ? <OwnModelsRow agent={agent} busy={busy} payload={payload} run={run} /> : null}
-        {/* 目前只有 Codex 自己会发生图请求；别的 Agent 有了生图工具再显示。 */}
         {agent.agent === "codex" ? <ImageModelRow agent={agent.agent} busy={busy} payload={payload} run={run} /> : null}
         {/* Codex 给会话起名时另开临时线程（首次用内置轻量模型，重新起名用会话当前模型），默认照原模型路由，可单独指定。 */}
         {agent.agent === "codex" ? (
@@ -795,12 +591,7 @@ function AgentDetail({
             value={windowText}
           />
         </SetLine>
-        {isClaude ? (
-          <SetLine hint={t("非 claude-* 模型名时也照常发送 effort")} title={t("强制启用推理强度")} tooltip={t("非 claude-* 模型名时 Claude Code 默认不发 effort，打开后照常发送。")}>
-            <Switch pending={busy !== null} label={t("强制启用推理强度")} on={draft.claudeEnableEffort} onToggle={() => onSave({ ...draft, claudeEnableEffort: !draft.claudeEnableEffort })} />
-          </SetLine>
-        ) : null}
-        <SetLine hint={t("新加的供应商默认给这个 Agent 用")} title={t("添加供应商时自动加入")} tooltip={t("关掉后，新添加的供应商默认不给这个 Agent 用；添加时仍可手动勾选。")}>
+        <SetLine hint={t("默认允许 Codex 使用新添加的供应商")} title={t("添加供应商时自动加入")} tooltip={t("关闭后，添加供应商时仍可单独为 Codex 启用。")}>
           <Switch pending={busy !== null} label={t("添加供应商时自动加入")} on={draft.autoJoinProviders} onToggle={() => onSave({ ...draft, autoJoinProviders: !draft.autoJoinProviders })} />
         </SetLine>
       </details>
@@ -855,7 +646,7 @@ function AgentDiagnostics({ agent, helperRunning }: { agent: GatewayAgentView; h
     : "";
   const pending = presentation.tone === "pending"
     ? diagnostics?.state === "awaitingTraffic"
-      ? t("配置已指向本地服务；尚未观察到请求，请在 Agent 里发送一条消息。")
+      ? t("已配置本地服务。在 Codex 里发送一条消息即可验证连接。")
       : t("尚无足够信息确认请求路径。")
     : "";
   return (
@@ -1172,7 +963,7 @@ export function ModelList({
             <div className="gw-empty">
               {favoritesOnly ? t("还没有收藏的模型，点模型右侧的星标收藏。") : payload?.pool.length ? t("未找到模型") : (
                 <>
-                  <span>{t("还没有可用的供应商，请先到对应 Agent 的「供应商」页添加。")}</span>
+                  <span>{t("请先在「连接与供应商」中添加供应商。")}</span>
                   {onManageProviders ? (
                     <button className="cx-secondary" onClick={onManageProviders} type="button">{t("前往添加供应商")}</button>
                   ) : null}
@@ -1535,7 +1326,7 @@ export function ownCurrent(agent: GatewayAgentView): string | null {
   return own.models.find((model) => model.id.toLowerCase() === current.toLowerCase())?.label ?? current;
 }
 
-/** Claude 档位的小下拉：前缀是档位名，空值表示同默认模型。 */
+/** 选择独立配置的起名、压缩和审批模型。 */
 function TierPicker({
   label,
   value,

@@ -9,7 +9,7 @@ import type { GatewayAgentDiagnostics, GatewayAgentView, GatewayDisconnectPrevie
 import { readAppSource } from "./app-source.test-helper.ts";
 
 const agent = (state?: GatewayAgentDiagnostics["state"]): GatewayAgentView => ({
-  agent: "opencode", name: "OpenCode", enabled: true, baseUrl: "http://127.0.0.1:57321/gw/opencode",
+  agent: "codex", name: "Codex", enabled: true, baseUrl: "http://127.0.0.1:57321/gw/codex",
   defaultModel: "gpt", models: ["gpt"],
   ...(state ? { diagnostics: {
     state, endpoint: null, expectedEndpoint: "", configEvidence: [], requests: 0, errors: 0, inFlight: 0,
@@ -17,8 +17,8 @@ const agent = (state?: GatewayAgentDiagnostics["state"]): GatewayAgentView => ({
   } } : {}),
 });
 const preview = (token = "snapshot-1"): GatewayDisconnectPreview => ({
-  agent: "opencode", previewToken: token, canDisconnect: true, warnings: ["保留接入后修改的字段"],
-  files: [{ path: "/test/opencode.jsonc", kind: "modify", diff: "-  \"apiKey\": \"sk-old-secret\"\n+  // 用户注释" }],
+  agent: "codex", previewToken: token, canDisconnect: true, warnings: ["保留接入后修改的字段"],
+  files: [{ path: "/test/codex.jsonc", kind: "modify", diff: "-  \"apiKey\": \"sk-old-secret\"\n+  // 用户注释" }],
 });
 
 test("无请求只表示待验证；配置、helper、上游失败分别显示且保留旧drift兼容", () => {
@@ -36,10 +36,8 @@ test("无请求只表示待验证；配置、helper、上游失败分别显示�
   assert.equal(agentDiagnosticPresentation({ ...agent("active"), enabled: false }, true).badge, "未接入");
 });
 
-test("供应商配置总开关关闭时只阻止 Codex 重新接入，旧 payload 与其它 Agent 保持兼容", () => {
+test("供应商配置总开关关闭时阻止 Codex 重新接入", () => {
   assert.equal(canReconnectAgent({ agent: "codex" }, false), false);
-  assert.equal(canReconnectAgent({ agent: "claude" }, false), true);
-  assert.equal(canReconnectAgent({ agent: "grok" }, false), true);
   assert.equal(canReconnectAgent({ agent: "codex" }, true), true);
   assert.equal(canReconnectAgent({ agent: "codex" }), true);
 
@@ -53,11 +51,11 @@ test("供应商配置总开关关闭时只阻止 Codex 重新接入，旧 payloa
 });
 
 test("预览授权绑定Agent与非空token；文件状态和未知诊断证据不被误标成功", () => {
-  assert.equal(disconnectPreviewReady(preview(), "opencode"), true);
-  assert.equal(disconnectPreviewReady(preview("  "), "opencode"), false);
-  assert.equal(disconnectPreviewReady(preview(), "codex"), false);
-  assert.equal(disconnectPreviewReady({ ...preview(), canDisconnect: false }, "opencode"), false);
-  assert.equal(disconnectPreviewReady(null, "opencode"), false);
+  assert.equal(disconnectPreviewReady(preview(), "codex"), true);
+  assert.equal(disconnectPreviewReady(preview("  "), "codex"), false);
+  assert.equal(disconnectPreviewReady(preview(), "opencode"), false);
+  assert.equal(disconnectPreviewReady({ ...preview(), canDisconnect: false }, "codex"), false);
+  assert.equal(disconnectPreviewReady(null, "codex"), false);
   assert.deepEqual(["modify", "remove", "create"].map((kind) => disconnectFileLabel(kind as "modify")), ["将修改", "将移除", "将创建"]);
   assert.equal(diagnosticEvidenceLabel("endpointMatched"), "与本地服务配置一致");
   assert.equal(diagnosticEvidenceLabel("endpointPortMismatch"), "端口与本地服务配置不符");
@@ -124,7 +122,7 @@ function harness(own = false) {
     "react-dom": { createPortal: (child: unknown) => child },
     "@tauri-apps/api/core": { invoke: (command: string, args: unknown) => {
       assert.equal(command, "preview_gateway_disconnect");
-      assert.equal((args as { agent: string }).agent, "opencode");
+      assert.equal((args as { agent: string }).agent, "codex");
       const load = deferred<unknown>();
       loads.push(load);
       return load.promise;
@@ -204,9 +202,9 @@ test("断开前等待预览；保留字段警告、文件diff按原文可读", a
   assert.equal(dialog.applies.length, 0);
   tree = await ready(dialog);
   assert.equal(button(tree, "断开并还原").props.disabled, false);
-  assert.match(text(tree), /OpenCode 将恢复接入前的设置，以下为要改回的项/);
+  assert.match(text(tree), /Codex 将恢复接入前的设置，以下为要改回的项/);
   assert.match(text(tree), /保留接入后修改的字段/);
-  assert.match(text(tree), /\/test\/opencode.jsonc/);
+  assert.match(text(tree), /\/test\/codex.jsonc/);
   assert.match(text(tree), /sk-old-secret/);
   assert.match(text(tree), /用户注释/);
   assert.equal(elements(tree).find((element) => element.props.role === "dialog")?.props["aria-modal"], "true");
@@ -276,7 +274,7 @@ test("刷新只接纳最后的预览；跨Agent返回的token被拒绝", async (
   await flush();
   tree = dialog.render();
   button(tree, "重新获取预览").props.onClick();
-  tree = await ready(dialog, { ...preview(), agent: "codex" });
+  tree = await ready(dialog, { ...preview(), agent: "opencode" });
   assert.equal(button(tree, "断开并还原").props.disabled, true);
 });
 
@@ -423,20 +421,20 @@ test("展开详情才展示配置证据；无证据不声称配置已验证，�
   });
   let tree = exports.AgentDiagnostics({ agent: agent(), helperRunning: true });
   assert.match(text(tree), /尚无足够信息确认请求路径/);
-  assert.doesNotMatch(text(tree), /配置已指向网关/);
+  assert.doesNotMatch(text(tree), /已配置本地服务/);
   const viewed = agent("awaitingTraffic");
-  viewed.diagnostics!.endpoint = "http://127.0.0.1:57321/gw/opencode";
+  viewed.diagnostics!.endpoint = "http://127.0.0.1:57321/gw/codex";
   viewed.diagnostics!.expectedEndpoint = viewed.diagnostics!.endpoint;
   viewed.diagnostics!.configEvidence = [{
-    path: "/test/opencode.jsonc", field: "provider", code: "endpoint_match",
+    path: "/test/codex.jsonc", field: "provider", code: "endpoint_match",
     endpoint: viewed.diagnostics!.endpoint, expectedEndpoint: viewed.diagnostics!.endpoint,
   }];
   viewed.diagnostics!.recentError = { kind: "auth_invalid", status: 401, atMs: 1 };
   tree = exports.AgentDiagnostics({ agent: viewed, helperRunning: true });
-  assert.match(text(tree), /配置已指向本地服务；尚未观察到请求/);
+  assert.match(text(tree), /已配置本地服务。在 Codex 里发送一条消息即可验证连接/);
   assert.match(text(tree), /请求 0 · 失败 0 · 进行中 0/);
   assert.match(text(tree), /当前地址.*127.0.0.1:57321/);
-  assert.match(text(tree), /opencode.jsoncprovider与本地服务配置一致/);
+  assert.match(text(tree), /codex.jsoncprovider与本地服务配置一致/);
   assert.match(text(tree), /认证已失效 · HTTP 401/);
   assert.doesNotMatch(text(tree), /endpoint_match|auth_invalid/);
 });

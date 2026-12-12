@@ -22,8 +22,6 @@
     fetchedModels: [],
     disconnect: null,
     signature: "",
-    // 聚合列表是否也列别的 Agent（Claude）的供应商；和管理器一样默认不列。
-    showOthers: false,
     // 「Codex 登录身份」：get_native_auth_state 的结果。
     login: null,
     loginBusy: false,
@@ -37,10 +35,8 @@
     return codexPlusGatewayPageState.payload?.pool || [];
   }
 
-  /** 聚合列表要列的：不勾「显示其他 Agent 的供应商」时去掉别的 Agent 的（和管理器 entriesForPage 一致）。 */
   function codexPlusGatewayVisibleEntries() {
-    const others = codexPlusGatewayPageState.showOthers;
-    return codexPlusGatewayEntries().filter((entry) => others || !entry.owner || entry.owner === "codex");
+    return codexPlusGatewayEntries().filter((entry) => !entry.owner || entry.owner === "codex");
   }
 
   function codexPlusGatewaySelected() {
@@ -178,7 +174,7 @@
   async function codexPlusGatewayDelete(entry) {
     const answer = await codexPlusAsk({
       title: "从共享供应商删除供应商",
-      message: `确定从共享供应商删除「${entry.name}」？它的 Key、模型和用量设置一起删除，模型组和各 Agent 里对它的引用也会清掉。`,
+      message: `确定从共享供应商删除「${entry.name}」？它的 Key、模型和用量设置一起删除，模型组和 Codex 配置里的引用也会移除。`,
       options: [{ value: "delete", label: "删除" }],
     });
     if (!answer) return;
@@ -363,7 +359,6 @@
 
   /**
    * 聚合时的「默认模型」：和管理器顶部同一份候选（打开、没排除的供应商的模型 + 模型组），选了就改 Codex 绑定的默认模型。
-   * 候选跟列表一致：不勾「显示其他 Agent 的供应商」时不列别的 Agent 的供应商的模型；已选的模型能不能用仍按真实排除名单判断。
    */
   function renderCodexPlusGatewayDefaultModel(model, busy) {
     const payload = codexPlusGatewayPageState.payload;

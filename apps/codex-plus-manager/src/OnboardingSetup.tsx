@@ -20,7 +20,7 @@ import { t, tf } from "./i18n";
 import "./OnboardingTour.css";
 import "./OnboardingSetup.css";
 
-type Destination = "relay" | "agentSettings" | "enhance" | "userScripts" | "claude";
+type Destination = "relay" | "agentSettings" | "enhance" | "userScripts";
 type RelayTestResult = { status: string; message: string };
 /** 一次供应商测试的结果，只对发起时的那份配置有效。 */
 type VerifiedTest = { fingerprint: string; ok: boolean; message: string };
@@ -255,7 +255,7 @@ export function OnboardingSetup({
               <div className="ob-body">
                 <span className="ob-kicker">{t("欢迎使用 Codex++")}</span>
                 <h2 id="onboarding-title">{t("先让 Codex 连上模型")}</h2>
-                <p className="ob-lead">{t("Codex++ 给 Codex 和 Claude 加上增强与拓展，也替你管理供应商。在 Codex 里登录 ChatGPT 账号，或者添加一个 API 供应商，两种都可以，之后随时能切换。")}</p>
+                <p className="ob-lead">{t("登录 ChatGPT 账号，或添加一个 API 供应商。之后可以随时在 Codex 中切换。")}</p>
                 <div className="ob-status" data-tone={connectionTone}>
                   <span className="ob-status-icon">
                     {connectionTone === "ok" ? <Check aria-hidden="true" size={14} strokeWidth={2.6} /> : connectionTone === "loading" ? <Loader2 aria-hidden="true" className="animate-spin" size={14} /> : <CircleAlert aria-hidden="true" size={14} />}
@@ -326,7 +326,6 @@ export function OnboardingSetup({
                   <span>{t("接下来可以看看")}</span>
                   <button className="ob-chip" disabled={launchPending} onClick={onTour} type="button"><Compass aria-hidden="true" size={13} />{t("界面导览")}</button>
                   <button className="ob-chip" disabled={launchPending} onClick={() => leaveFor(() => onNavigate("userScripts"))} type="button"><Puzzle aria-hidden="true" size={13} />{t("万物皆拓展")}</button>
-                  <button className="ob-chip" disabled={launchPending} onClick={() => leaveFor(() => onNavigate("claude", "claude"))} type="button"><AgentGlyph agent="claude" />{t("Claude 增强")}</button>
                 </div>
               </div>
             )}

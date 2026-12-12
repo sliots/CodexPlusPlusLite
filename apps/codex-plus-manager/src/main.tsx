@@ -16,15 +16,12 @@ import "./HubOverview.css";
 import "./ManagementPages.css";
 import "./ToolPages.css";
 import "./DshPluginsPanel.css";
-import "./ConfigDoctorPanel.css";
 import "./CommunityExtensionsPanel.css";
 import "./GatewayPage.css";
 import "./OnboardingTour.css";
 import "./OnboardingSetup.css";
-import "./ComputerUsePage.css";
 import "./PluginMarketScreen.css";
 import "./SkillSourceMatchDrawer.css";
-import "./CuPipWindow.css";
 import "./TrayPanel.css";
 import "./styles.css";
 // Cursor 风格层必须最后加载，压过前面的组件样式。
@@ -126,12 +123,10 @@ function LoadFailure({ error }: { error: unknown }): never {
 }
 
 /**
- * 同一个前端也用于 Computer Use 的悬浮预览窗口（`#cu-pip`）和托盘快捷面板（`#tray-panel`）。
  * 按窗口只加载自己的界面：托盘面板常驻在后台，不用再解析整个管理器。
  */
 function loadWindowRoot(hash: string): Promise<ComponentType> {
   if (hash === "#tray-panel") return import("./TrayPanel").then((module) => module.TrayPanel);
-  if (hash === "#cu-pip") return import("./CuPipWindow").then((module) => module.CuPipWindow);
   return import("./App").then((module) => module.App);
 }
 
@@ -142,7 +137,7 @@ if (app instanceof HTMLElement) {
   // 开关行只有开关本身可点：所有窗口统一拦掉 label 的整行切换。
   installSwitchOnlyClicks();
   // 只有主窗口去掉了系统标题栏；托盘面板、悬浮预览本来就没有标题栏。
-  if (hash !== "#tray-panel" && hash !== "#cu-pip") {
+  if (hash !== "#tray-panel") {
     applyMacTitlebarClass();
     const display = loadDisplayPreferences();
     document.documentElement.dataset.managerDensity = display.density;

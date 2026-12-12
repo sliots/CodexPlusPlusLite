@@ -563,14 +563,14 @@ describe("供应商页的网关页签（44 分片）", () => {
     assert.equal(sent.payload.args.binding.model, "b-1");
   });
 
-  it("默认模型候选跟列表一致：别的 Agent 的供应商隐藏时不列它的模型，已选的照常显示", () => {
+  it("旧版开关不能显示其他客户端的供应商，原有默认模型仍可显示", () => {
     const pool = [poolEntry("gw-a"), poolEntry("kimi", { owner: "claude", models: ["k-1"] })];
     const result = gatewayResult(pool);
     const page = loadPage({ postJson: (path, payload) => (payload?.command ? result : listResult()) });
     page.gwApply(result);
     assert.doesNotMatch(page.modeInfo(true), /k-1/, "Claude 的供应商默认不列，模型也不进候选");
     page.gw.showOthers = true;
-    assert.match(page.modeInfo(true).replaceAll("&quot;", '"'), /\["k-1","k-1"\]/);
+    assert.doesNotMatch(page.modeInfo(true), /k-1|toggle-others/);
     page.gw.showOthers = false;
     (result.gateway.bindings.codex as { model: string }).model = "k-1";
     page.gwApply(result);
@@ -594,11 +594,11 @@ describe("供应商页的网关页签（44 分片）", () => {
     assert.doesNotMatch(aggregate, /kimi/i, "Claude 的供应商默认不列");
     assert.match(aggregate, /1 家仅支持直连模式/, "b 没有共享版本，聚合时折叠在底下");
     page.gw.showOthers = true;
-    assert.match(page.unifiedList("aggregate"), /来自 Claude[\s\S]*data-codex-gateway-member="kimi"/);
+    assert.doesNotMatch(page.unifiedList("aggregate"), /来自 Claude|data-codex-gateway-member="kimi"/);
     const direct = page.unifiedList("direct");
     assert.match(direct, /data-codex-provider-use="a"/);
     assert.match(direct, /data-codex-provider-use="b"/);
-    assert.match(direct, /2 家仅支持聚合模式/, "只在共享供应商里的折叠起来");
+    assert.match(direct, /1 家仅支持聚合模式/, "只在共享供应商里的折叠起来");
     assert.doesNotMatch(direct, /data-codex-gateway-member=/, "直连时没有聚合开关");
     // 每行同管理器：字母头像 + 行尾「供应商操作」三点菜单（直连供应商能复制，共享供应商能停用）。
     assert.match(direct, /class="codex-plus-provider-avatar" aria-hidden="true">A</);

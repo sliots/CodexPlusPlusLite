@@ -410,7 +410,7 @@ const RequestLogRow = memo(function RequestLogRow({ entry, model, upstream, expa
   );
 });
 
-export function RequestLogScreen({ initialAgent = "all", initialFocus = {}, onConsumeInitialAgent }: { initialAgent?: string; initialFocus?: RequestLogFocus; onConsumeInitialAgent?: () => void }) {
+export function RequestLogScreen({ initialFocus = {}, onConsumeInitialFocus }: { initialFocus?: RequestLogFocus; onConsumeInitialFocus?: () => void }) {
   const payload = useGatewayPayload(10_000);
   const [entries, setEntries] = useState<RequestLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -424,10 +424,8 @@ export function RequestLogScreen({ initialAgent = "all", initialFocus = {}, onCo
   const [oldestMs, setOldestMs] = useState<number | null>(null);
   const [filter, setFilter] = useState<"all" | "running" | "success" | "failed" | "retried">("all");
   const [sessionFilter, setSessionFilter] = useState("all");
-  const [agentFilter, setAgentFilter] = useState<string>(() => initialFocus.agent?.trim() || initialAgent || "all");
-  const agentScope = agentFilter;
   // 初始过滤只用一次：之后从侧栏进来仍是「全部」。
-  useEffect(() => { if (initialAgent !== "all" || Object.keys(initialFocus).length) onConsumeInitialAgent?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (Object.keys(initialFocus).length) onConsumeInitialFocus?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
@@ -444,7 +442,7 @@ export function RequestLogScreen({ initialAgent = "all", initialFocus = {}, onCo
   const filterArgs = {
     limit: REQUEST_LOG_LIMIT,
     sinceMs: sinceMs ?? null,
-    agent: agentScope === "all" ? null : agentScope,
+    agent: "codex",
     ...relayFilterArgs(relayFilter),
     model: modelFilter || null,
   };
@@ -492,7 +490,7 @@ export function RequestLogScreen({ initialAgent = "all", initialFocus = {}, onCo
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range, agentScope, filterArgs.relayId, filterArgs.relayUnknown, modelFilter]);
+  }, [range, filterArgs.relayId, filterArgs.relayUnknown, modelFilter]);
 
   // 每 2 秒增量读一次；窗口不可见时暂停，回到前台立刻补一轮。
   usePolling(() => load(true), REQUEST_LOG_POLL_MS, { enabled: autoRefresh, immediate: false });
@@ -568,35 +566,9 @@ export function RequestLogScreen({ initialAgent = "all", initialFocus = {}, onCo
   }, [entries, payload]);
   const toggleExpanded = useCallback((id: string) => setExpanded((current) => (current === id ? null : id)), []);
 
-  const agentOptions = useMemo<AppSelectOption<string>[]>(() => {
-    const builtin = ["codex", "claude", "grok"];
-    const seen = new Set<string>(builtin);
-    const extras: string[] = [];
-    for (const entry of entries) {
-      const id = requestLogAgent(entry);
-      if (id && !seen.has(id)) {
-        seen.add(id);
-        extras.push(id);
-      }
-    }
-    if (agentFilter !== "all" && !seen.has(agentFilter)) {
-      seen.add(agentFilter);
-      extras.push(agentFilter);
-    }
-    extras.sort((a, b) => agentName(a).localeCompare(agentName(b)));
-    return [
-      { value: "all", label: t("全部 Agent") },
-      { value: "codex", label: "Codex" },
-      { value: "claude", label: "Claude Code" },
-      { value: "grok", label: "Grok" },
-      ...extras.map((id) => ({ value: id, label: agentName(id) })),
-    ];
-  }, [entries, agentFilter]);
-
   const resetAllFilters = () => {
     setQuery("");
     setFilter("all");
-    setAgentFilter("all");
     setRange("all");
     setSessionFilter("all");
     setRelayFilter(null);
@@ -611,7 +583,7 @@ export function RequestLogScreen({ initialAgent = "all", initialFocus = {}, onCo
       if (filter === "success" && (running || !entry.success)) return false;
       if (filter === "failed" && (running || entry.success)) return false;
       if (filter === "retried" && entry.autoRetries === 0 && entry.attempts <= 1) return false;
-      if (agentScope !== "all" && requestLogAgent(entry) !== agentScope) return false;
+      if (requestLogAgent(entry) !== "codex") return false;
       const threadId = (entry.threadId ?? "").trim();
       if (sessionFilter === "__none__") {
         if (threadId) return false;
@@ -636,7 +608,7 @@ export function RequestLogScreen({ initialAgent = "all", initialFocus = {}, onCo
         .toLowerCase()
         .includes(needle);
     });
-  }, [entries, filter, query, sessionFilter, agentScope, displayNames]);
+  }, [entries, filter, query, sessionFilter, displayNames]);
 
   // 工具条：搜索 + 自动刷新开关（关掉时旁边出现手动刷新）+ 三点菜单（清空日志，确认框保留）；
   // 下面一行：状态胶囊在左，Agent / 时间 / 会话三个下拉在右；表格一张卡，占满剩下的高度。
@@ -672,15 +644,6 @@ export function RequestLogScreen({ initialAgent = "all", initialFocus = {}, onCo
         onChange={setFilter}
         trailing={
           <>
-            <AppSelect
-              ariaLabel={t("按 Agent 筛选")}
-              className="request-log-select"
-              menuWidth={160}
-              onChange={(next) => setAgentFilter(next)}
-              options={agentOptions}
-              size="sm"
-              value={agentFilter}
-            />
             <AppSelect
               ariaLabel={t("时间段")}
               className="request-log-select"
@@ -783,7 +746,7 @@ export function RequestLogScreen({ initialAgent = "all", initialFocus = {}, onCo
             </button>
           </CxEmpty>
         ) : (
-          <CxEmpty title={t("还没有请求日志")} detail={t("在 Codex 或已接入本地服务的 Agent 里发起一次对话后即可看到。")} />
+          <CxEmpty title={t("还没有请求日志")} detail={t("在 Codex 里发起对话后，这里会显示请求记录。")} />
         )}
       </CxCard>
       {more || partial ? (

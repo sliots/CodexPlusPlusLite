@@ -5,7 +5,6 @@ use codex_plus_core::gateway::own_models::{own_models, set_shown, use_own_model}
 use codex_plus_core::gateway::store::{AgentBinding, GatewayStore};
 use codex_plus_core::settings::{BackendSettings, RelayMode, RelayProfile, RelayProtocol};
 use codex_plus_core::tools::ToolId;
-use codex_plus_core::tools::claude::{self, ClaudeContext, ClaudeProvider, GATEWAY_PROVIDER_ID};
 use serde_json::{Value, json};
 
 struct Fixture {
@@ -18,19 +17,11 @@ fn fixture(port: u16) -> Fixture {
     let state = temp.path().join("state");
     let ctx = ApplyContext {
         gateway: GatewayStore::at(state.join("gateway.json")),
-        claude: ClaudeContext {
-            store_path: state.join("claude-providers.json"),
-            claude_home: temp.path().join("claude"),
-            backup_root: state.join("backups"),
-        },
-        grok_home: temp.path().join("grok"),
         codex_home: temp.path().join("codex"),
         settings: codex_plus_core::settings::SettingsStore::new(state.join("settings.json")),
         backup_root: state.join("backups"),
         port,
-        agent_env: codex_plus_core::gateway::agents::AgentEnv::at(temp.path().join("home")),
     };
-    std::fs::create_dir_all(&ctx.claude.claude_home).unwrap();
     std::fs::create_dir_all(&ctx.codex_home).unwrap();
     create_provider(
         &ctx.gateway,
@@ -170,114 +161,6 @@ fn codex_on_official_login_lists_the_cached_chatgpt_models_as_openai() {
 }
 
 #[test]
-fn claude_own_models_follow_its_own_base_url_and_picking_one_restores_and_sets_the_model() {
-    let fixture = fixture(57413);
-    let ctx = &fixture.ctx;
-    claude::save_provider(
-        &ctx.claude,
-        ClaudeProvider {
-            id: "kimi".into(),
-            name: "Kimi".into(),
-            website_url: String::new(),
-            notes: String::new(),
-            settings_config: json!({ "env": {
-                "ANTHROPIC_BASE_URL": "https://api.kimi.test/anthropic",
-                "ANTHROPIC_AUTH_TOKEN": "sk-kimi",
-                "ANTHROPIC_MODEL": "kimi-k2.5"
-            }}),
-            created_at: 0,
-            ccs_source_id: String::new(),
-        },
-    )
-    .unwrap();
-    claude::switch_provider(&ctx.claude, "kimi").unwrap();
-
-    let own = own_models(ctx, &ToolId::Claude, None).unwrap();
-    assert_eq!(own.vendor, "api.kimi.test", "自己配了地址：直连的是那个主机");
-    assert!(own.models.iter().any(|model| model.id == "sonnet"));
-
-    let gateway = enable_binding(ctx, &ToolId::Claude, binding()).unwrap();
-    assert_eq!(claude::current_provider_id(&ctx.claude).unwrap(), GATEWAY_PROVIDER_ID);
-    let own = own_models(ctx, &ToolId::Claude, gateway.binding(&ToolId::Claude)).unwrap();
-    assert_eq!(own.vendor, "api.kimi.test", "接入着时看断开后会回到的地址");
-    assert_eq!(own.current, "");
-
-    let gateway = use_own_model(ctx, &BackendSettings::default(), &ToolId::Claude, "sonnet").unwrap();
-    assert!(!gateway.binding(&ToolId::Claude).unwrap().enabled);
-    assert_eq!(claude::current_provider_id(&ctx.claude).unwrap(), "kimi");
-    let live = read_json(&ctx.claude.claude_home.join("settings.json"));
-    assert_eq!(live["model"], "sonnet");
-    assert_eq!(live["env"]["ANTHROPIC_BASE_URL"], "https://api.kimi.test/anthropic");
-    assert_eq!(live["env"]["ANTHROPIC_MODEL"], "sonnet", "供应商指定的模型优先，一起改掉才生效");
-}
-
-#[test]
-fn claude_without_its_own_address_goes_to_anthropic_and_keeps_other_settings() {
-    let fixture = fixture(57414);
-    let ctx = &fixture.ctx;
-    let path = ctx.claude.claude_home.join("settings.json");
-    std::fs::write(&path, json!({ "permissions": { "allow": ["Bash"] }, "model": "claude-opus-4-5-20251101" }).to_string()).unwrap();
-
-    let own = own_models(ctx, &ToolId::Claude, None).unwrap();
-    assert_eq!(own.vendor, "Anthropic");
-    assert_eq!(own.models[0].id, "claude-opus-4-5-20251101", "现在用的具体模型排在最前面");
-    assert_eq!(own.current, "claude-opus-4-5-20251101");
-
-    use_own_model(ctx, &BackendSettings::default(), &ToolId::Claude, "opus[1m]").unwrap();
-    let live = read_json(&path);
-    assert_eq!(live["model"], "opus[1m]");
-    assert_eq!(live["permissions"]["allow"][0], "Bash", "别的键不动");
-    assert!(live.get("env").is_none(), "没有的 env 不凭空加");
-}
-
-#[test]
-fn claude_own_model_preserves_invalid_settings() {
-    for original in [
-        r#"{"permissions": {"allow": ["Bash"]},"#,
-        "",
-        "null",
-        "[]",
-        "true",
-    ] {
-        let fixture = fixture(57418);
-        let ctx = &fixture.ctx;
-        let path = ctx.claude.claude_home.join("settings.json");
-        std::fs::write(&path, original).unwrap();
-
-        let result = use_own_model(ctx, &BackendSettings::default(), &ToolId::Claude, "sonnet");
-
-        assert_eq!(std::fs::read(&path).unwrap(), original.as_bytes(), "{original:?}");
-        assert!(result.is_err(), "无效的设置应报错：{original:?}");
-    }
-}
-
-#[test]
-fn claude_own_model_preserves_settings_that_cannot_be_read_as_utf8() {
-    let fixture = fixture(57419);
-    let ctx = &fixture.ctx;
-    let path = ctx.claude.claude_home.join("settings.json");
-    let original = [b'{', 0xff, b'}'];
-    std::fs::write(&path, original).unwrap();
-
-    let result = use_own_model(ctx, &BackendSettings::default(), &ToolId::Claude, "sonnet");
-
-    assert_eq!(std::fs::read(&path).unwrap(), original);
-    assert!(result.is_err(), "读取设置失败时应报错");
-}
-
-#[test]
-fn claude_own_model_creates_missing_settings() {
-    let fixture = fixture(57420);
-    let ctx = &fixture.ctx;
-    let path = ctx.claude.claude_home.join("settings.json");
-    assert!(!path.exists());
-
-    use_own_model(ctx, &BackendSettings::default(), &ToolId::Claude, "sonnet").unwrap();
-
-    assert_eq!(read_json(&path), json!({ "model": "sonnet" }));
-}
-
-#[test]
 fn agents_without_own_models_are_refused() {
     let fixture = fixture(57415);
     let ctx = &fixture.ctx;
@@ -298,7 +181,7 @@ fn own_model_switch_is_per_agent_and_saved_in_the_gateway_store() {
     set_shown(&ctx.gateway, &ToolId::Codex, false).unwrap();
     let gateway = ctx.gateway.load().unwrap();
     assert!(!gateway.shows_own_models_for(&ToolId::Codex));
-    assert!(gateway.shows_own_models_for(&ToolId::Claude), "只关 Codex 的");
+    assert!(set_shown(&ctx.gateway, &ToolId::Claude, false).is_err());
     assert_eq!(gateway.hide_own_models, ["codex"], "重复关不重复记");
     let raw: Value = read_json(&fixture._temp.path().join("state").join("gateway.json"));
     assert_eq!(raw["hideOwnModels"], json!(["codex"]));

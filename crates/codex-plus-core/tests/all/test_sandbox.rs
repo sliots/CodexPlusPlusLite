@@ -12,7 +12,6 @@ fn this_process_runs_inside_the_home_sandbox() {
     assert!(home.starts_with(root), "HOME 没有指到沙箱：{}", home.display());
     // 走默认路径的几处都落在沙箱里（没有测试临时改环境变量时）。
     if std::env::var_os("CLAUDE_CONFIG_DIR").is_none() {
-        assert!(codex_plus_core::tools::default_claude_home_dir().starts_with(root));
     }
     if std::env::var_os("CODEX_HOME").is_none() {
         assert!(codex_plus_core::relay_config::default_codex_home_dir().starts_with(root));

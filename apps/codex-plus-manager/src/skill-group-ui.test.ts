@@ -4,8 +4,8 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import { aggregateSkillGroupItems, applySkillBundleGroups, customSkillGroupKey, groupSkills, legacySkillCustomGroupName, migrateSkillGroupAssignments, migrateSkillInstanceAssignments, moveSkillGroup, nextSkillGroupSortDirection, readSkillGroupStorage, skillBundleExportGroups, skillBundleSelections, skillGroupAssignment, skillGroupIdentityKey, skillIdentityKey, sortSkillGroupKeys, sortSkillGroupsByName } from "./skill-groups.ts";
-import { mergeSkillAgentResult, resolveSkillAgentColumns, skillAgentLabel, skillAgents, skillBatchHasPending, skillBatchState, skillBatchTargets, skillCodexStatusError, SkillBatchRegistry } from "./skill-agent-batch.ts";
-import { filterVisibleMcpAgents as realFilterVisibleMcpAgents } from "./sidebar-agents.ts";
+import { mergeSkillAgentResult, skillAgentLabel, skillAgents, skillBatchHasPending, skillBatchState, skillBatchTargets, skillCodexStatusError, SkillBatchRegistry } from "./skill-agent-batch.ts";
+import { MCP_AGENTS } from "./agent-mcp-model.ts";
 
 type Element = { type: any; props: Record<string, any>; children: any[] };
 type FixtureSkill = { id: string; name: string; description: string; repoKey: string; installed: boolean; enabled: boolean; bundled: boolean; updateAvailable: boolean; agents: string[]; managed: boolean; originalDir?: string | null; managedSourceDir?: string | null; updateOwner?: string; instanceKey?: string; conflict?: string | null; conflictKind?: "independent" | "equal-independent" | "managed-modified" | null; safeDisableAgents?: string[]; safeToggleAgents?: string[]; locations?: Array<{ manifestPath: string; rootKind: string; managed: boolean; enabled: boolean; statusError?: string | null; originalPath?: string | null; associationPath?: string | null; selectable?: boolean }>; displayInstances?: FixtureSkill[] };
@@ -117,7 +117,7 @@ test("grouped details keep source matching and updates tied to their locations",
     locations: [{ manifestPath: "C:/shared/impeccable/SKILL.md", originalPath: "C:/shared/impeccable", selectable: true, rootKind: "shared", managed: false, enabled: true }] };
   const second = { ...skill("impeccable", "owner/repo@main"), instanceKey: "second", repoPath: "skills/impeccable",
     updateOwner: "in_place", installChannel: "github",
-    locations: [{ manifestPath: "C:/claude/impeccable/SKILL.md", originalPath: "C:/claude/impeccable", selectable: true, rootKind: "claude", managed: false, enabled: true }] };
+    locations: [{ manifestPath: "C:/codex/impeccable/SKILL.md", originalPath: "C:/codex/impeccable", selectable: true, rootKind: "codex", managed: false, enabled: true }] };
   const selected: string[] = [];
   const matchContexts: unknown[] = [];
   const updates: string[][] = [];
@@ -144,16 +144,16 @@ test("grouped details keep source matching and updates tied to their locations",
   const matchButtons = elements.filter((node) => node.type === "Button" && node.children.some((child) =>
     child === "关联此安装位置" || child === "重新关联此安装位置"));
   assert.equal(matchButtons.length, 2);
-  assert.deepEqual(elements.filter((node) => node.type === "SkillFileTimes").map((node) => node.props.rootKind), ["shared", "claude"]);
+  assert.deepEqual(elements.filter((node) => node.type === "SkillFileTimes").map((node) => node.props.rootKind), ["shared", "codex"]);
   matchButtons[0].props.onClick();
   matchButtons[1].props.onClick();
-  assert.deepEqual(selected, ["C:/shared/impeccable", "C:/claude/impeccable"]);
+  assert.deepEqual(selected, ["C:/shared/impeccable", "C:/codex/impeccable"]);
   assert.deepEqual(JSON.parse(JSON.stringify(matchContexts)), [
     { agentLabel: "共享", currentRepoKey: "", currentRepoPath: "" },
-    { agentLabel: "Claude Code", currentRepoKey: "owner/repo@main", currentRepoPath: "skills/impeccable" },
+    { agentLabel: "Codex", currentRepoKey: "owner/repo@main", currentRepoPath: "skills/impeccable" },
   ]);
   elements.find((node) => node.type === "Button" && node.children.includes("预览此位置更新"))!.props.onClick();
-  assert.deepEqual(updates, [["owner/repo@main", "C:/claude/impeccable"]]);
+  assert.deepEqual(updates, [["owner/repo@main", "C:/codex/impeccable"]]);
 });
 
 test("conflicting managed installs can associate their explicit source directory", () => {
@@ -215,7 +215,7 @@ test("working copy sync actions explain direction, backup and GitHub behavior on
   const actions = row.filter((node) => ["Button", "MenuItem"].includes(node.type) && node.children.includes("同步工作副本"));
   assert.equal(actions.length, 2);
   for (const action of actions) {
-    assert.match(action.props.title, /各 Agent 中内容一致的 Skill 同步到 Codex\+\+ 保存的副本中/);
+    assert.match(action.props.title, /Codex 中的 Skill 同步到 Codex\+\+ 保存的副本中/);
     assert.match(action.props.title, /旧副本会先备份/);
     assert.match(action.props.title, /不会从 GitHub 下载更新/);
   }
@@ -296,7 +296,7 @@ function createHarness(saved = "{}", shared?: { server: FixtureServer; registry:
       throw new Error(`Unexpected command: ${command}`);
     },
     ok: (result: { status: string }) => result.status === "ok", SKILL_GROUP_STORAGE_KEY: "codex-plus-plus.skill-groups.v1",
-    SKILL_GROUP_PAGE: 50, SYNC_COPIES_HINT: "把各 Agent 中内容一致的 Skill 同步到 Codex++ 保存的副本中。旧副本会先备份，不会从 GitHub 下载更新。",
+    SKILL_GROUP_PAGE: 50, SYNC_COPIES_HINT: "把 Codex 中的 Skill 同步到 Codex++ 保存的副本中。旧副本会先备份，不会从 GitHub 下载更新。",
     t: (value: string) => value, tf: (value: string, args: any[]) => value.replace(/\{(\d+)\}/g, (_, index) => String(args[Number(index)])),
     aggregateSkillGroupItems, groupSkills, legacySkillCustomGroupName, migrateSkillGroupAssignments, migrateSkillInstanceAssignments, moveSkillGroup, nextSkillGroupSortDirection, readSkillGroupStorage, skillGroupAssignment, skillGroupIdentityKey, skillIdentityKey, sortSkillGroupKeys, sortSkillGroupsByName, customSkillGroupKey,
     applySkillBundleGroups, skillBundleExportGroups, skillBundleSelections,
@@ -304,15 +304,8 @@ function createHarness(saved = "{}", shared?: { server: FixtureServer; registry:
     openDialog: async () => hooks.pick ?? null, saveDialog: async () => hooks.pick ?? null,
     matchesManagementQuery: (values: string[], query: string) => !query || values.some((value) => value?.toLowerCase().includes(query.toLowerCase())),
     sourceLabel: (item: FixtureSkill) => item.displayInstances ? "多个 Agent 安装" : item.bundled ? "内置" : item.repoKey === "cc-switch" || !item.repoKey ? "本地" : item.repoKey === "local" ? "本地导入" : item.repoKey.split("@", 1)[0],
-    repoUrl: () => "", SkillVersionPicker: "SkillVersionPicker", MCP_AGENTS: ["codex", "claude", "grok"],
-    filterVisibleMcpAgents: pageProps
-      ? realFilterVisibleMcpAgents
-      : (agents: readonly string[], hidden?: readonly string[]) => {
-          const set = new Set(hidden ?? []);
-          const filtered = agents.filter((agent) => !set.has(agent));
-          return filtered.length ? filtered : [...agents];
-        },
-    mergeSkillAgentResult, resolveSkillAgentColumns, skillAgentLabel, skillAgents, skillBatchHasPending, skillBatchTargets, skillCodexStatusError, skillBatchRegistry: registry, skillPageCache: cache,
+    repoUrl: () => "", SkillVersionPicker: "SkillVersionPicker", MCP_AGENTS,
+    mergeSkillAgentResult, skillAgentLabel, skillAgents, skillBatchHasPending, skillBatchTargets, skillCodexStatusError, skillBatchRegistry: registry, skillPageCache: cache,
     appPrompt: async () => prompts.shift() ?? null, appConfirm: async (message: string) => hooks.confirm ? hooks.confirm(message) : true,
   };
   for (const name of ["PageHeader", "Button", "memo", "CxToolbar", "CxFilters", "CxRow", "CxBadge", "CxBanner", "CxCard", "CxEmpty", "CxLoading", "CxStatusIcon", "AgentToggle", "Menu", "MenuItem", "SortableSkillGroup", "GroupAgentSelect", "DndContext", "SortableContext",
@@ -1195,7 +1188,7 @@ test("different Agent installations share a group row without losing paths, stat
   assert.ok(toggles.every((node) => node.props.enabled));
   const codex = toggles.find((node) => node.props.agent === "codex")!;
   assert.equal(codex.props.disabled, false);
-  assert.ok(toggles.filter((node) => node.props.agent !== "codex").every((node) => node.props.disabled));
+  assert.deepEqual(toggles.map((node) => node.props.agent), ["codex"]);
   ui.hooks.mutation = async (command, args) => {
     assert.equal(command, "set_skill_enabled_for");
     assert.equal(args.agent, "codex");
@@ -1207,8 +1200,6 @@ test("different Agent installations share a group row without losing paths, stat
   };
   await codex.props.onToggle(); ui.render();
   assert.deepEqual(instances.slice(1).map((item) => item.agents), [["claude"], ["grok"]]);
-  ui.groupSelect("user", "claude").props.onChange(false);
-  await tick();
   assert.equal(ui.requests.filter((request) => request.command === "set_skill_enabled_for").length, 1);
   ui.groupSelect("user", "codex").props.onChange(true);
   for (let index = 0; index < 20 && ui.registry.getSnapshot().length; index++) await tick();
@@ -1252,7 +1243,7 @@ test("the same repository can provide different Agent paths without a conflict w
   const row = ui.rowElements("repo:owner/repo", "", "alpha", codex);
   assert.equal(row.some((node) => node.type === "CxBadge" && node.children.includes("同名冲突")), false);
   assert.equal(row.find((node) => node.type === "AgentToggle" && node.props.agent === "codex")?.props.disabled, false);
-  assert.equal(row.find((node) => node.type === "AgentToggle" && node.props.agent === "claude")?.props.hint, "请按安装位置管理");
+  assert.equal(row.filter((node) => node.type === "AgentToggle").length, 1);
   row.find((node) => node.type === "CxRow")!.props.onClick(); ui.render();
   const detail = ui.find((node) => node.type === "SkillDetailDrawer");
   assert.equal(detail.props.skill.conflict, undefined);
@@ -1309,9 +1300,7 @@ test("equal independent installs allow only the Codex path switch", async () => 
   const codex = toggles.find((node) => node.props.agent === "codex");
   assert.ok(codex);
   assert.equal(codex.props.disabled, false);
-  assert.ok(toggles.find((node) => node.props.agent === "claude")?.props.disabled);
-  await toggles.find((node) => node.props.agent === "grok")!.props.onToggle(); ui.render();
-  assert.equal(ui.find((node) => node.type === "SkillVersionPicker").props.task.mode, "enable");
+  assert.equal(toggles.length, 1);
   ui.hooks.mutation = async (command, args) => {
     assert.equal(command, "set_skill_enabled_for");
     assert.deepEqual(JSON.parse(JSON.stringify(args)), { agent: "codex", id: "reverse-engineer-anything", enabled: false });
@@ -1332,11 +1321,9 @@ test("unknown native status disables only the Codex control and batch", async ()
   assert.ok(row.some((node) => node.type === "CxBadge" && node.children.includes("Codex 状态未知")));
   const toggles = row.filter((node) => node.type === "AgentToggle");
   const codex = toggles.find((node) => node.props.agent === "codex")!;
-  const claude = toggles.find((node) => node.props.agent === "claude")!;
   assert.equal(codex.props.disabled, true);
   assert.equal(codex.props.statusUnknown, true);
   assert.match(codex.props.hint, /无法确定名称规则的启用状态/);
-  assert.equal(claude.props.disabled, false);
   ui.groupSelect("user", "codex").props.onChange(true);
   await tick();
   assert.equal(ui.requests.some((request) => request.command === "set_skill_enabled_for"), false);
@@ -1498,7 +1485,7 @@ test("different confirmed repositories stay separate even in the same custom gro
   ui.unmount();
 });
 
-test("a modified managed copy allows only its listed agent to be disabled and backed up", async () => {
+test("an old managed copy does not expose a non-Codex switch", async () => {
   const ui = createHarness();
   const original: FixtureSkill = { ...skill("same", ""), instanceKey: "same:C:/shared/same",
     conflict: "内容不同", conflictKind: "managed-modified", safeDisableAgents: [],
@@ -1513,25 +1500,8 @@ test("a modified managed copy allows only its listed agent to be disabled and ba
   const row = ui.rowElements("user", "", "same", original);
   assert.equal(ui.group("user").props.group.items.length, 1);
   const toggles = row.filter((node) => node.type === "AgentToggle");
-  const claude = toggles.find((node) => node.props.agent === "claude");
-  assert.ok(claude);
-  assert.equal(claude.props.disabled, false);
-  assert.equal(claude.props.hint, "停用并备份已修改的受控副本");
-  assert.equal(toggles.find((node) => node.props.agent === "codex")?.props.disabled, false);
-  assert.equal(toggles.find((node) => node.props.agent === "grok")?.props.disabled, false);
-
-  ui.hooks.confirm = async () => false;
-  await claude.props.onToggle();
-  assert.equal(ui.requests.some((request) => request.command === "set_skill_enabled_for"), false);
-  ui.hooks.confirm = async () => true;
-  ui.hooks.mutation = async (command, args) => {
-    assert.equal(command, "set_skill_enabled_for");
-    assert.deepEqual(JSON.parse(JSON.stringify(args)), { agent: "claude", id: "same", enabled: false });
-    return { ...structuredClone(ui.server), skills: [original], message: "已停用并备份" };
-  };
-  await claude.props.onToggle();
-  assert.equal(ui.requests.filter((request) => request.command === "set_skill_enabled_for").length, 1);
-  assert.equal(ui.notices.at(-1)?.message, "已停用并备份");
+  assert.deepEqual(toggles.map((node) => node.props.agent), ["codex"]);
+  assert.equal(toggles[0].props.disabled, false);
   ui.unmount();
 });
 
@@ -1778,7 +1748,6 @@ test("batch selection queues other writes and summarizes a large set of failures
   ui.groupSelect("repo:a/repo", "codex").props.onChange(true);
   await tick(); ui.render();
   assert.equal(ui.groupSelect("repo:a/repo", "codex").props.busy, true);
-  assert.equal(ui.groupSelect("repo:a/repo", "claude").props.busy, false);
   const importButton = ui.find((node) => node.type === "MenuItem" && node.children.includes("从 cc-switch 导入"));
   assert.notEqual(importButton.props.disabled, true);
   importButton.props.onClick();
@@ -1819,7 +1788,6 @@ test("filtered batch survives page remount and changes only visible Skills", asy
   const reopened = createHarness(ui.storage.get("codex-plus-plus.skill-groups.v1"), { server: ui.server, registry: ui.registry, cache: ui.cache });
   reopened.render(); await tick(); reopened.render(); reopened.selectTab("已安装");
   assert.equal(reopened.groupSelect("repo:a/repo", "codex").props.busy, true);
-  assert.equal(reopened.groupSelect("repo:a/repo", "claude").props.busy, false);
   release();
   for (let i = 0; i < 20 && ui.registry.getSnapshot().length; i++) await tick();
   await tick(); reopened.render();
@@ -2245,8 +2213,8 @@ test("empty inventory, no-match search and long groups each get their own state"
   ui.unmount();
 });
 
-test("extra installed skill agents share AgentToggle pills and group select-all without leaking hidden core agents", async () => {
-  const ui = createHarness("{}", undefined, { showGrok: false });
+test("installed Agent directories cannot add row or group switches", async () => {
+  const ui = createHarness();
   ui.server.agentSkillsDirs = {
     claude: "~/.claude/skills",
     grok: "~/.grok/skills",
@@ -2275,8 +2243,7 @@ test("extra installed skill agents share AgentToggle pills and group select-all 
   );
   assert.deepEqual(
     row.filter((node) => node.type === "AgentToggle").map((node) => node.props.agent),
-    ["codex", "claude", "dsh", "opencode"],
-    "已安装的 dsh/opencode 应纳入统一 AgentToggle 列，且未接入本地服务的 grok 不应泄漏出来",
+    ["codex"],
   );
 
   const groupNodes: Element[] = [];
@@ -2289,47 +2256,18 @@ test("extra installed skill agents share AgentToggle pills and group select-all 
   collectGroup(ui.group("repo:a/repo").children[0]("handle"));
   assert.deepEqual(
     groupNodes.filter((node) => node.type === "GroupAgentSelect").map((node) => node.props.agent),
-    ["codex", "claude", "dsh", "opencode"],
-    "分组标题全选栏应与行内 Agent 列一致，包含 dsh 和 opencode",
+    ["codex"],
   );
 
-  // 通过分组标题的 DeepSeek Harness 全选按钮一键启用组内 Skill。
-  ui.groupSelect("repo:a/repo", "dsh").props.onChange(true);
+  ui.groupSelect("repo:a/repo", "codex").props.onChange(true);
   await tick(); await tick(); ui.render();
   assert.ok(
-    ui.requests.some((req) => req.command === "set_skill_enabled_for" && req.args.agent === "dsh" && req.args.id === "alpha" && req.args.enabled === true),
-    "点击 DeepSeek Harness 分组全选应调用 set_skill_enabled_for 批量启用",
+    ui.requests.some((req) => req.command === "set_skill_enabled_for" && req.args.agent === "codex" && req.args.id === "alpha" && req.args.enabled === true),
   );
   ui.unmount();
-
-  // 当 Grok 已接入本地服务（showGrok=true）时，Grok 也应同时出现在行内 AgentToggle 与分组全选栏。
-  const withGrok = createHarness("{}", undefined, { showGrok: true });
-  withGrok.server.agentSkillsDirs = {
-    claude: "~/.claude/skills",
-    grok: "~/.grok/skills",
-    dsh: "~/.dsh/skills",
-  };
-  withGrok.render(); await tick(); withGrok.render();
-  assert.deepEqual(
-    withGrok.rowElements("repo:a/repo", "a/repo@main", "alpha").filter((node) => node.type === "AgentToggle").map((node) => node.props.agent),
-    ["codex", "claude", "grok", "dsh"],
-  );
-  const withGrokGroupNodes: Element[] = [];
-  const collectWithGrok = (node: any) => {
-    if (!node || typeof node !== "object") return;
-    if (Array.isArray(node)) { node.forEach(collectWithGrok); return; }
-    withGrokGroupNodes.push(node);
-    node.children?.forEach(collectWithGrok);
-  };
-  collectWithGrok(withGrok.group("repo:a/repo").children[0]("handle"));
-  assert.deepEqual(
-    withGrokGroupNodes.filter((node) => node.type === "GroupAgentSelect").map((node) => node.props.agent),
-    ["codex", "claude", "grok", "dsh"],
-  );
-  withGrok.unmount();
 });
 
-test("GroupAgentSelect renders human-readable labels for extended skill agents", () => {
+test("GroupAgentSelect uses the Codex label", () => {
   const selectNode = file.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "GroupAgentSelect");
   assert.ok(selectNode);
   const selectCode = ts.transpileModule(selectNode.getText(file), {
@@ -2350,13 +2288,13 @@ test("GroupAgentSelect renders human-readable labels for extended skill agents",
   const GroupAgentSelect = vm.runInContext(`${selectCode}\nGroupAgentSelect`, context);
   const node = GroupAgentSelect({
     group: { key: "repo:a/repo", kind: "repo", label: "a/repo", items: [skill("alpha", "a/repo@main")] },
-    agent: "dsh",
+    agent: "codex",
     busy: false,
     operations: [],
     prepareSkill: (item: FixtureSkill) => item,
     onChange: () => {},
   });
   const span = node.children.find((child: any) => child?.type === "span");
-  assert.equal(span?.children?.[0], "DeepSeek Harness");
-  assert.match(node.props["aria-label"], /DeepSeek Harness · 全选/);
+  assert.equal(span?.children?.[0], "Codex");
+  assert.match(node.props["aria-label"], /Codex · 全选/);
 });

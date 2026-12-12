@@ -2,7 +2,6 @@
 //!
 //! 共享供应商、路由组只存在 `gateway.json`。能共享的 Codex 直连供应商默认就在共享供应商里，
 //! 只存引用、连接资料读取时现取（见 `codex_plus_core::gateway::codex_link`）；
-//! Claude / Grok 等其它来源只在「导入」时被读取并复制一份。
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
@@ -11,7 +10,6 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use codex_plus_core::gateway::activity::{self, ActivitySnapshot};
-use codex_plus_core::gateway::agents::editor::{self, ConfigSnapshot, ConfigView};
 use codex_plus_core::gateway::apply::{
     self, ApplyContext, GroupInput, GroupSettingsInput, ProviderInput,
 };
@@ -22,8 +20,7 @@ use codex_plus_core::gateway::store::{
     AgentBinding, GatewayGroup, GatewaySettings, GatewayStore, KeyRotationMode, new_client_token,
 };
 use codex_plus_core::settings::{BackendSettings, RelayProfile, RelayProtocol, SettingsStore};
-use codex_plus_core::tools::ToolId;
-use codex_plus_core::tools::claude::{self, ClaudeContext, GATEWAY_PROVIDER_ID};
+use codex_plus_core::tools::{REGISTERED_TOOLS, ToolId};
 
 use crate::commands::{CommandResult, failed, ok, sync_resident_helper};
 
@@ -105,8 +102,7 @@ pub struct GatewayPoolEntry {
     pub newapi_access: Option<apply::NewApiAccessView>,
     /// 自定义请求头（#3075）：敏感头只给打码后的样子；订阅账号、官方登录等不开放编辑的为空。
     pub custom_headers: Vec<codex_plus_core::gateway::provider_headers::ProviderHeaderView>,
-    /// 归哪个 Agent 的页面：`codex`（引用 Codex 直连供应商的）、`claude`（从 Claude 页添加或导入的），
-    /// 在「本地服务」页添加的为空。两边供应商页的「显示其他 Agent 的供应商」按它筛。
+    /// 从 Codex 直连供应商引用的条目属于 Codex。
     pub owner: Option<&'static str>,
     /// 引用的 Codex 直连供应商 id：地址、Key、模型这些要在 Codex「连接与供应商」里改，这里只读。
     pub linked_codex_relay: Option<String>,
@@ -124,12 +120,8 @@ pub struct GatewayPoolEntry {
 pub struct GatewayAgentView {
     pub agent: String,
     pub name: String,
-    /// 本机装的 CLI 版本（后台探测，探测完成前为空）。
-    pub version: Option<String>,
     /// 开启网关时改写的配置文件，界面上展示给用户。
     pub config_path: String,
-    /// 通用 Agent：在 Agent 里怎么切模型、接入后要不要重启等提示。
-    pub hint: String,
     pub enabled: bool,
     /// 绑定记录可能已关闭，但原生配置仍由网关管理；直连前仍须确认还原。
     pub requires_disconnect_preview: bool,
@@ -146,8 +138,6 @@ pub struct GatewayAgentView {
     pub diagnostics: Option<codex_plus_core::gateway::diagnostics::AgentDiagnostics>,
     /// Agent 自带的模型（用它自己的登录或 Key 直连厂商，不经 Codex++）；没有时为 None。
     pub own_models: Option<codex_plus_core::gateway::own_models::OwnModels>,
-    /// Claude Code 没接入、正直连共享供应商里的一家时，那一家的 id（Claude 页「直连」标「使用中」）。
-    pub direct_pool_provider: Option<String>,
 }
 
 /// 路由页上一个 Agent 的路由组（#2972）。
@@ -238,16 +228,8 @@ pub struct GatewayPayload {
     pub codex_providers: Vec<GatewayPoolEntry>,
     /// 能在网关里登录的私有接口订阅（Cursor、Kiro 等）。
     pub subscriptions: Vec<codex_plus_core::gateway::subscriptions::SubscriptionView>,
-    pub claude_providers: Vec<GatewaySourceEntry>,
-    /// CC Switch 里的 Claude / Claude Desktop 供应商（Anthropic 或 OpenAI Chat 格式），可以复制进网关。
-    pub cc_switch_claude: Vec<GatewaySourceEntry>,
-    /// ClaudeMom 的上游，可以复制进网关。
-    pub claude_mom_profiles: Vec<GatewaySourceEntry>,
     /// Magpie 的供应商（三种协议都收），可以复制进网关。
     pub magpie_providers: Vec<GatewaySourceEntry>,
-    pub grok_profiles: Vec<GatewaySourceEntry>,
-    /// OpenCode 自己保存的 OpenCode Go / Zen Key（不含 Key 本身）。
-    pub opencode_keys: Vec<GatewaySourceEntry>,
     /// 直连模式的聚合供应商：可以搬进网关（成员进池 + 同名模型组）。
     pub codex_aggregates: Vec<apply::AggregateSource>,
     /// 直连模式的官方登录账号：不能复制，要在网关里单独登录（名字已打码）。
@@ -256,50 +238,6 @@ pub struct GatewayPayload {
     pub image_options: Vec<codex_plus_core::gateway::images::ImageOption>,
     /// 生图选「自动」时先用的那一项。
     pub image_auto: Option<codex_plus_core::gateway::images::ImageOption>,
-}
-
-const GATEWAY_AGENTS: &[ToolId] = &[ToolId::Codex, ToolId::Claude, ToolId::Grok];
-
-const INSTALLED_GENERIC_AGENTS_TTL: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// 缓存通用 Agent 的本机安装探测结果，避免每轮 `load_gateway` 轮询反复扫描整条 PATH（#3623）。
-fn cached_installed_generic_agents() -> Vec<&'static str> {
-    static CACHE: std::sync::OnceLock<
-        std::sync::Mutex<Option<(std::time::Instant, Vec<&'static str>)>>,
-    > = std::sync::OnceLock::new();
-    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(None));
-    if let Ok(guard) = cache.lock()
-        && let Some((captured_at, ids)) = guard.as_ref()
-        && captured_at.elapsed() < INSTALLED_GENERIC_AGENTS_TTL
-    {
-        return ids.clone();
-    }
-    let env = codex_plus_core::gateway::agents::AgentEnv::current();
-    let ids: Vec<&'static str> = codex_plus_core::gateway::agents::all()
-        .iter()
-        .filter(|spec| codex_plus_core::gateway::agents::installed(spec, &env))
-        .map(|spec| spec.id)
-        .collect();
-    if let Ok(mut guard) = cache.lock() {
-        *guard = Some((std::time::Instant::now(), ids.clone()));
-    }
-    ids
-}
-
-/// 界面上列出的 Agent：三个内置的，加上本机装了（或已经接入过）的通用 Agent。
-fn listed_agents(gateway: &GatewaySettings) -> Vec<ToolId> {
-    let installed_ids = cached_installed_generic_agents();
-    let mut agents = GATEWAY_AGENTS.to_vec();
-    for spec in codex_plus_core::gateway::agents::all() {
-        let connected = gateway
-            .bindings
-            .get(spec.id)
-            .is_some_and(|binding| binding.enabled);
-        if connected || installed_ids.contains(&spec.id) {
-            agents.push(ToolId::Unknown(spec.id.to_string()));
-        }
-    }
-    agents
 }
 
 fn port() -> u16 {
@@ -312,11 +250,10 @@ fn context() -> ApplyContext {
 }
 
 fn parse_agent(agent: &str) -> anyhow::Result<ToolId> {
-    let agent = ToolId::parse(agent);
-    if !GATEWAY_AGENTS.contains(&agent) && !codex_plus_core::gateway::agents::is_generic(&agent) {
-        anyhow::bail!("{} 不支持本地服务模式", agent.as_str());
+    if agent != ToolId::Codex.as_str() {
+        anyhow::bail!("仅支持 Codex 接入本地服务");
     }
-    Ok(agent)
+    Ok(ToolId::Codex)
 }
 
 fn pool_entry(
@@ -430,8 +367,7 @@ fn default_model_view(
     (model, status, differs)
 }
 
-/// 路由页的 Agent 列表：已接入的在前，其余保持「Agent 接入」里的顺序；Claude Desktop 完整功能模式
-/// 的内部绑定不单列（它和 Claude Desktop 共用一份路由组）。成员的可用性按带拓展供应商的运行视图算。
+/// 路由组的可用性按带拓展供应商的运行视图计算。
 fn agent_group_views(
     gateway: &GatewaySettings,
     runtime: &GatewaySettings,
@@ -439,7 +375,6 @@ fn agent_group_views(
 ) -> Vec<AgentGroupsView> {
     let mut views: Vec<AgentGroupsView> = visible_agents
         .iter()
-        .filter(|agent| codex_plus_core::gateway::store::group_owner(agent.as_str()) == agent.as_str())
         .map(|agent| {
             let scoped = runtime.for_agent(agent);
             let binding = scoped.binding(agent).cloned().unwrap_or_default();
@@ -490,7 +425,7 @@ fn build_payload(settings: &BackendSettings, gateway: GatewaySettings) -> Gatewa
             auto_compact: provider.auto_compact.clone(),
             key_rpm: provider.key_rpm,
             key_concurrency: provider.key_concurrency,
-            owner: codex_plus_core::gateway::codex_link::owner_of(provider),
+            owner: codex_plus_core::gateway::codex_link::owner_of(provider).filter(|id| *id == "codex"),
             linked_codex_relay: provider.linked_codex_relay.clone(),
             credentials: codex_plus_core::gateway::credentials::views(provider),
             rotation: codex_plus_core::gateway::credentials::rotation(provider, &gateway),
@@ -532,7 +467,7 @@ fn build_payload(settings: &BackendSettings, gateway: GatewaySettings) -> Gatewa
     let drift_ctx = ApplyContext::default_paths(port);
     let helper_running = codex_plus_core::resident_helper::resident_helper_port().is_some();
     let activity = activity::snapshot();
-    let visible_agents = listed_agents(&gateway);
+    let visible_agents = REGISTERED_TOOLS;
     let agents = visible_agents
         .iter()
         .map(|agent| {
@@ -544,19 +479,10 @@ fn build_payload(settings: &BackendSettings, gateway: GatewaySettings) -> Gatewa
             GatewayAgentView {
                 agent: agent.as_str().to_string(),
                 name: codex_plus_core::tools::tool_display_name(agent).to_string(),
-                version: agent_version(agent),
-                config_path: agent_config_path(agent),
-                hint: codex_plus_core::gateway::agents::spec(agent.as_str())
-                    .map(|spec| spec.hint.to_string())
-                    .unwrap_or_default(),
+                config_path: codex_config_path(),
                 enabled,
                 requires_disconnect_preview: enabled
-                    || match agent {
-                        ToolId::Codex => settings.active_relay_id == apply::CODEX_GATEWAY_RELAY_ID,
-                        ToolId::Claude => claude::current_provider_id(&drift_ctx.claude)
-                            .is_ok_and(|id| id == GATEWAY_PROVIDER_ID),
-                        _ => false,
-                    },
+                    || settings.active_relay_id == apply::CODEX_GATEWAY_RELAY_ID,
                 base_url: apply::gateway_base_url(port, agent),
                 default_model,
                 default_selection_status,
@@ -581,41 +507,11 @@ fn build_payload(settings: &BackendSettings, gateway: GatewaySettings) -> Gatewa
                 own_models: codex_plus_core::gateway::own_models::own_models(
                     &drift_ctx, agent, binding,
                 ),
-                direct_pool_provider: (*agent == ToolId::Claude && !enabled)
-                    .then(|| codex_plus_core::gateway::claude_direct::current_pool_provider(&drift_ctx))
-                    .flatten(),
             }
         })
         .collect();
-    let claude_providers = claude::load(&ClaudeContext::default_paths())
-        .map(|payload| {
-            payload
-                .providers
-                .into_iter()
-                .filter(|provider| provider.id != GATEWAY_PROVIDER_ID)
-                .map(|provider| GatewaySourceEntry {
-                    id: provider.id,
-                    name: provider.name,
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let grok_profiles = settings
-        .tools
-        .get(&ToolId::Grok)
-        .map(|config| {
-            config
-                .relay_profiles
-                .iter()
-                .map(|profile| GatewaySourceEntry {
-                    id: profile.id.clone(),
-                    name: profile.name.clone(),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
     let groups = gateway.groups.clone();
-    let agent_groups = agent_group_views(&gateway, &runtime_gateway, &visible_agents);
+    let agent_groups = agent_group_views(&gateway, &runtime_gateway, visible_agents);
     let auto_groups = codex_plus_core::gateway::route::auto_groups(&gateway)
         .into_iter()
         .map(|group| {
@@ -652,18 +548,7 @@ fn build_payload(settings: &BackendSettings, gateway: GatewaySettings) -> Gatewa
         speeds: codex_plus_core::gateway::speed::snapshot(),
         codex_providers,
         subscriptions: codex_plus_core::gateway::subscriptions::views(),
-        claude_providers,
-        cc_switch_claude: source_entries(codex_plus_core::claude_provider_sources::cc_switch_entries()),
-        claude_mom_profiles: source_entries(codex_plus_core::claude_provider_sources::claude_mom_entries()),
         magpie_providers: source_entries(codex_plus_core::magpie_import::entries()),
-        grok_profiles,
-        opencode_keys: codex_plus_core::gateway::opencode::load_stored_keys()
-            .into_iter()
-            .map(|(key, _)| GatewaySourceEntry {
-                id: key.id,
-                name: key.name,
-            })
-            .collect(),
         codex_aggregates,
         codex_official,
     }
@@ -1292,7 +1177,7 @@ pub fn disable_gateway_binding_full_switch(
         apply::disable_binding(&ctx, &settings, &agent)
     })();
     let notice = if result.is_ok() { codex_login_fallback_notice(&agent) } else { "" };
-    let name = codex_plus_core::tools::tool_display_name(&ToolId::parse(&agent));
+    let name = codex_plus_core::tools::TOOL_CODEX_NAME;
     respond(
         &format!("{name} 已断开并切回直连，新开的会话生效。{notice}"),
         "断开失败",
@@ -1310,20 +1195,16 @@ pub fn save_gateway_binding(
     let result = (|| {
         let agent = parse_agent(&agent)?;
         let ctx = context();
-        let (saved, changed) = if agent == ToolId::Codex {
-            apply::enable_binding_deferred(&ctx, &agent, binding)?
-        } else {
-            (apply::enable_binding(&ctx, &agent, binding)?, false)
-        };
+        let (saved, changed) = apply::enable_binding_deferred(&ctx, &agent, binding)?;
         if sync_resident_helper().is_none() {
             anyhow::bail!("网关绑定已写入，但本地网关没能启动，请查看诊断日志");
         }
-        if agent == ToolId::Codex && (changed || reconnect.unwrap_or(false)) {
+        if changed || reconnect.unwrap_or(false) {
             codex_plus_core::gateway::connection_generation::publish(&ctx.codex_home)?;
         }
         Ok(saved)
     })();
-    let name = codex_plus_core::tools::tool_display_name(&ToolId::parse(&agent));
+    let name = codex_plus_core::tools::TOOL_CODEX_NAME;
     respond(
         &format!("{name} 已接入 Codex++ 本地服务，新开的会话生效。"),
         "接入网关失败",
@@ -1343,7 +1224,7 @@ pub fn disable_gateway_binding(
         apply::disable_binding(&ctx, &settings, &agent)
     })();
     let notice = if result.is_ok() { codex_login_fallback_notice(&agent) } else { "" };
-    let name = codex_plus_core::tools::tool_display_name(&ToolId::parse(&agent));
+    let name = codex_plus_core::tools::TOOL_CODEX_NAME;
     respond(
         &format!("{name} 已断开并还原，新开的会话生效。{notice}"),
         "断开失败",
@@ -1365,12 +1246,7 @@ pub fn use_gateway_own_model(
             .load()?
             .binding(&agent)
             .is_some_and(|binding| binding.enabled);
-        let managed = match agent {
-            ToolId::Codex => settings.active_relay_id == apply::CODEX_GATEWAY_RELAY_ID,
-            ToolId::Claude => claude::current_provider_id(&ClaudeContext::default_paths())?
-                == GATEWAY_PROVIDER_ID,
-            _ => false,
-        };
+        let managed = settings.active_relay_id == apply::CODEX_GATEWAY_RELAY_ID;
         let (ctx, settings) = if connected || managed || preview_token.is_some() {
             validate_disconnect_preview(&agent, preview_token.as_deref())?
         } else {
@@ -1379,39 +1255,9 @@ pub fn use_gateway_own_model(
         codex_plus_core::gateway::own_models::use_own_model(&ctx, &settings, &agent, &model)
     })();
     let notice = if result.is_ok() { codex_login_fallback_notice(&agent) } else { "" };
-    let name = codex_plus_core::tools::tool_display_name(&ToolId::parse(&agent));
+    let name = codex_plus_core::tools::TOOL_CODEX_NAME;
     respond(
         &format!("{name} 已改用自带的 {}，直连、不经 Codex++，新开的会话生效。{notice}", model.trim()),
-        "切换失败",
-        result,
-    )
-}
-
-/// Claude 页的「直连」：Claude Code 直接连共享供应商里的一家（Anthropic 协议、用 Key 的），不经 Codex++。
-/// 接入着时和「断开并还原」一样要先拿断开预览的 token。
-#[tauri::command]
-pub fn use_claude_code_pool_provider(
-    id: String,
-    model: Option<String>,
-    preview_token: Option<String>,
-) -> CommandResult<Option<GatewayPayload>> {
-    let result = (|| {
-        let agent = ToolId::Claude;
-        let settings = SettingsStore::default().load()?;
-        let connected = GatewayStore::default()
-            .load()?
-            .binding(&agent)
-            .is_some_and(|binding| binding.enabled);
-        let managed = claude::current_provider_id(&ClaudeContext::default_paths())? == GATEWAY_PROVIDER_ID;
-        let (ctx, settings) = if connected || managed || preview_token.is_some() {
-            validate_disconnect_preview(&agent, preview_token.as_deref())?
-        } else {
-            (context(), settings)
-        };
-        codex_plus_core::gateway::claude_direct::use_pool_provider(&ctx, &settings, &id, model.as_deref())
-    })();
-    respond(
-        "Claude Code 已改为直连这家供应商，不经 Codex++，新开的会话生效。",
         "切换失败",
         result,
     )
@@ -1496,23 +1342,6 @@ pub fn save_gateway_auto_models(enabled: bool) -> CommandResult<Option<GatewayPa
     )
 }
 
-/// [`scan_gateway_local_logins`] 的结果。要包一层：[`CommandResult`] 把 payload 用 `serde(flatten)`
-/// 摊平，直接放 `Vec` 序列化会失败，界面只会收到一个报错。
-#[derive(Debug, Default, Serialize)]
-pub struct LocalLoginsPayload {
-    pub logins: Vec<codex_plus_core::gateway::subscriptions::LocalLogin>,
-}
-
-/// 「发现本机已登录的订阅账号」开关。关着时不读各家官方客户端的登录文件。
-#[tauri::command]
-pub fn save_gateway_local_login_discovery(enabled: bool) -> CommandResult<Option<GatewayPayload>> {
-    let result = GatewayStore::default().update(|gateway| {
-        gateway.local_login_discovery = enabled;
-        Ok(())
-    });
-    respond("网关选项已保存。", "保存网关选项失败", result)
-}
-
 /// 「Codex 用 WebSocket 连接」开关（默认关）：只改握手判断，已建立的 WS 连接用到断开为止。
 #[tauri::command]
 pub fn save_gateway_responses_websocket(enabled: bool) -> CommandResult<Option<GatewayPayload>> {
@@ -1532,36 +1361,6 @@ pub fn save_gateway_redaction(
         Ok(())
     });
     respond("脱敏设置已保存。", "保存脱敏设置失败", result)
-}
-
-/// 本机已登录、还没进池的订阅账号（供应商页提示导入）。开关关着时不扫描，返回空。
-/// 单独一条命令、不放进 [`GatewayPayload`]：读 sqlite / 登录文件不便宜，payload 每次改动都会重建。
-#[tauri::command]
-pub async fn scan_gateway_local_logins() -> CommandResult<LocalLoginsPayload> {
-    let result = tauri::async_runtime::spawn_blocking(|| {
-        let gateway = GatewayStore::default().load()?;
-        if !gateway.local_login_discovery {
-            return Ok(Vec::new());
-        }
-        let pool: Vec<RelayProfile> = gateway
-            .providers
-            .into_iter()
-            .map(|provider| provider.relay)
-            .collect();
-        anyhow::Ok(codex_plus_core::gateway::subscriptions::pending_local_logins(&pool))
-    })
-    .await;
-    match result {
-        Ok(Ok(logins)) => ok("", LocalLoginsPayload { logins }),
-        Ok(Err(error)) => failed(
-            &format!("扫描本机登录失败：{error:#}"),
-            LocalLoginsPayload::default(),
-        ),
-        Err(error) => failed(
-            &format!("扫描本机登录失败：{error}"),
-            LocalLoginsPayload::default(),
-        ),
-    }
 }
 
 /// 「模型名后带供应商」：多家都有的模型在 Codex 的模型列表和输入框里名字后面带不带「（供应商）」。
@@ -1612,7 +1411,7 @@ pub fn load_gateway_port() -> CommandResult<GatewayPortPayload> {
 
 /// 改本地网关端口：只写持久化端口文件，不动正在监听的服务。
 ///
-/// 不当场切换：Codex、Claude 等 Agent 的配置里写着旧端口，正在跑的会话也连着旧端口，
+/// 不当场切换：Codex 的配置和正在跑的会话还在使用旧端口，
 /// 运行中换端口会让它们一起断。重启 Codex++ 后常驻服务按新端口监听，
 /// 启动流程（`start_from_saved_state` → `reapply_if_port_changed`）会把走网关的 Agent 改到新端口。
 #[tauri::command]
@@ -1828,8 +1627,7 @@ pub fn save_gateway_favorites(models: Vec<String>) -> CommandResult<Option<Gatew
     respond("收藏已保存。", "保存收藏失败", refresh_agents(result))
 }
 
-/// 用内置预设或手填的地址、Key 新建网关供应商。`owner` 是从哪个 Agent 的页面加的（Claude 页传 `claude`，
-/// 其它页面不传），两边供应商页的「显示其他 Agent 的供应商」按它筛。
+/// 用内置预设或手填的地址、Key 新建网关供应商。
 #[tauri::command]
 pub async fn create_gateway_provider(
     input: ProviderInput,
@@ -1847,9 +1645,12 @@ fn create_gateway_provider_blocking(
     skip_agents: Option<Vec<String>>,
     owner: Option<String>,
 ) -> CommandResult<Option<GatewayPayload>> {
+    if owner.as_deref().is_some_and(|id| parse_agent(id).is_err()) {
+        return failed("仅支持 Codex。", None);
+    }
     let name = input.name.trim().to_string();
     respond(
-        &format!("已添加「{name}」，接入的 Agent 现在能用它的模型了。"),
+        &format!("已添加「{name}」，Codex 现在可以使用它的模型了。"),
         "添加供应商失败",
         refresh_added(apply::create_provider_owned(
             &GatewayStore::default(),
@@ -2703,7 +2504,7 @@ pub fn set_gateway_provider_enabled(
     )
 }
 
-/// 给哪几个 Agent 用某个共享供应商（Claude 的「供应商」页一次管 Claude Desktop 和 Claude Code）。
+/// 控制 Codex 是否使用指定的共享供应商。
 /// 只改排除名单，不接入也不断开；接入着的 Agent 重写配置，让模型列表跟上。
 #[tauri::command]
 pub fn set_gateway_pool_member(
@@ -2733,65 +2534,14 @@ pub fn reorder_gateway_providers(ids: Vec<String>) -> CommandResult<Option<Gatew
     )
 }
 
-/// 把 OpenCode 里保存的 OpenCode Go / Zen Key 加进网关池，模型取目录里网关能用的。
-async fn import_opencode(id: &str, skip_agents: Option<&[String]>, owner: Option<&str>) -> anyhow::Result<String> {
-    use codex_plus_core::gateway::opencode;
-    let (entry, key) = opencode::load_stored_keys()
-        .into_iter()
-        .find(|(entry, _)| entry.id == id)
-        .ok_or_else(|| anyhow::anyhow!("OpenCode 里没有 {id} 的 Key"))?;
-    let base_url = opencode::base_url_of(&entry.id)
-        .ok_or_else(|| anyhow::anyhow!("不认识的 OpenCode 网关：{id}"))?;
-    let models = match opencode::plan_of(base_url) {
-        Some(plan) => opencode::catalog_models(plan).await.unwrap_or_default(),
-        None => Vec::new(),
-    };
-    let input = ProviderInput {
-        name: entry.name.clone(),
-        base_url: base_url.to_string(),
-        protocol: codex_plus_core::settings::RelayProtocol::ChatCompletions,
-        keys: vec![key],
-        model: models.first().cloned().unwrap_or_default(),
-        model_list: models.join("\n"),
-        price: None,
-        model_prices: None,
-        proxy: None,
-        strip_image_generation_tool: None,
-        subscription_policy: None,
-        strip_responses_image_detail: None,
-        strip_responses_output_encrypted_content: None,
-        image_compress: None,
-        zstd_request_compression: None,
-        compaction_model: None,
-        disable_tool_search: None,
-        multi_agent: None,
-        custom_headers: None,
-    };
-    apply::create_provider_owned(
-        &GatewayStore::default(),
-        &input,
-        &format!("opencode:{id}"),
-        owner,
-        skip_agents,
-    )?;
-    Ok(if models.is_empty() {
-        format!(
-            "已添加「{}」。没读到模型目录，请在供应商里获取模型。",
-            entry.name
-        )
-    } else {
-        format!("已添加「{}」，{} 个模型。", entry.name, models.len())
-    })
-}
-
-/// 批量导入里的一项：`source` 是 `codex` / `claude` / `grok` / `opencode` / `aggregate`。
+/// 批量导入的来源和条目标识。
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ImportItem {
     pub source: String,
     pub id: String,
 }
 
-/// 从直连模式（和 OpenCode）一次导入多个供应商。已在池里的跳过；聚合供应商搬成「成员的引用 + 同名模型组」。
+/// 从直连模式和 Magpie 一次导入多个供应商。已在池里的跳过；聚合供应商搬成「成员的引用 + 同名模型组」。
 /// Codex 直连供应商不用导：能共享的都以引用的方式自动在共享供应商里，传进来的算「已在池里」。
 /// 每项单独成败，结果汇总成一句话，没法照搬的地方附在后面。`owner` 同 [`create_gateway_provider`]。
 #[tauri::command]
@@ -2800,6 +2550,9 @@ pub async fn import_gateway_providers(
     skip_agents: Option<Vec<String>>,
     owner: Option<String>,
 ) -> CommandResult<Option<GatewayPayload>> {
+    if owner.as_deref().is_some_and(|id| parse_agent(id).is_err()) {
+        return failed("仅支持 Codex。", None);
+    }
     let before = GatewayStore::default().load().unwrap_or_default();
     let skip = skip_agents.as_deref();
     let mut added = 0usize;
@@ -2837,7 +2590,6 @@ pub async fn import_gateway_providers(
             continue;
         }
         let result: anyhow::Result<()> = match item.source.as_str() {
-            "opencode" => import_opencode(&item.id, skip, owner.as_deref()).await.map(|_| added += 1),
             "aggregate" => (|| {
                 let settings = SettingsStore::default().load()?;
                 let outcome = apply::import_codex_aggregate(
@@ -2898,11 +2650,11 @@ pub async fn import_gateway_providers(
     }
 }
 
-fn source_entries(entries: Vec<codex_plus_core::claude_provider_sources::SourceEntry>) -> Vec<GatewaySourceEntry> {
+fn source_entries(entries: Vec<codex_plus_core::magpie_import::SourceEntry>) -> Vec<GatewaySourceEntry> {
     entries.into_iter().map(|entry| GatewaySourceEntry { id: entry.id, name: entry.name }).collect()
 }
 
-/// 从直连模式复制一项进池：`claude` / `grok`，以及 CC Switch、ClaudeMom 里的 Claude 供应商、Magpie 的供应商。
+/// 从 Magpie 复制供应商。
 /// `codex` 不复制：能共享的已经以引用的方式在共享供应商里，返回它的 id；不能共享的说明原因。
 fn import_from_direct(
     source: &str,
@@ -2917,18 +2669,7 @@ fn import_from_direct(
             .ok_or_else(|| anyhow::anyhow!("共享供应商里还没有它，稍后再试"));
     }
     let relay = match source {
-        "ccswitch" => codex_plus_core::claude_provider_sources::cc_switch_relay(id)?,
-        "claudemom" => codex_plus_core::claude_provider_sources::claude_mom_relay(id)?,
         "magpie" => codex_plus_core::magpie_import::relay(id)?,
-        "claude" => {
-            let provider = claude::load(&ClaudeContext::default_paths())?
-                .providers
-                .into_iter()
-                .find(|provider| provider.id == id)
-                .ok_or_else(|| anyhow::anyhow!("Claude 供应商不存在：{id}"))?;
-            apply::copy_claude_provider(&provider)?
-        }
-        "grok" => apply::copy_grok_profile(&SettingsStore::default().load()?, id)?,
         other => anyhow::bail!("不认识的导入来源：{other}"),
     };
     let (_, id) = apply::add_provider_owned(
@@ -2944,6 +2685,9 @@ fn import_from_direct(
 /// 新建或编辑网关路由组。
 #[tauri::command]
 pub fn save_gateway_group(group: GroupInput, agent: Option<String>) -> CommandResult<Option<GatewayPayload>> {
+    if agent.as_deref().is_some_and(|agent| parse_agent(agent).is_err()) {
+        return failed("仅支持 Codex。", None);
+    }
     respond(
         "模型组已保存。",
         "模型组更新未完全完成",
@@ -2956,6 +2700,9 @@ pub fn save_gateway_group_settings(
     settings: GroupSettingsInput,
     agent: Option<String>,
 ) -> CommandResult<Option<GatewayPayload>> {
+    if agent.as_deref().is_some_and(|agent| parse_agent(agent).is_err()) {
+        return failed("仅支持 Codex。", None);
+    }
     respond(
         "模型组已保存。",
         "模型组更新未完全完成",
@@ -2973,6 +2720,9 @@ pub fn reorder_gateway_group_members(
     models: Vec<String>,
     agent: Option<String>,
 ) -> CommandResult<Option<GatewayPayload>> {
+    if agent.as_deref().is_some_and(|agent| parse_agent(agent).is_err()) {
+        return failed("仅支持 Codex。", None);
+    }
     respond(
         "成员顺序已保存。",
         "保存成员顺序失败",
@@ -2991,6 +2741,9 @@ pub fn set_gateway_group_enabled(
     enabled: bool,
     agent: Option<String>,
 ) -> CommandResult<Option<GatewayPayload>> {
+    if agent.as_deref().is_some_and(|agent| parse_agent(agent).is_err()) {
+        return failed("仅支持 Codex。", None);
+    }
     respond(
         "模型组已保存。",
         "模型组更新未完全完成",
@@ -3006,6 +2759,9 @@ pub fn set_gateway_group_enabled(
 /// 删除网关路由组。
 #[tauri::command]
 pub fn delete_gateway_group(id: String, agent: Option<String>) -> CommandResult<Option<GatewayPayload>> {
+    if agent.as_deref().is_some_and(|agent| parse_agent(agent).is_err()) {
+        return failed("仅支持 Codex。", None);
+    }
     respond(
         "模型组已删除。",
         "删除模型组失败",
@@ -3033,33 +2789,12 @@ pub fn read_relay_common_config(draft: Option<String>) -> Result<BackendSettings
     Ok(settings)
 }
 
-/// 读取 Agent 配置编辑器的初始视图，不接入网关。
-#[tauri::command]
-pub fn read_agent_config(agent: String) -> Result<ConfigView, String> {
-    editor::config(&context(), &agent, None).map_err(|error| format!("{error:#}"))
-}
-
-/// 保存用户偏好；来源或可编辑内容与快照不一致时拒绝保存。
-#[tauri::command]
-pub fn save_agent_config(
-    agent: String,
-    original: ConfigSnapshot,
-    contents: String,
-) -> Result<ConfigView, String> {
-    editor::config(&context(), &agent, Some((&original, &contents)))
-        .map_err(|error| format!("{error:#}"))
-}
-
 /// 在访达 / 资源管理器里显示网关改动的 Agent 配置文件。
 #[tauri::command]
 pub fn reveal_gateway_agent_config(agent: String) -> CommandResult<Option<GatewayPayload>> {
     let result = (|| {
-        let agent = parse_agent(&agent)?;
-        let env = codex_plus_core::gateway::agents::AgentEnv::current();
-        let path = match codex_plus_core::gateway::agents::spec(agent.as_str()) {
-            Some(spec) => (spec.config_path)(&env),
-            None => env.expand(&agent_config_path(&agent)),
-        };
+        parse_agent(&agent)?;
+        let path = codex_plus_core::relay_config::default_codex_home_dir().join("config.toml");
         if !path.exists() {
             anyhow::bail!("{} 还不存在", path.display());
         }
@@ -3084,131 +2819,15 @@ pub fn reveal_gateway_agent_config(agent: String) -> CommandResult<Option<Gatewa
     respond("已在文件管理器中显示。", "打开失败", result)
 }
 
-fn agent_config_path(agent: &ToolId) -> String {
-    match agent {
-        // Codex 的配置目录跟着 CODEX_HOME 走；以前漏了它，详情里「改动了」后面是空的，「查看」也打不开。
-        ToolId::Codex => codex_plus_core::gateway::agents::AgentEnv::current().display(
-            &codex_plus_core::relay_config::default_codex_home_dir().join("config.toml"),
-        ),
-        ToolId::Claude => codex_plus_core::gateway::agents::AgentEnv::current()
-            .display(&codex_plus_core::tools::default_claude_home_dir().join("settings.json")),
-        ToolId::Grok => codex_plus_core::gateway::agents::AgentEnv::current()
-            .display(&codex_plus_core::grok_config::default_grok_home_dir().join("config.toml")),
-        other => match codex_plus_core::gateway::agents::spec(other.as_str()) {
-            Some(spec) => {
-                let env = codex_plus_core::gateway::agents::AgentEnv::current();
-                env.display(&(spec.config_path)(&env))
-            }
-            None => String::new(),
-        },
-    }
-}
-
-/// Agent CLI 版本：第一次读取时在后台线程探测并缓存，探测完成前返回 None。
-fn agent_version(agent: &ToolId) -> Option<String> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, Once, OnceLock};
-    static VERSIONS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    static PROBE: Once = Once::new();
-    let versions = VERSIONS.get_or_init(Mutex::default);
-    PROBE.call_once(|| {
-        std::thread::spawn(|| {
-            let env = codex_plus_core::gateway::agents::AgentEnv::current();
-            let generic = codex_plus_core::gateway::agents::all()
-                .iter()
-                .filter(|spec| !spec.binary.is_empty() && env.has_binary(spec.binary))
-                .map(|spec| (spec.id, spec.binary));
-            for (agent, binary) in [("claude", "claude"), ("grok", "grok")].into_iter().chain(generic) {
-                if let Some(version) = probe_cli_version(binary) {
-                    let mut guard = VERSIONS
-                        .get_or_init(Mutex::default)
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    guard.insert(agent.to_string(), version);
-                }
-            }
-        });
-    });
-    versions
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(agent.as_str())
-        .cloned()
-}
-
-/// 在 PATH 和常见安装目录里找 CLI，跑 `--version`（最多等 4 秒），取第一个形如 1.2.3 的片段。
-fn probe_cli_version(binary: &str) -> Option<String> {
-    let home = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_default();
-    let mut dirs_to_try: Vec<std::path::PathBuf> = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect())
-        .unwrap_or_default();
-    for extra in [
-        ".local/bin",
-        ".claude/local",
-        ".grok/bin",
-        ".npm-global/bin",
-        ".bun/bin",
-        ".volta/bin",
-    ] {
-        dirs_to_try.push(home.join(extra));
-    }
-    dirs_to_try.push("/opt/homebrew/bin".into());
-    dirs_to_try.push("/usr/local/bin".into());
-    let path = dirs_to_try
-        .into_iter()
-        .map(|dir| dir.join(binary))
-        .find(|candidate| candidate.is_file())?;
-    let mut command = std::process::Command::new(path);
-    command
-        .arg("--version")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null());
-    // CLI 是控制台程序：Windows 上不加 CREATE_NO_WINDOW，打开 Agent 页时会闪黑色终端（#2778）。
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(codex_plus_core::windows_create_no_window());
-    }
-    let mut child = command.spawn().ok()?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            _ => {
-                let _ = child.kill();
-                return None;
-            }
-        }
-    }
-    let output = child.wait_with_output().ok()?;
-    parse_version(&String::from_utf8_lossy(&output.stdout))
-}
-
-fn parse_version(text: &str) -> Option<String> {
-    text.split(|ch: char| ch.is_whitespace() || ch == '(' || ch == ')' || ch == ',')
-        .map(|token| token.trim_start_matches('v'))
-        .find(|token| {
-            token.split('.').count() >= 2
-                && token.split('.').all(|part| {
-                    !part.is_empty()
-                        && part
-                            .chars()
-                            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
-                })
-                && token.chars().next().is_some_and(|ch| ch.is_ascii_digit())
-        })
-        .map(str::to_string)
+fn codex_config_path() -> String {
+    codex_plus_core::relay_config::default_codex_home_dir()
+        .join("config.toml")
+        .to_string_lossy()
+        .into_owned()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_version;
 
     #[test]
     fn default_model_view_uses_the_extension_routing_snapshot() {
@@ -3293,57 +2912,16 @@ mod tests {
     }
 
     #[test]
-    fn agent_config_paths_follow_the_write_directories() {
-        use codex_plus_core::gateway::agents::AgentEnv;
+    fn lite_accepts_only_the_codex_client() {
         use codex_plus_core::tools::ToolId;
-
-        const CHILD: &str = "CODEX_PLUS_TEST_AGENT_CONFIG_PATHS";
-        if let Some(mode) = std::env::var_os(CHILD) {
-            let env = AgentEnv::current();
-            let claude = env.expand(&super::agent_config_path(&ToolId::Claude));
-            let grok = env.expand(&super::agent_config_path(&ToolId::Grok));
-            assert!(
-                claude == codex_plus_core::tools::default_claude_home_dir().join("settings.json")
-            );
-            assert!(
-                grok == codex_plus_core::grok_config::default_grok_home_dir().join("config.toml")
-            );
-            if mode == "custom" {
-                assert!(
-                    claude
-                        == std::path::PathBuf::from(std::env::var_os("CLAUDE_CONFIG_DIR").unwrap())
-                            .join("settings.json")
-                );
-                assert!(
-                    grok == std::path::PathBuf::from(std::env::var_os("GROK_HOME").unwrap())
-                        .join("config.toml")
-                );
-            }
-            println!("agent config paths checked");
-            return;
+        assert_eq!(super::parse_agent("codex").unwrap(), ToolId::Codex);
+        for id in ["claude", "claude-desktop", "claude-desktop-local", "grok", "opencode", "future", " codex "] {
+            assert!(super::parse_agent(id).is_err(), "unexpected client: {id}");
         }
-
-        let temp = tempfile::tempdir().unwrap();
-        for mode in ["default", "custom"] {
-            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-            child
-                .args([
-                    "--exact",
-                    "gateway_commands::tests::agent_config_paths_follow_the_write_directories",
-                    "--nocapture",
-                ])
-                .env(CHILD, mode)
-                .env_remove("CLAUDE_CONFIG_DIR")
-                .env_remove("GROK_HOME");
-            if mode == "custom" {
-                child
-                    .env("CLAUDE_CONFIG_DIR", temp.path().join("claude config"))
-                    .env("GROK_HOME", temp.path().join("grok config"));
-            }
-            let output = child.output().unwrap();
-            assert!(output.status.success());
-            assert!(String::from_utf8_lossy(&output.stdout).contains("agent config paths checked"));
-        }
+        assert_eq!(
+            std::path::PathBuf::from(super::codex_config_path()),
+            codex_plus_core::relay_config::default_codex_home_dir().join("config.toml"),
+        );
     }
 
     #[test]
@@ -3368,38 +2946,6 @@ mod tests {
 
         let input: super::AutoGroupInput = serde_json::from_value(json!({})).unwrap();
         assert_eq!(input.hidden, None);
-    }
-
-    #[test]
-    fn cli_version_is_the_first_dotted_number() {
-        assert_eq!(
-            parse_version("2.1.310 (Claude Code)\n").as_deref(),
-            Some("2.1.310")
-        );
-        assert_eq!(
-            parse_version("grok v0.4.2-beta").as_deref(),
-            Some("0.4.2-beta")
-        );
-        assert_eq!(parse_version("no version here"), None);
-    }
-
-    #[test]
-    fn local_logins_result_serializes_for_the_ui() {
-        // CommandResult 把 payload flatten 进去：payload 不是结构体时序列化会失败，界面收不到列表。
-        let login = codex_plus_core::gateway::subscriptions::LocalLogin {
-            id: "kiro".into(),
-            name: "Kiro".into(),
-            account: String::new(),
-        };
-        let result = crate::commands::ok(
-            "",
-            super::LocalLoginsPayload {
-                logins: vec![login],
-            },
-        );
-        let value = serde_json::to_value(&result).unwrap();
-        assert_eq!(value["status"], "ok");
-        assert_eq!(value["logins"][0]["id"], "kiro");
     }
 
     #[test]
@@ -3517,7 +3063,7 @@ fn load_gateway_usage_blocking(
     // 公开价格表（models.dev）兜底（#3464）：单次读用量文件，窗口内真的遇到「已删除且无价格存档」
     // 的供应商行才读价格表缓存（阻塞线程、只读盘不联网）；缓存缺失时只后台预热一次（带冷却），
     // 绝不在轮询路径等待网络。
-    let result = store.summary_with_fallback(&local_day(now), days, &gateway, || {
+    let result = store.codex_summary_with_fallback(&local_day(now), days, &gateway, || {
         match usage_public_catalog() {
             Some(catalog) => Some(catalog),
             None => {
@@ -3591,119 +3137,6 @@ pub async fn load_gateway_balances() -> CommandResult<GatewayBalances> {
     let gateway = GatewayStore::default().load().unwrap_or_default();
     let balances = codex_plus_core::gateway::balance::fetch_balances(&gateway).await;
     ok("余额已刷新。", GatewayBalances { balances })
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentSessions {
-    pub sessions: Vec<codex_plus_core::gateway::sessions::AgentSession>,
-}
-
-/// Claude Code（含 Claude Desktop 里的）/ Grok 的本地会话（Codex 的会话走 `list_local_sessions`）。
-#[tauri::command]
-pub async fn list_agent_sessions(agent: String) -> CommandResult<AgentSessions> {
-    let sessions = tauri::async_runtime::spawn_blocking(move || {
-        use codex_plus_core::gateway::sessions;
-        match agent.as_str() {
-            "claude" => sessions::list_claude_sessions_with_desktop(
-                &ClaudeContext::default_paths().claude_home,
-                &sessions::claude_desktop_data_dirs(),
-                300,
-            ),
-            "grok" => sessions::list_grok_sessions(
-                &codex_plus_core::grok_config::default_grok_home_dir(),
-                300,
-            ),
-            _ => Vec::new(),
-        }
-    })
-    .await
-    .unwrap_or_default();
-    ok("会话已加载。", AgentSessions { sessions })
-}
-
-/// 删掉的会话移到了哪里。CommandResult 会把 payload 摊平，只能是结构体，不能是字符串。
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DeletedSession {
-    pub trash_path: Option<String>,
-}
-
-/// 删除 Claude Code（含 Claude Desktop 里的）/ Grok 的一个本地会话：移进废纸篓，可以找回。Codex 的会话走 `delete_local_session`。
-#[tauri::command]
-pub async fn delete_agent_session(agent: String, id: String) -> CommandResult<DeletedSession> {
-    // 移动文件、检查 Desktop 进程都是阻塞操作，放到后台线程。
-    tauri::async_runtime::spawn_blocking(move || delete_agent_session_blocking(agent, id))
-        .await
-        .unwrap_or_else(|error| {
-            failed(&format!("删除失败：{error}"), DeletedSession::default())
-        })
-}
-
-fn delete_agent_session_blocking(agent: String, id: String) -> CommandResult<DeletedSession> {
-    use codex_plus_core::gateway::sessions;
-    let trash = sessions::default_trash_dir();
-    let desktop = agent == "claude" && id.starts_with("local_");
-    let result = match agent.as_str() {
-        // Desktop 运行时内存里还有这个会话，删了记录也可能被它写回来，所以要求先退出。
-        "claude" if desktop => {
-            if codex_plus_core::computer_use::claude_desktop_running() {
-                Err(anyhow::anyhow!(
-                    "Claude Desktop 正在运行。请在 Desktop 里删除这个会话，或退出 Desktop 后再删"
-                ))
-            } else {
-                sessions::delete_claude_desktop_session(
-                    &ClaudeContext::default_paths().claude_home,
-                    &sessions::claude_desktop_data_dirs(),
-                    &id,
-                    &trash,
-                )
-            }
-        }
-        "claude" => sessions::delete_claude_session(
-            &ClaudeContext::default_paths().claude_home,
-            &id,
-            &trash,
-        ),
-        "grok" => sessions::delete_grok_session(
-            &codex_plus_core::grok_config::default_grok_home_dir(),
-            &id,
-            &trash,
-        ),
-        other => Err(anyhow::anyhow!("{other} 的会话不在这里删除")),
-    };
-    match result {
-        Ok(path) => ok(
-            if desktop {
-                "已从 Claude Desktop 删除，会话记录和对话文件移到了废纸篓。"
-            } else {
-                "会话已移到废纸篓，需要时可以从废纸篓找回。"
-            },
-            DeletedSession {
-                trash_path: Some(path.display().to_string()),
-            },
-        ),
-        Err(error) => failed(&format!("删除失败：{error:#}"), DeletedSession::default()),
-    }
-}
-
-/// 在终端里继续一个会话（执行 Agent 自己的恢复命令）。
-#[tauri::command]
-pub fn resume_agent_session(
-    agent: String,
-    id: String,
-    cwd: String,
-) -> CommandResult<Option<GatewayPayload>> {
-    let result = (|| {
-        use codex_plus_core::gateway::sessions;
-        let command = sessions::resume_command(&agent, &id)?;
-        let scratch = codex_plus_core::paths::default_app_state_dir().join("tmp");
-        sessions::open_in_terminal(&cwd, &command, &scratch)
-    })();
-    match result {
-        Ok(()) => ok("已在终端里打开。", None),
-        Err(error) => failed(&format!("打开失败：{error:#}"), None),
-    }
 }
 
 /// 最近一次打开的登录页地址：登录提示条上「复制登录链接」读它，方便用无痕窗口或别的浏览器打开（#2823）。
@@ -4362,9 +3795,7 @@ pub fn restore_for_exit() {
     }
 }
 
-/// 卸载前（卸载器带 `--codex-plus-uninstall-cleanup` 调用）：不管开关都把走网关的
-/// Agent 恢复成直连。卸载后网关不在了，不还原的话 Codex / Claude Code / Grok 会一直连一个没人监听的
-/// 本机地址。结果只写诊断日志，不报错，后面的卸载清理照常进行。
+/// 卸载前把走网关的 Codex 恢复成直连。结果只写诊断日志。
 pub fn restore_for_uninstall() {
     let has_enabled = GatewayStore::default()
         .load()

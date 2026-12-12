@@ -4,12 +4,12 @@ import test from "node:test";
 
 // 不常用的页面按需加载：主界面（App 及其静态依赖）里不能再静态引入它们，否则 Vite 会把它们打回主包。
 const LAZY_MODULES = [
-  "GatewayPage", "HubOverview", "SkillsPage", "ComputerUsePage", "PluginMarketScreen",
-  "ClaudeDesktopPage", "ExtensionsPage", "ExtensionManagerPanel",
+  "GatewayPage", "HubOverview", "SkillsPage", "PluginMarketScreen",
+  "ExtensionsPage", "ExtensionManagerPanel",
   "SettingsScreens", "agent-cache", "OnboardingTour", "RequestLogScreen",
   // 只被上面这些页面用到的大模块，也要跟着按需加载。
-  "GatewayProviders", "GatewayAgents", "GatewayUsage", "ComputerUsePreview", "DshPluginsPanel",
-  "CommunityExtensionsPanel", "ConfigDoctorPanel",
+  "GatewayProviders", "GatewayAgents", "GatewayUsage", "DshPluginsPanel",
+  "CommunityExtensionsPanel",
 ];
 
 const src = new URL("./", import.meta.url);
@@ -54,7 +54,7 @@ test("按需加载的页面不在主界面的静态依赖里", () => {
 test("App 用 React.lazy 引入这些页面，内容区有 Suspense 兜底", () => {
   const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
   for (const [component, module] of [
-    ["GatewayPage", "GatewayPage"], ["SkillsPage", "SkillsPage"], ["ClaudeLocalizationScreen", "ClaudeDesktopPage"],
+    ["GatewayPage", "GatewayPage"], ["SkillsPage", "SkillsPage"],
     ["UserScriptsScreen", "ExtensionsPage"], ["GlobalSettingsScreen", "SettingsScreens"],
     ["OnboardingTour", "OnboardingTour"], ["RequestLogScreen", "RequestLogScreen"],
   ]) {
@@ -97,7 +97,7 @@ test("页面代码或数据还没到时用和内容形状接近的占位，不�
   assert.match(layout, /<div aria-busy="true" aria-label=\{t\("读取中…"\)\} className="cx-page cx-page-skeleton" role="status">/);
   assert.match(css, /:root \.shell \.cx-skeleton,\r?\n:root \.shell \.cx-row-icon\.cx-skeleton \{[^}]*animation: cx-skeleton-shift 1\.4s ease-in-out infinite;/);
   // 各页面数据没到时都用它，不再拿空状态（CxEmpty）写一行「正在读取…」。
-  for (const file of ["AgentSessions.tsx", "ClaudePageExtensions.tsx", "ClaudeProviders.tsx", "GatewayAgents.tsx", "GatewayPage.tsx", "ManagementPages.tsx", "CodexConnectionMode.tsx", "RequestLogScreen.tsx", "SkillsPage.tsx"]) {
+  for (const file of ["GatewayAgents.tsx", "GatewayPage.tsx", "CodexConnectionMode.tsx", "RequestLogScreen.tsx", "SkillsPage.tsx"]) {
     const text = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
     assert.match(text, /<CxLoading\b/, file);
     assert.doesNotMatch(text, /<CxEmpty title=\{t\("正在读取[^"]*"\)\} \/>/, file);

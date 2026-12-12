@@ -412,7 +412,7 @@ fn linked_connection_fields_are_read_only_in_the_pool() {
     )
     .unwrap();
     set_provider_limits(store, &id, Some(5), None).unwrap();
-    set_pool_member(store, &[ToolId::Claude], &id, false).unwrap();
+    set_pool_member(store, &[ToolId::Codex], &id, false).unwrap();
     set_provider_enabled(store, &id, false).unwrap();
     let gateway = store.load().unwrap();
     let provider = gateway.provider(&id).unwrap();
@@ -421,7 +421,7 @@ fn linked_connection_fields_are_read_only_in_the_pool() {
     assert_eq!(provider.key_rpm, Some(5));
     assert!(!provider.enabled);
     assert_eq!(provider.relay.api_key, "sk-a", "连接资料没被改动");
-    assert!(gateway.binding(&ToolId::Claude).unwrap().pool_exclude.contains(&id));
+    assert!(gateway.binding(&ToolId::Codex).unwrap().pool_exclude.contains(&id));
 }
 
 #[test]
@@ -431,7 +431,7 @@ fn new_links_respect_agents_that_do_not_auto_join() {
         .gateway
         .update(|gateway| {
             gateway.bindings.insert(
-                "claude".into(),
+                "codex".into(),
                 AgentBinding { auto_join_providers: false, ..AgentBinding::default() },
             );
             Ok(())
@@ -440,10 +440,10 @@ fn new_links_respect_agents_that_do_not_auto_join() {
     save_profiles(&fixture, vec![direct("relay-a", "Relay A", "sk-a", &["model-a"])]);
     let id = linked_id(&fixture.gateway, "relay-a");
     let gateway = fixture.gateway.load().unwrap();
-    assert_eq!(gateway.binding(&ToolId::Claude).unwrap().pool_exclude, vec![id]);
+    assert_eq!(gateway.binding(&ToolId::Codex).unwrap().pool_exclude, vec![id]);
     // 再读多少次也只记一次。
     let again = fixture.gateway.load().unwrap();
-    assert_eq!(again.binding(&ToolId::Claude).unwrap().pool_exclude.len(), 1);
+    assert_eq!(again.binding(&ToolId::Codex).unwrap().pool_exclude.len(), 1);
 }
 
 #[test]

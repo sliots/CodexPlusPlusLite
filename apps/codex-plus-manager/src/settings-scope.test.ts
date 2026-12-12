@@ -53,26 +53,21 @@ test("设置菜单只属于 Codex，Claude / Grok 不再显示只有跳转按钮
   assert.doesNotMatch(agent, /没有独立设置项|前往 Grok 配置|前往 Claude 增强/);
 });
 
-test("Computer Use 在主侧栏第一组（跟在 MCP 与 Skills 后面，仅 macOS），不在设置模式，也不出现在每个 Agent 的菜单里", () => {
+test("主侧栏和设置模式都不暴露外部客户端专用入口", () => {
   const sections = text.slice(text.indexOf("const navigationSections"), text.indexOf("const globalNavigationRoutes"));
   assert.doesNotMatch(sections, /"computerUse"/);
 
   const globalNavigation = routesSource.slice(routesSource.indexOf("const globalNavigationRoutes"), routesSource.indexOf("const settingsModeRoutes"));
-  assert.match(globalNavigation, /"computerUse"/);
+  assert.doesNotMatch(globalNavigation, /computerUse|claude|grok|configDoctor/i);
   assert.doesNotMatch(text, /toolNavigationRoutes/);
   assert.match(globalNavigation, /const gatewayNavigationRoutes: Route\[\] = \["gateway", "gatewayRouting"\];/);
-  // ⌘K 里归「全局管理」；设置模式和设置分类里都没有它。
-  assert.match(globalNavigation, /const managementNavigationRoutes: Route\[\] = \["gatewayUsage", "sessions", "context", "skills", "computerUse"\];/);
+  assert.match(globalNavigation, /const managementNavigationRoutes: Route\[\] = \["gatewayUsage", "sessions", "context", "skills"\];/);
   assert.doesNotMatch(routesSource.slice(routesSource.indexOf("const settingsModeRoutes")), /^export const settingsModeRoutes[^\n]*"computerUse"/m);
   const entries = appDeclarationSource("settingsNavEntries");
   assert.doesNotMatch(entries, /key: "computerUse"/);
-  // 设置分类只有 Codex 一项看 Codex 可不可用，其余始终显示。
   assert.match(entries, /return entries\.filter\(\(entry\) => entry\.key !== "codex" \|\| codexAvailable\);/);
   const sidebar = appDeclarationSource("AppSidebar");
-  const customize = sidebar.indexOf('key: "customize"');
-  const computerUse = sidebar.indexOf('key: "computerUse"');
-  assert.ok(customize > 0 && computerUse > customize && computerUse < sidebar.indexOf('key: "sessions"'), "Computer Use 紧跟在 MCP 与 Skills 后面");
-  assert.match(sidebar, /\.\.\.\(computerUseSupported \? \[\{ key: "computerUse"/);
+  assert.doesNotMatch(sidebar, /computerUse|claude|grok|configDoctor/i);
 });
 
 test("标题：设置模式用分类名，Agent 自己的页面和其余页面都用页面名", () => {
@@ -81,7 +76,7 @@ test("标题：设置模式用分类名，Agent 自己的页面和其余页面�
   // Agent 自己的页面：Agent 名字在侧栏，标题直接是页面名（概览、内置拓展…）。
   assert.match(entry, /onAgentPage\r?\n\s*\? routeTitle\(route\)/);
   assert.match(entry, /<h1 title=\{[^\n]*\}>\{pageTitle\}<\/h1>/);
-  assert.match(entry, /const activeToolName = toolEntries\.find/);
+  assert.match(entry, /const activeTool = "codex";/);
 });
 
 test("使用模式已经取消：页面不再按模式隐藏，也没有顺带关掉供应商配置切换的逻辑", () => {

@@ -325,9 +325,8 @@ base_url = "https://api.anthropic.com"
     );
 }
 
-/// 伪装 Claude Code：UA / x-app / anthropic-beta 与系统提示首行身份一起生效。
 #[tokio::test]
-async fn impersonation_sends_claude_code_identity_and_headers() {
+async fn lite_ignores_legacy_claude_code_identity_for_anthropic_models() {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .unwrap();
@@ -339,8 +338,11 @@ async fn impersonation_sends_claude_code_identity_and_headers() {
             .to_string(),
     ));
 
-    let mut settings = anthropic_settings(format!("http://{address}"));
-    settings.relay_profiles[0].anthropic_impersonate_claude_code = true;
+    let settings = anthropic_settings(format!("http://{address}"));
+    let mut legacy = serde_json::to_value(&settings.relay_profiles[0]).unwrap();
+    legacy["anthropicImpersonateClaudeCode"] = json!(true);
+    let restored: RelayProfile = serde_json::from_value(legacy).unwrap();
+    assert!(serde_json::to_value(restored).unwrap().get("anthropicImpersonateClaudeCode").is_none());
     let _ = open_responses_proxy_request_with_settings(
         &codex_request(false).to_string(),
         settings,
@@ -350,19 +352,10 @@ async fn impersonation_sends_claude_code_identity_and_headers() {
 
     let (headers, sent) = server.await.unwrap();
     let lowered = headers.to_ascii_lowercase();
-    assert!(
-        lowered.contains("user-agent: claude-cli/1.0.119 (external, cli)"),
-        "UA 未替换：{headers}"
-    );
-    assert!(lowered.contains("x-app: cli"), "缺少 x-app：{headers}");
-    assert!(
-        lowered.contains("anthropic-beta: claude-code-20250219"),
-        "缺少 claude-code beta：{headers}"
-    );
-    assert_eq!(
-        sent["system"][0]["text"],
-        codex_plus_core::anthropic_bridge::CLAUDE_CODE_SYSTEM_IDENTITY
-    );
+    assert!(!lowered.contains("user-agent: claude-cli"));
+    assert!(!lowered.contains("x-app: cli"));
+    assert!(!lowered.contains("claude-code-20250219"));
+    assert!(!sent["system"].to_string().contains("You are Claude Code"));
 }
 
 /// 显式配置的 max tokens 覆盖请求值；提示缓存断点随请求发出。

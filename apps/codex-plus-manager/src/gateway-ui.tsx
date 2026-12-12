@@ -68,65 +68,12 @@ export function makeRun(setBusy: (key: string | null) => void, accept: (result: 
 
 /** 品牌图标随应用打包，来源和许可见 assets/agents/LICENSE.txt。 */
 export const AGENT_ICONS: Record<string, string> = {
-  claude: new URL("./assets/agents/claude.svg", import.meta.url).href,
-  grok: new URL("./assets/agents/grok.svg", import.meta.url).href,
   codex: new URL("./assets/agents/chatgpt.svg", import.meta.url).href,
   codexApp: new URL("./assets/agents/codex.svg", import.meta.url).href,
 };
 
-/** 通用 Agent → 打包的品牌图标（assets/providers，来源见该目录的 LICENSE.txt）；没有的用名字首字母。 */
-const AGENT_BRANDS: Record<string, string> = {
-  opencode: "opencode",
-  openchamber: "opencode",
-  "mimo-code": "xiaomimimo",
-  "deveco-code": "huawei-color",
-  stepcode: "stepfun-color",
-  goose: "goose",
-  "copilot-cli": "githubcopilot",
-  "copilot-jetbrains": "githubcopilot",
-  dsh: "deepseek-color",
-  cursor: "cursor",
-  "command-code": "commandcode",
-  hermes: "hermesagent",
-  "kimi-code": "kimi-color",
-  "qwen-code": "qwen-color",
-  "minimax-code": "minimax-color",
-  cline: "cline",
-  qoder: "qoder-color",
-  "qoder-cn": "qoder-color",
-  "grok-app": "grok",
-  zcode: "zai",
-  antigravity: "antigravity-color",
-  workbuddy: "workbuddy-color",
-  "workbuddy-ai": "workbuddy-color",
-  codebuddy: "codebuddy-color",
-  openclaw: "openclaw-color",
-  "claude-desktop": "claude-color",
-  "gemini-cli": "geminicli-color",
-  zed: "zed",
-  // VS Code 蓝、Insiders 绿，两版官方图标（#2970）。
-  vscode: "vscode-color",
-  "vscode-insiders": "vscode-insiders-color",
-  vscodium: "vscodium",
-  "jetbrains-air": "jetbrains",
-  raycast: "raycast",
-};
-for (const [agent, key] of Object.entries(AGENT_BRANDS)) {
-  if (!AGENT_ICONS[agent] && BRAND_ICON_URLS[key]) AGENT_ICONS[agent] = BRAND_ICON_URLS[key];
-}
-
-/** 彩色图标原样显示；单色图标用遮罩跟随文字颜色。 */
-export function agentIconIsColor(agent: string): boolean {
-  return Boolean(AGENT_BRANDS[agent]?.endsWith("-color"));
-}
-
-/**
- * 网关里 Agent 的图标。Codex、Claude Code、Grok 等单色图标用遮罩按当前文字颜色绘制，
- * 深浅主题下都能看清且风格一致；带 -color 后缀的彩色品牌图原样渲染。
- */
 export function AgentIcon({ agent, className = "" }: { agent: string; className?: string }) {
   const url = AGENT_ICONS[agent];
-  if (url && agentIconIsColor(agent)) return <img alt="" className={className} data-agent-icon={agent} src={url} />;
   // 通用 Agent 没有打包图标：用名字首字母。
   if (!url) return <i aria-hidden="true" className={`${className} gw-agent-letter`.trim()}>{(agentName(agent).trim()[0] ?? "?").toUpperCase()}</i>;
   return <i aria-hidden="true" className={`${className} gw-agent-mono`.trim()} style={url ? ({ "--gw-agent-icon": `url("${url}")` } as CSSProperties) : undefined} />;

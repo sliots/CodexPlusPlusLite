@@ -76,8 +76,6 @@ function payload(): GatewayPayload {
     agents: [],
     health: { keys: [], providers: [] },
     codexProviders: [],
-    claudeProviders: [],
-    grokProfiles: [],
   };
 }
 
@@ -92,15 +90,15 @@ test("上下文窗口支持 k / M 写法", () => {
 });
 
 test("表单与绑定互转：挑选、token 与恢复现场沿用", () => {
-  const previous = { ...blankBinding(), enabled: true, token: "cpx-gw-claude-x", restore: { claudePreviousProviderId: "kimi" } };
-  const draft = { ...draftFromBinding(previous), model: " group/daily ", haiku: "deepseek-v4-flash", contextWindow: "1M", poolExclude: ["glm"] };
+  const previous = { ...blankBinding(), enabled: true, token: "cpx-gw-codex-x", restore: { appliedPort: 54321 } };
+  const draft = { ...draftFromBinding(previous), model: " group/daily ", titleModel: "deepseek-v4-flash", contextWindow: "1M", poolExclude: ["glm"] };
   const binding = bindingFromDraft(draft, previous);
   assert.equal(binding.model, "group/daily");
-  assert.equal(binding.claudeRoles.haiku, "deepseek-v4-flash");
+  assert.equal(binding.titleModel, "deepseek-v4-flash");
   assert.equal(binding.contextWindow, 1000000);
   assert.deepEqual(binding.poolExclude, ["glm"]);
-  assert.equal(binding.token, "cpx-gw-claude-x");
-  assert.equal(binding.restore?.claudePreviousProviderId, "kimi");
+  assert.equal(binding.token, "cpx-gw-codex-x");
+  assert.equal(binding.restore?.appliedPort, 54321);
   assert.equal("target" in binding, false, "绑定不再指向某个供应商：所有 Agent 共用整个池");
   assert.deepEqual(splitModels(" a \n\n b,a"), ["a", "b"]);
 });
@@ -322,7 +320,7 @@ test("多个组连续改名及复用旧名：显示按稳定 ID 解析，历史�
       assert.equal(item.label, names[index]);
       assert.equal(item.sub, `group/${names[index]}`);
     });
-    const narrative = routeNarrative("claude", record, data);
+    const narrative = routeNarrative("codex", record, data);
     assert.equal(narrative[0].args[1], names[0]);
     assert.equal(narrative[0].args[2], names[0]);
     assert.equal(JSON.stringify(record), before);
@@ -344,16 +342,14 @@ test("模型名显示成正式写法，只影响显示", () => {
 function withActivity(): GatewayPayload {
   const data = payload();
   data.gateway.bindings = {
-    claude: { ...blankBinding(), enabled: true },
-    grok: { ...blankBinding(), enabled: true },
+    codex: { ...blankBinding(), enabled: true },
   };
   data.agents = [
-    { agent: "claude", name: "Claude Code", enabled: true, baseUrl: "", defaultModel: "", models: [] },
-    { agent: "grok", name: "Grok", enabled: false, baseUrl: "", defaultModel: "", models: [] },
+    { agent: "codex", name: "Codex", enabled: true, baseUrl: "", defaultModel: "", models: [] },
   ];
   data.activity = {
     agents: [{
-      agent: "claude",
+      agent: "codex",
       requests: 3,
       rerouted: 1,
       errors: 0,
@@ -378,7 +374,7 @@ function withActivity(): GatewayPayload {
 
 test("成员状态：正在回答 > 熔断 / Key 全部冷却 > 10 分钟内哪个 Agent 用过 > Key 数", () => {
   const data = withActivity();
-  assert.deepEqual(memberStatus(data, "glm", 60_000), { state: "answered", text: "{0} 刚用过", args: ["Claude Code"] });
+  assert.deepEqual(memberStatus(data, "glm", 60_000), { state: "answered", text: "{0} 刚用过", args: ["Codex"] });
   assert.equal(memberStatus(data, "glm", 11 * 60_000).state, "idle", "超过 10 分钟不再显示，回到 Key 数");
   assert.deepEqual(memberStatus(data, "deepseek"), { state: "idle", text: "{0} 个 Key", args: [2] });
   data.health.keys = [{ relayId: "deepseek", keyId: "key-1", state: "cooling", remainingMs: 35_000, lastFailure: "rate_limited" }];
@@ -397,14 +393,14 @@ test("成员状态：正在回答 > 熔断 / Key 全部冷却 > 10 分钟内哪�
 
 test("「模型」页矩阵：每个模型列出提供它的供应商，按池顺序；有备用的排前面，关掉的不算，标出排除它的 Agent", () => {
   const data = withActivity();
-  assert.deepEqual(connectedAgents(data), ["claude"]);
+  assert.deepEqual(connectedAgents(data), ["codex"]);
   data.pool[2].models = ["glm-5.3", "GLM-5.3", "bare-1"];
   data.pool.push({ id: "off", name: "Off", baseUrl: "https://off.test/v1", protocol: "responses", official: false, models: ["glm-5.3"], keyCount: 1, enabled: false, source: "" });
-  data.gateway.bindings.claude = { ...data.gateway.bindings.claude!, poolExclude: ["bare"] };
+  data.gateway.bindings.codex = { ...data.gateway.bindings.codex!, poolExclude: ["bare"] };
   const rows = modelDispatch(data);
   assert.deepEqual(rows.map((row) => row.model), ["glm-5.3", "deepseek-v4-pro", "deepseek-v4-flash", "bare-1"]);
   assert.deepEqual(rows[0].providers.map((provider) => provider.id), ["glm", "bare"], "大小写不同算同一个模型；关掉的供应商不在里面");
-  assert.deepEqual(rows[0].providers[1].excludedBy, ["claude"]);
+  assert.deepEqual(rows[0].providers[1].excludedBy, ["codex"]);
   assert.deepEqual(rows[0].providers[0].excludedBy, []);
 });
 
@@ -442,9 +438,9 @@ test("按模型批量添加（#2823）：多家都有的模型每家一份固定
 
 test("上一个请求的路由说明：先列计划，再逐个尝试，最后谁回答", () => {
   const data = withActivity();
-  const lines = routeNarrative("claude", data.activity!.agents[0].last!, data);
+  const lines = routeNarrative("codex", data.activity!.agents[0].last!, data);
   assert.deepEqual(lines.map((line) => line.tone), ["muted", "step", "step", "ok"]);
-  assert.deepEqual(lines[0].args, ["Claude Code", "claude-sonnet-5", "Daily", "DeepSeek/deepseek-v4-flash, GLM/glm-5.3"]);
+  assert.deepEqual(lines[0].args, ["Codex", "claude-sonnet-5", "Daily", "DeepSeek/deepseek-v4-flash, GLM/glm-5.3"]);
   // 失败原因是界面文案，标成 { zh } 交给界面翻译；供应商名、Key id 原样显示。
   assert.deepEqual(lines[2].args, ["DeepSeek", "key-1", { zh: "被限流" }, " · HTTP 429"]);
   assert.deepEqual(lines[3].args, ["GLM", "glm-5.3", "1.2 s"]);
@@ -453,7 +449,7 @@ test("上一个请求的路由说明：先列计划，再逐个尝试，最后�
 test("调度表的状态按模型：「刚用过」只标在真正被请求的模型上，冷却按整家供应商", () => {
   const data = withActivity();
   data.pool[1].models = ["glm-5.3", "glm-5.3-air"];
-  assert.deepEqual(dispatchStatus(data, "glm", "GLM-5.3", 60_000), { state: "answered", text: "{0} 刚用过", args: ["Claude Code"] });
+  assert.deepEqual(dispatchStatus(data, "glm", "GLM-5.3", 60_000), { state: "answered", text: "{0} 刚用过", args: ["Codex"] });
   assert.equal(dispatchStatus(data, "glm", "glm-5.3-air", 60_000), null, "同一家的其它模型不标");
   assert.equal(dispatchStatus(data, "glm", "glm-5.3", 11 * 60_000), null, "超过 10 分钟不标");
   data.health.providers = [{ relayId: "glm", breakerOpen: true, remainingMs: 30_000 } as GatewayPayload["health"]["providers"][number]];
@@ -652,16 +648,8 @@ test("用量格式：token 缩写、货币、命中率、横轴标签", async ()
   assert.equal(shortDate("2026-09-01", true), "Sep 1");
 });
 
-test("会话：合并排序、按 Agent 与关键词过滤；路径与相对时间", async () => {
-  const { filterSessions, relativeTime, shortPath } = await import("./gateway-model.ts");
-  const sessions = [
-    { agent: "codex" as const, id: "c1", title: "修复登录", cwd: "/Users/me/app", updatedAtMs: 10 },
-    { agent: "claude" as const, id: "k1", title: "重构网关", cwd: "/Users/me/gw", updatedAtMs: 30 },
-    { agent: "grok" as const, id: "g1", title: "写测试", cwd: "/Users/me/app", updatedAtMs: 20 },
-  ];
-  assert.deepEqual(filterSessions(sessions, "all", "").map((session) => session.id), ["k1", "g1", "c1"]);
-  assert.deepEqual(filterSessions(sessions, "grok", "").map((session) => session.id), ["g1"]);
-  assert.deepEqual(filterSessions(sessions, "all", "app").map((session) => session.id), ["g1", "c1"]);
+test("会话路径与相对时间", async () => {
+  const { relativeTime, shortPath } = await import("./gateway-model.ts");
   assert.equal(shortPath("/Users/me/code/app"), "~/code/app");
   assert.equal(shortPath("/Users/me/a/b/c/d/e"), "…/d/e");
   // #3030：Windows 的 `\\?\` 长路径前缀不显示，反斜杠路径也能缩短。
@@ -827,15 +815,15 @@ test("供应商代理：留空和直连都合法，直连不分大小写（#2760
   assert.equal(isDirectProxy("http://direct.example:8080"), false);
 });
 
-test("添加供应商：只给内置和已接入的 Agent 勾选，装了没接入的既不列出也不跳过", () => {
+test("旧数据中已接入的其他客户端不能加入供应商或跳过名单", () => {
   const view = (agent: string, enabled: boolean) => ({ agent, name: agent, enabled, baseUrl: "", defaultModel: "", models: [] });
   const payload = {
     agents: [view("codex", true), view("claude", false), view("grok", false), view("opencode", true), view("hermes", false)],
     gateway: { bindings: {} },
   } as unknown as GatewayPayload;
-  assert.deepEqual(glanceAgents(payload.agents).map((agent) => agent.agent), ["codex", "claude", "grok", "opencode"]);
-  assert.deepEqual(defaultProviderAgents(payload), ["codex", "claude", "grok", "opencode"]);
-  assert.deepEqual(skippedAgents(payload, ["codex"]), ["claude", "grok", "opencode"]);
+  assert.deepEqual(glanceAgents(payload.agents).map((agent) => agent.agent), ["codex"]);
+  assert.deepEqual(defaultProviderAgents(payload), ["codex"]);
+  assert.deepEqual(skippedAgents(payload, ["codex"]), []);
 });
 
 test("编辑供应商：poolExcludeToggle 改某个 Agent 是否用它（#3030）", () => {

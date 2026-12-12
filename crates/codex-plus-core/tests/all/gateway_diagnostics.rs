@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use codex_plus_core::gateway::activity::{ActivitySnapshot, AgentActivity, RouteRecord, RouteStep};
-use codex_plus_core::gateway::agents::{self, AgentEnv};
 use codex_plus_core::gateway::apply::{
     ApplyContext, CODEX_GATEWAY_RELAY_ID, ProviderInput, codex_gateway_profile, create_provider,
     enable_binding,
@@ -11,32 +10,21 @@ use codex_plus_core::gateway::diagnostics::{AgentDiagnostics, inspect, safe_endp
 use codex_plus_core::gateway::store::{AgentBinding, GatewaySettings, GatewayStore};
 use codex_plus_core::settings::{BackendSettings, RelayProtocol, SettingsStore};
 use codex_plus_core::tools::ToolId;
-use serde_json::{Value, json};
 
 struct Fixture {
     _temp: tempfile::TempDir,
     ctx: ApplyContext,
-    home: PathBuf,
 }
 
 fn fixture() -> Fixture {
     let temp = tempfile::tempdir().unwrap();
     let state = temp.path().join("state");
-    let home = temp.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
     let ctx = ApplyContext {
         gateway: GatewayStore::at(state.join("gateway.json")),
-        claude: codex_plus_core::tools::claude::ClaudeContext {
-            store_path: state.join("claude-providers.json"),
-            claude_home: temp.path().join("claude"),
-            backup_root: state.join("backups"),
-        },
-        grok_home: temp.path().join("grok"),
         codex_home: temp.path().join("codex"),
         settings: SettingsStore::new(state.join("settings.json")),
         backup_root: state.join("backups"),
         port: 57321,
-        agent_env: AgentEnv::at(&home),
     };
     create_provider(
         &ctx.gateway,
@@ -65,11 +53,7 @@ fn fixture() -> Fixture {
         None,
     )
     .unwrap();
-    Fixture {
-        _temp: temp,
-        ctx,
-        home,
-    }
+    Fixture { _temp: temp, ctx }
 }
 
 fn binding() -> AgentBinding {
@@ -137,16 +121,25 @@ fn activity(agent: &ToolId, time: u64, success: bool) -> ActivitySnapshot {
     }
 }
 
-fn claude_fixture(fixture: &Fixture) -> (ToolId, GatewaySettings, PathBuf) {
-    let agent = ToolId::Claude;
+fn codex_fixture(fixture: &Fixture) -> (ToolId, GatewaySettings, PathBuf) {
     let mut gateway = fixture.ctx.gateway.load().unwrap();
-    gateway.bindings.insert("claude".into(), binding());
-    let path = fixture.ctx.claude.claude_home.join("settings.json");
+    gateway.bindings.insert("codex".into(), binding());
+    let path = fixture.ctx.codex_home.join("config.toml");
+    write_endpoint(&path, "http://127.0.0.1:57321/gw/codex/v1");
+    (ToolId::Codex, gateway, path)
+}
+
+fn write_endpoint(path: &Path, endpoint: &str) {
     write(
-        &path,
-        r#"{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:57321/gw/claude","ANTHROPIC_AUTH_TOKEN":"cpx-gw-local-secret"}}"#,
+        path,
+        &format!(
+            r#"model_provider = "custom"
+[model_providers.custom]
+base_url = "{endpoint}"
+experimental_bearer_token = "cpx-gw-local-secret"
+"#
+        ),
     );
-    (agent, gateway, path)
 }
 
 fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
@@ -172,89 +165,83 @@ fn has_code(result: &AgentDiagnostics, code: &str) -> bool {
 }
 
 #[test]
-fn every_generic_agent_is_verified_read_only_after_connecting() {
-    for spec in agents::all() {
-        let fixture = fixture();
-        let agent = ToolId::Unknown(spec.id.to_string());
-        enable_binding(&fixture.ctx, &agent, binding()).unwrap();
-        let gateway = fixture.ctx.gateway.load().unwrap().with_extension_providers();
-        let before = snapshot(&fixture.home);
-        let result = inspect(
-            &fixture.ctx,
-            &agent,
-            &gateway,
-            true,
-            &ActivitySnapshot::default(),
-        );
-        assert_eq!(
-            result.state, "awaitingTraffic",
-            "{}: {:?}",
-            spec.id, result.config_evidence
-        );
-        assert_eq!(snapshot(&fixture.home), before, "{} 改了配置", spec.id);
-        let serialized = serde_json::to_string(&result).unwrap();
-        assert!(!serialized.contains("cpx-gw-local-secret"));
-        assert!(!serialized.contains("sk-upstream-secret"));
-    }
+fn connected_codex_is_verified_read_only_without_exposing_credentials() {
+    let fixture = fixture();
+    let agent = ToolId::Codex;
+    enable_binding(&fixture.ctx, &agent, binding()).unwrap();
+    let gateway = fixture
+        .ctx
+        .gateway
+        .load()
+        .unwrap()
+        .with_extension_providers();
+    let before = snapshot(fixture._temp.path());
+    let result = inspect(
+        &fixture.ctx,
+        &agent,
+        &gateway,
+        true,
+        &ActivitySnapshot::default(),
+    );
+    assert_eq!(
+        result.state, "awaitingTraffic",
+        "{:?}",
+        result.config_evidence
+    );
+    assert_eq!(snapshot(fixture._temp.path()), before);
+    let serialized = serde_json::to_string(&result).unwrap();
+    assert!(!serialized.contains("cpx-gw-local-secret"));
+    assert!(!serialized.contains("sk-upstream-secret"));
 }
 
 #[test]
-fn omp_diagnostics_verify_the_runtime_model_catalog_and_detect_endpoint_changes() {
+fn unselected_gateway_entry_cannot_verify_external_codex_or_leak_secrets() {
     let fixture = fixture();
-    let agent = ToolId::Unknown("omp".into());
-    let binding = binding();
-    let mut gateway = fixture.ctx.gateway.load().unwrap();
-    gateway.bindings.insert("omp".into(), binding.clone());
-    let mut extension = gateway.providers[0].clone();
-    extension.source = "extension:fixture".into();
-    extension.relay.id = "fixture-extension".into();
-    extension.relay.model = "extension-model".into();
-    extension.relay.model_list = "extension-model".into();
-    let mut runtime_gateway = gateway.clone();
-    runtime_gateway.providers.push(extension);
-    agents::connect::write(
+    let (agent, gateway, path) = codex_fixture(&fixture);
+    write(
+        &path,
+        r#"model_provider = "private-name"
+[model_providers.private-name]
+base_url = "https://example.test/private-path?token=private-query"
+experimental_bearer_token = "private-token"
+[model_providers.custom]
+base_url = "http://127.0.0.1:57321/gw/codex/v1"
+experimental_bearer_token = "cpx-gw-local-secret"
+"#,
+    );
+    let result = inspect(
         &fixture.ctx,
-        agents::spec("omp").unwrap(),
-        &runtime_gateway,
-        &binding,
-    )
-    .unwrap();
-
-    let path = fixture.home.join(".omp/agent/models.yml");
-    let configured = std::fs::read_to_string(&path).unwrap();
-    assert!(configured.contains("extension-model"));
-    let inspect_omp = |gateway| {
-        inspect(
-            &fixture.ctx,
-            &agent,
-            gateway,
-            true,
-            &ActivitySnapshot::default(),
-        )
-    };
-    assert_eq!(inspect_omp(&gateway).state, "configChanged");
-    assert_eq!(inspect_omp(&runtime_gateway).state, "awaitingTraffic");
-
-    let changed = configured.replace("127.0.0.1:57321", "127.0.0.1:57322");
-    assert_ne!(changed, configured);
-    write(&path, &changed);
-    assert_eq!(inspect_omp(&runtime_gateway).state, "configChanged");
-    assert_eq!(std::fs::read_to_string(path).unwrap(), changed);
+        &agent,
+        &gateway,
+        true,
+        &ActivitySnapshot::default(),
+    );
+    assert_eq!(result.state, "configChanged");
+    let serialized = serde_json::to_string(&result).unwrap();
+    for secret in [
+        "private-name",
+        "private-path",
+        "private-query",
+        "private-token",
+        "cpx-gw-local-secret",
+    ] {
+        assert!(!serialized.contains(secret));
+    }
 }
 
 #[test]
 fn missing_invalid_and_disabled_are_distinct() {
     let fixture = fixture();
-    let agent = ToolId::Claude;
+    let agent = ToolId::Codex;
     let mut gateway = fixture.ctx.gateway.load().unwrap();
-    gateway.bindings.insert("claude".into(), binding());
+    gateway.bindings.insert("codex".into(), binding());
     let empty = ActivitySnapshot::default();
     assert_eq!(
         inspect(&fixture.ctx, &agent, &gateway, true, &empty).state,
         "configMissing"
     );
     write(
-        &fixture.ctx.claude.claude_home.join("settings.json"),
+        &fixture.ctx.codex_home.join("config.toml"),
         r#"{"token":"do-not-echo", invalid}"#,
     );
     let invalid = inspect(&fixture.ctx, &agent, &gateway, true, &empty);
@@ -264,7 +251,7 @@ fn missing_invalid_and_disabled_are_distinct() {
             .unwrap()
             .contains("do-not-echo")
     );
-    gateway.bindings.get_mut("claude").unwrap().enabled = false;
+    gateway.bindings.get_mut("codex").unwrap().enabled = false;
     assert_eq!(
         inspect(&fixture.ctx, &agent, &gateway, false, &empty).state,
         "disabled"
@@ -275,11 +262,11 @@ fn missing_invalid_and_disabled_are_distinct() {
 fn unreadable_and_unsupported_configs_are_not_reported_as_changed() {
     let fixture = fixture();
     let mut gateway = fixture.ctx.gateway.load().unwrap();
-    gateway.bindings.insert("claude".into(), binding());
-    std::fs::create_dir_all(fixture.ctx.claude.claude_home.join("settings.json")).unwrap();
+    gateway.bindings.insert("codex".into(), binding());
+    std::fs::create_dir_all(fixture.ctx.codex_home.join("config.toml")).unwrap();
     let empty = ActivitySnapshot::default();
     assert_eq!(
-        inspect(&fixture.ctx, &ToolId::Claude, &gateway, true, &empty).state,
+        inspect(&fixture.ctx, &ToolId::Codex, &gateway, true, &empty).state,
         "configUnreadable"
     );
     gateway.bindings.insert("unsupported".into(), binding());
@@ -299,7 +286,7 @@ fn unreadable_and_unsupported_configs_are_not_reported_as_changed() {
 #[test]
 fn no_traffic_is_unverified_not_bypassed_and_helper_stopped_is_explicit() {
     let fixture = fixture();
-    let (agent, gateway, _) = claude_fixture(&fixture);
+    let (agent, gateway, _) = codex_fixture(&fixture);
     let empty = ActivitySnapshot::default();
     let waiting = inspect(&fixture.ctx, &agent, &gateway, true, &empty);
     assert_eq!(waiting.state, "awaitingTraffic");
@@ -313,7 +300,7 @@ fn no_traffic_is_unverified_not_bypassed_and_helper_stopped_is_explicit() {
 #[test]
 fn recent_activity_cannot_validate_a_later_configuration_repair() {
     let fixture = fixture();
-    let (agent, gateway, path) = claude_fixture(&fixture);
+    let (agent, gateway, path) = codex_fixture(&fixture);
     let completed = now_ms().saturating_sub(10_000);
     let last = activity(&agent, completed, true);
     let result = inspect(&fixture.ctx, &agent, &gateway, true, &last);
@@ -335,10 +322,10 @@ fn recent_activity_cannot_validate_a_later_configuration_repair() {
 #[test]
 fn in_flight_without_a_completed_request_is_active() {
     let fixture = fixture();
-    let (agent, gateway, _) = claude_fixture(&fixture);
+    let (agent, gateway, _) = codex_fixture(&fixture);
     let current = ActivitySnapshot {
         agents: vec![AgentActivity {
-            agent: "claude".into(),
+            agent: "codex".into(),
             in_flight: vec!["private-provider-id".into()],
             ..AgentActivity::default()
         }],
@@ -357,7 +344,7 @@ fn in_flight_without_a_completed_request_is_active() {
 #[test]
 fn upstream_error_uses_only_safe_status_and_fixed_classification() {
     let fixture = fixture();
-    let (agent, gateway, path) = claude_fixture(&fixture);
+    let (agent, gateway, path) = codex_fixture(&fixture);
     set_age(&path, 20_000);
     let last = activity(&agent, now_ms().saturating_sub(1_000), false);
     let result = inspect(&fixture.ctx, &agent, &gateway, true, &last);
@@ -385,8 +372,8 @@ fn upstream_error_uses_only_safe_status_and_fixed_classification() {
 #[test]
 fn public_endpoint_display_rejects_unsafe_schemes_and_removes_credentials() {
     assert_eq!(
-        safe_endpoint("http://127.0.0.1:57321/gw/claude/v1/"),
-        Some("http://127.0.0.1:57321/gw/claude/v1".into())
+        safe_endpoint("http://127.0.0.1:57321/gw/codex/v1/"),
+        Some("http://127.0.0.1:57321/gw/codex/v1".into())
     );
     assert_eq!(safe_endpoint("not a URL with private-key"), None);
     assert_eq!(safe_endpoint("file:///private/secret"), None);
@@ -410,26 +397,22 @@ fn public_endpoint_display_rejects_unsafe_schemes_and_removes_credentials() {
 #[test]
 fn current_port_host_and_agent_path_are_compared_exactly() {
     let fixture = fixture();
-    let (agent, gateway, path) = claude_fixture(&fixture);
+    let (agent, gateway, path) = codex_fixture(&fixture);
     for (endpoint, code) in [
-        ("http://127.0.0.1:57322/gw/claude", "endpoint_port_mismatch"),
         (
-            "https://external.test:57321/gw/claude",
+            "http://127.0.0.1:57322/gw/codex/v1",
+            "endpoint_port_mismatch",
+        ),
+        (
+            "https://external.test:57321/gw/codex/v1",
             "endpoint_host_mismatch",
         ),
         (
-            "http://127.0.0.1:57321/gw/claude-other",
+            "http://127.0.0.1:57321/gw/codex-other/v1",
             "endpoint_path_mismatch",
         ),
     ] {
-        write(
-            &path,
-            &json!({"env": {
-                "ANTHROPIC_BASE_URL": endpoint,
-                "ANTHROPIC_AUTH_TOKEN": "cpx-gw-local-secret"
-            }})
-            .to_string(),
-        );
+        write_endpoint(&path, endpoint);
         let result = inspect(
             &fixture.ctx,
             &agent,
@@ -440,169 +423,6 @@ fn current_port_host_and_agent_path_are_compared_exactly() {
         assert_eq!(result.state, "configChanged");
         assert!(has_code(&result, code), "{:?}", result.config_evidence);
     }
-}
-
-#[test]
-fn jsonc_comments_do_not_verify_an_endpoint_and_urls_are_redacted() {
-    let fixture = fixture();
-    let agent = ToolId::Unknown("opencode".into());
-    enable_binding(&fixture.ctx, &agent, binding()).unwrap();
-    let spec = agents::spec("opencode").unwrap();
-    let path = (spec.config_path)(&fixture.ctx.agent_env);
-    let mut value: Value =
-        agents::files::parse_jsonc(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    value["provider"]["codexplus"]["options"]["baseURL"] = json!(
-        "https://user-secret:password-secret@relay.test/private-token/v1?api_key=query-secret#fragment-secret"
-    );
-    write(
-        &path,
-        &format!(
-            "// http://127.0.0.1:57321/gw/opencode/v1\n{}",
-            serde_json::to_string_pretty(&value).unwrap()
-        ),
-    );
-    let result = inspect(
-        &fixture.ctx,
-        &agent,
-        &fixture.ctx.gateway.load().unwrap(),
-        true,
-        &ActivitySnapshot::default(),
-    );
-    assert_eq!(result.state, "configChanged");
-    let encoded = serde_json::to_string(&result).unwrap();
-    for secret in [
-        "user-secret",
-        "password-secret",
-        "private-token",
-        "query-secret",
-        "fragment-secret",
-        "cpx-gw-local-secret",
-    ] {
-        assert!(!encoded.contains(secret), "诊断泄露了 {secret}");
-    }
-}
-
-#[test]
-fn jsonc_with_only_a_gateway_comment_is_not_connected() {
-    let fixture = fixture();
-    let (agent, gateway, path) = claude_fixture(&fixture);
-    write(
-        &path,
-        "// http://127.0.0.1:57321/gw/claude\n/* comment only */",
-    );
-    let result = inspect(
-        &fixture.ctx,
-        &agent,
-        &gateway,
-        true,
-        &ActivitySnapshot::default(),
-    );
-    assert_eq!(result.state, "configChanged");
-    assert!(has_code(&result, "endpoint_missing"));
-}
-
-#[test]
-fn selected_provider_is_checked_even_when_old_gateway_entry_remains() {
-    let fixture = fixture();
-    let agent = ToolId::Unknown("opencode".into());
-    enable_binding(&fixture.ctx, &agent, binding()).unwrap();
-    let spec = agents::spec("opencode").unwrap();
-    let path = (spec.config_path)(&fixture.ctx.agent_env);
-    let mut value: Value =
-        agents::files::parse_jsonc(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    for selected in [
-        "another-provider/another-model",
-        "codexplus-another-provider/another-model",
-    ] {
-        value["model"] = json!(selected);
-        write(&path, &value.to_string());
-        let result = inspect(
-            &fixture.ctx,
-            &agent,
-            &fixture.ctx.gateway.load().unwrap(),
-            true,
-            &ActivitySnapshot::default(),
-        );
-        assert_eq!(result.state, "configChanged");
-        assert!(has_code(&result, "selection_changed"));
-    }
-}
-
-#[test]
-fn oauth_mode_does_not_validate_the_inactive_api_configuration() {
-    for id in ["gemini-cli", "qwen-code"] {
-        let fixture = fixture();
-        let agent = ToolId::Unknown(id.into());
-        enable_binding(&fixture.ctx, &agent, binding()).unwrap();
-        let spec = agents::spec(id).unwrap();
-        let path = (spec.config_path)(&fixture.ctx.agent_env);
-        let mut value: Value =
-            agents::files::parse_jsonc(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        value["security"]["auth"]["selectedType"] = json!("oauth-personal");
-        write(&path, &value.to_string());
-        let result = inspect(
-            &fixture.ctx,
-            &agent,
-            &fixture.ctx.gateway.load().unwrap(),
-            true,
-            &activity(&agent, now_ms().saturating_add(1), true),
-        );
-        assert_eq!(result.state, "configChanged", "{id}");
-        assert!(has_code(&result, "selection_changed"), "{id}");
-    }
-}
-
-#[test]
-fn cline_selected_builtin_provider_must_still_be_the_gateway_slot() {
-    let fixture = fixture();
-    let agent = ToolId::Unknown("cline".into());
-    enable_binding(&fixture.ctx, &agent, binding()).unwrap();
-    let path = (agents::spec("cline").unwrap().config_path)(&fixture.ctx.agent_env);
-    let mut value: Value =
-        agents::files::parse_jsonc(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    value["lastUsedProvider"] = json!("anthropic");
-    write(&path, &value.to_string());
-    let result = inspect(
-        &fixture.ctx,
-        &agent,
-        &fixture.ctx.gateway.load().unwrap(),
-        true,
-        &ActivitySnapshot::default(),
-    );
-    assert_eq!(result.state, "configChanged");
-    assert!(has_code(&result, "selection_changed"));
-}
-
-#[test]
-fn grok_inspects_only_the_selected_model_and_never_echoes_its_alias() {
-    let fixture = fixture();
-    let agent = ToolId::Grok;
-    let mut gateway = fixture.ctx.gateway.load().unwrap();
-    gateway.bindings.insert("grok".into(), binding());
-    write(
-        &fixture.ctx.grok_home.join("config.toml"),
-        r#"[models]
-default = "private-model-alias"
-[model.old]
-base_url = "http://127.0.0.1:57321/gw/grok/v1"
-api_key = "cpx-gw-local-secret"
-[model.private-model-alias]
-base_url = "https://external.test/v1"
-api_key = "private-key"
-"#,
-    );
-    let result = inspect(
-        &fixture.ctx,
-        &agent,
-        &gateway,
-        true,
-        &ActivitySnapshot::default(),
-    );
-    assert_eq!(result.state, "configChanged");
-    assert!(has_code(&result, "endpoint_host_mismatch"));
-    let encoded = serde_json::to_string(&result).unwrap();
-    assert!(!encoded.contains("private-model-alias"));
-    assert!(!encoded.contains("private-key"));
 }
 
 #[test]
@@ -651,80 +471,4 @@ fn codex_official_identity_requires_the_gateway_as_its_next_hop() {
             .unwrap()
             .contains("private-config-key")
     );
-}
-
-#[test]
-fn claude_desktop_sealed_gateway_key_is_not_reported_as_changed() {
-    // #2927：Claude Desktop 启动时把明文网关凭据用系统安全存储（Windows DPAPI）封存成 `__seal…` 写回原文件。
-    let fixture = fixture();
-    let agent = ToolId::Unknown("claude-desktop".into());
-    enable_binding(&fixture.ctx, &agent, binding()).unwrap();
-    let path = (agents::spec("claude-desktop").unwrap().config_path)(&fixture.ctx.agent_env);
-    let connected: Value =
-        agents::files::parse_jsonc(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    let token = fixture.ctx.gateway.load().unwrap().bindings["claude-desktop"]
-        .token
-        .clone();
-    assert_eq!(connected["inferenceGatewayApiKey"], json!(token));
-    let inspect_with = |key: &str, base_url: Option<&str>| {
-        let mut value = connected.clone();
-        value["inferenceGatewayApiKey"] = json!(key);
-        if let Some(base_url) = base_url {
-            value["inferenceGatewayBaseUrl"] = json!(base_url);
-        }
-        write(&path, &value.to_string());
-        inspect(
-            &fixture.ctx,
-            &agent,
-            &fixture.ctx.gateway.load().unwrap(),
-            true,
-            &ActivitySnapshot::default(),
-        )
-    };
-
-    // 明文且与绑定一致。
-    let plain = inspect_with(&token, None);
-    assert_eq!(
-        plain.state, "awaitingTraffic",
-        "{:?}",
-        plain.config_evidence
-    );
-    assert!(has_code(&plain, "credential_match"));
-    assert!(!has_code(&plain, "credential_sealed"));
-
-    // 被宿主封存：不算改动，单列证据，也不回显密文。
-    let sealed_blob = format!(
-        "__seal{}",
-        "QUFBQU5DTW5kOHdCRmRFUmpIb0F3RS9DbCtzQkFBQUE".repeat(12)
-    );
-    let sealed = inspect_with(&sealed_blob, None);
-    assert_eq!(
-        sealed.state, "awaitingTraffic",
-        "{:?}",
-        sealed.config_evidence
-    );
-    assert!(has_code(&sealed, "credential_sealed"));
-    assert!(!has_code(&sealed, "credential_changed"));
-    assert!(
-        !serde_json::to_string(&sealed)
-            .unwrap()
-            .contains(&sealed_blob[6..40])
-    );
-
-    // 封存不掩盖地址被改掉。
-    let moved = inspect_with(
-        &sealed_blob,
-        Some("http://127.0.0.1:15721/gw/claude-desktop"),
-    );
-    assert_eq!(moved.state, "configChanged");
-    assert!(has_code(&moved, "credential_sealed"));
-    assert!(has_code(&moved, "endpoint_port_mismatch"));
-
-    // 被改成其它明文、或只剩个前缀：照常判为凭据已改变。
-    for other in ["sk-someone-else", "__seal"] {
-        let changed = inspect_with(other, None);
-        assert_eq!(changed.state, "configChanged", "{other}");
-        assert!(has_code(&changed, "credential_changed"), "{other}");
-        assert!(!has_code(&changed, "credential_sealed"), "{other}");
-    }
 }

@@ -13,7 +13,6 @@ export const APP_SOURCE_FILES = [
   "routes.ts",
   "RelayEditor.tsx",
   "RequestLogScreen.tsx",
-  "ClaudeDesktopPage.tsx",
   "ExtensionsPage.tsx",
   "SessionRepairPanel.tsx",
   "SettingsScreens.tsx",

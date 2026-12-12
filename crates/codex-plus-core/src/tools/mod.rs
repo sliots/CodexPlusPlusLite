@@ -1,15 +1,5 @@
-//! 多工具适配层：CC Switch 式的「按工具切换」，每个工具在自己的命名空间里
-//! 存放供应商 profile 与写入目标，互相不串。
-//!
-//! 现状：Codex 的历史配置仍以 `BackendSettings` 上的扁平字段为唯一事实来源，
-//! 本模块负责把它镜像进 `settings.json` 的 `tools.codex` 分片，同时为后续工具
-//! （Grok / Claude Code / …）预留同名分片。迁移是纯增量的 —— 扁平字段不删、
-//! 不改名、继续序列化，所以老版本管理器读新文件照常工作。
-//!
-//! 每个工具的写盘适配放各自的子模块，见 [`grok`]、[`claude`]。
-
-pub mod claude;
-pub mod grok;
+//! Lite 只注册 Codex。历史工具 ID 仅用于兼容旧数据。
+//! Codex 继续从扁平设置生成 `tools.codex`，便于与上游交换配置。
 
 use std::path::PathBuf;
 
@@ -113,57 +103,35 @@ impl Default for ToolConfig {
 pub struct ToolSpec {
     pub id: ToolId,
     pub name: String,
-    /// 该工具的配置根目录（Codex 是 CODEX_HOME，Grok 是 ~/.grok）。
+    /// 该工具的配置根目录（Codex 使用 CODEX_HOME）。
     pub home_dir: String,
     /// 是否可以在管理器中打开该工具的管理页。
     pub switchable: bool,
 }
 
 pub const TOOL_CODEX_NAME: &str = "Codex";
-pub const TOOL_GROK_NAME: &str = "Grok";
-pub const TOOL_CLAUDE_NAME: &str = "Claude Code";
 
-/// 已注册的工具，顺序即 UI 顶栏顺序：Codex、Claude、Grok。
-pub const REGISTERED_TOOLS: &[ToolId] = &[ToolId::Codex, ToolId::Claude, ToolId::Grok];
+/// Lite 唯一可接入的客户端。其他 ToolId 保留用于兼容旧配置和历史记录。
+pub const REGISTERED_TOOLS: &[ToolId] = &[ToolId::Codex];
 
 pub fn tool_display_name(id: &ToolId) -> &'static str {
     match id {
         ToolId::Codex => TOOL_CODEX_NAME,
-        ToolId::Grok => TOOL_GROK_NAME,
-        ToolId::Claude => TOOL_CLAUDE_NAME,
-        ToolId::Unknown(id) => crate::gateway::agents::spec(id)
-            .map(|spec| spec.name)
-            .unwrap_or("未知工具"),
+        _ => "未知工具",
     }
-}
-
-/// Claude Code 的配置根目录（默认 `~/.claude`，可用 `CLAUDE_CONFIG_DIR` 覆盖）。
-pub fn default_claude_home_dir() -> PathBuf {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .filter(|path| !path.as_os_str().is_empty() && !path.to_string_lossy().trim().is_empty())
-        .unwrap_or_else(|| {
-            crate::user_dirs::BaseDirs::new()
-                .map(|dirs| dirs.home_dir().join(".claude"))
-                .unwrap_or_else(|| PathBuf::from(".claude"))
-        })
 }
 
 /// 供应商 profile 的写入目标目录。
 pub fn tool_home_dir(id: &ToolId) -> PathBuf {
     match id {
         ToolId::Codex => crate::relay_config::default_codex_home_dir(),
-        ToolId::Grok => crate::grok_config::default_grok_home_dir(),
-        ToolId::Claude => default_claude_home_dir(),
-        // 未注册的工具没有已知 home，退回配置根目录，避免调用方拿到 panic。
-        ToolId::Unknown(_) => crate::paths::default_app_state_dir(),
+        _ => crate::paths::default_app_state_dir(),
     }
 }
 
 /// 该工具的 profile 是否已经能真正写盘并切换。
 pub fn tool_is_switchable(id: &ToolId) -> bool {
-    // Claude 的供应商存在独立的 claude-providers.json，见 [`claude`]。
-    matches!(id, ToolId::Codex | ToolId::Grok | ToolId::Claude)
+    REGISTERED_TOOLS.contains(id)
 }
 
 pub fn tool_specs() -> Vec<ToolSpec> {
@@ -335,12 +303,10 @@ mod tests {
         assert_eq!(specs[0].id, ToolId::Codex);
         assert_eq!(specs[0].name, TOOL_CODEX_NAME);
         assert!(specs[0].switchable);
-        // Claude 排在第二位：工具条上的位置是明确要求过的，别随手调回去。
-        assert_eq!(specs[1].id, ToolId::Claude);
-        assert_eq!(specs[1].name, TOOL_CLAUDE_NAME);
-        assert!(specs[1].switchable);
-        assert_eq!(specs[2].id, ToolId::Grok);
-        assert!(specs[2].switchable);
+        assert_eq!(specs.len(), 1);
+        for id in [ToolId::Claude, ToolId::Grok, ToolId::Unknown("cursor".into())] {
+            assert!(!tool_is_switchable(&id));
+        }
         assert!(specs.iter().all(|spec| !spec.home_dir.is_empty()));
     }
 }

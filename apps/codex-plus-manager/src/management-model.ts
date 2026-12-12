@@ -1,3 +1,7 @@
+export function sessionDeleteSucceeded(status: string | undefined): boolean {
+  return status === "ok" || status === "server_deleted" || status === "local_deleted";
+}
+
 export type ManagedSession = {
   id: string; title: string; cwd: string; modelProvider: string; archived: boolean;
   updatedAtMs: number | null; rolloutPath: string; dbPath: string;
@@ -86,7 +90,7 @@ export function normalizeProjectPath(cwd: string): string {
   const path = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
   if (/^\/\/[?.]\/UNC\//i.test(path)) return `//${path.slice(8)}`;
   const plain = /^\/\/[?.]\/[A-Za-z]:(?:\/|$)/.test(path) ? path.slice(4) : path;
-  // 盘符统一大写：VS Code 里起的 Claude Code 等会把 cwd 记成 `c:\…`，和 Codex 的 `C:\…` 是同一个目录（#2937）。
+  // Windows 同一工作目录的盘符可能有不同大小写（#2937）。
   return /^[a-z]:(?:\/|$)/.test(plain) ? plain[0].toUpperCase() + plain.slice(1) : plain;
 }
 /**

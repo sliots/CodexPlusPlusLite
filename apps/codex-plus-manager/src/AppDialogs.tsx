@@ -221,7 +221,7 @@ export function PendingProviderImportDialog({
         </div>
         {toPool ? (
           <div className="hint-line" role="note">
-            {t("导入后供应商默认启用，会按「Agent 接入」里各 Agent 的「添加供应商时自动加入」设置立即承接请求。")}
+            {t("导入的供应商默认启用。若已开启「添加供应商时自动加入」，Codex 可立即使用它。")}
           </div>
         ) : null}
         <div className="hint-line" role="note">

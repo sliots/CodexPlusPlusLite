@@ -1,0 +1,65 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// 在 Vite 和 cargo build --release 之后执行。只读构建产物，不启动程序或读取本机配置。
+const root = fileURLToPath(new URL("../", import.meta.url));
+const target = resolve(process.env.CARGO_TARGET_DIR || join(root, "target"));
+const release = resolve(process.argv[2] || join(target, "release"));
+const exe = process.platform === "win32" ? "codex-plus-plus.exe" : "codex-plus-plus";
+const dist = join(root, "apps/codex-plus-manager/dist");
+const failures = [];
+function check(condition, message) {
+  if (!condition) failures.push(message);
+}
+
+// Cargo 的依赖清单涵盖静态引用与 include!。按源码路径检查，允许保留未注册的上游文件。
+const deps = readFileSync(join(release, "codex-plus-plus.d"), "utf8").replaceAll("\\", "/");
+const modules = new Set(Array.from(
+  deps.matchAll(/(?:crates\/codex-plus-core|apps\/codex-plus-manager\/src-tauri)\/src\/([\w/-]+\.rs)\b/g),
+  (match) => match[1],
+));
+for (const required of ["main.rs", "commands.rs", "gateway/server.rs", "extension_config.rs"]) {
+  check(modules.has(required), "编译清单缺少 " + required);
+}
+const retired = [
+  /^(?:ads|update|agent_collaboration|connect|dream_skin|multi_worker|remote_control|weixin_connect|config_doctor|computer_use)[_.\/]/,
+  /^(?:agent_launch_commands|agent_mcp(?:_commands)?|claude_\w+|extension_claude|grok_config|image_mcp|tools\/(?:claude|grok))\.rs$/,
+  /^gateway\/(?:agents\/|(?:claude_direct|sessions|chat_inbound|gemini_inbound|anthropic_outbound)\.rs$)/,
+];
+for (const file of modules) {
+  check(!retired.some((pattern) => pattern.test(file)), "重新编入了 " + file);
+}
+
+// Vite 分块名带内容哈希，可识别合并上游后仍在使用旧前端的二进制。
+const files = readdirSync(dist, { recursive: true }).filter((file) => /\.(?:html|css|js|json|svg)$/.test(file));
+check(files.includes("index.html") && files.some((file) => file.endsWith(".js")), "缺少管理器前端");
+for (const file of files) {
+  check(deps.includes("/dist/" + file.replaceAll("\\", "/")), "编译清单缺少前端文件 " + file);
+}
+const renderer = readFileSync(join(root, "assets/inject/renderer-inject.js"));
+const binary = readFileSync(join(release, exe));
+check(renderer.length && binary.includes(renderer), "程序没有内嵌当前注入脚本");
+check(binary.includes("extension_manager_data"), "缺少 Codex 拓展命令");
+
+// 旧命令行参数仍需用于拒绝旧版启动请求。模型、供应商名也不代表客户端接入。
+const markers = [
+  "ads.codexpp.cc", "BigPizzaV3/Ad-List", "load_ads", "codexPlusAds", "sponsorPresets",
+  "weixin_connect_qr_start", "agent_collaboration_request", "remote_control_request",
+  "start_codex_multi_instance", "dream_skin_library", "check_update", "perform_update",
+  "config_doctor_run", "claude_local_status", "claudeDesktopLocal", "claude_provider_list",
+  "scan_gateway_local_logins", "load_agent_mcp", "claude-gw-", "mythos-gw-",
+  "配置体检", "更多 Agent", "Claude Code", "Claude Desktop", "Grok CLI",
+];
+const ui = Buffer.concat(files.map((file) => readFileSync(join(dist, file))));
+for (const [name, data] of [["Vite", ui], [exe, binary]]) {
+  for (const marker of markers) {
+    check(!data.includes(marker) && !data.includes(Buffer.from(marker, "utf16le")), name + " 含已移除的标记 " + marker);
+  }
+}
+if (failures.length) {
+  console.error(failures.join("\n"));
+  process.exitCode = 1;
+} else {
+  console.log("Lite 构建检查通过，已核对 %d 个 Rust 模块、%d 个前端文件和注入脚本。", modules.size, files.length);
+}

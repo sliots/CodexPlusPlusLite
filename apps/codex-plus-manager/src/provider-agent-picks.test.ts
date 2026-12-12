@@ -5,13 +5,15 @@ import { defaultProviderAgents, draftFromBinding, bindingFromDraft, skippedAgent
 
 const payload = {
   agents: [{ agent: "codex" }, { agent: "claude" }, { agent: "grok" }],
-  gateway: { bindings: { claude: { autoJoinProviders: true }, grok: { autoJoinProviders: false } } },
+  gateway: { bindings: { codex: { autoJoinProviders: true }, grok: { autoJoinProviders: false } } },
 } as unknown as GatewayPayload;
 
 test("添加供应商默认勾选没关掉「自动加入」的 Agent，没勾选的作为 skipAgents 传给后端", () => {
-  assert.deepEqual(defaultProviderAgents(payload), ["codex", "claude"]);
-  assert.deepEqual(skippedAgents(payload, ["claude"]), ["codex", "grok"]);
-  assert.deepEqual(skippedAgents(payload, ["codex", "claude", "grok"]), []);
+  assert.deepEqual(defaultProviderAgents(payload), ["codex"]);
+  assert.deepEqual(skippedAgents(payload, []), ["codex"]);
+  assert.deepEqual(skippedAgents(payload, ["codex"]), []);
+  payload.gateway.bindings.codex!.autoJoinProviders = false;
+  assert.deepEqual(defaultProviderAgents(payload), []);
 });
 
 test("「添加供应商时自动加入」旧数据视为开，表单来回保持", () => {

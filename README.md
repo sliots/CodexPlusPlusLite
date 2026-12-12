@@ -2,30 +2,19 @@
 
 [English](README_EN.md) · [构建与同步上游](docs/LITE.md) · [上游项目](https://github.com/BigPizzaV3/CodexPlusPlus) · [许可证](LICENSE)
 
-`codex/lite` 是单独维护的精简分支。供应商、模型窗口、本地网关、会话、MCP、Skills 和拓展继续可用。此分支移除了广告与赞助推荐、皮肤、Agent 协作、应用版本更新、Codex 多开、远程控制和微信连接。
+`codex/lite` 是只接入 **Codex** 的独立分支。Lite 移除了广告与赞助推荐、皮肤、Agent 协作、应用版本更新、Codex 多开、远程控制、微信连接、配置体检和其他客户端接入。
 
 首次使用请按[本地构建说明](docs/LITE.md)生成 Lite 程序。上游 Release 提供的是完整版。应用运行时不会检查或安装 Codex++ 新版本，后续升级通过 Git 合并上游代码完成。
 
-Codex++ 是 AI 编程 Agent 的统一管理应用，构建于万物皆拓展的架构之上：界面、命令、模型能用的工具、agent 循环的钩子、发往模型的请求与回复，都能由拓展接管。不想写代码？在 Codex 对话里说一句「把发送按钮改成狗头」，agent 就会写出拓展、热重载并截图确认。Claude Desktop 也能装拓展。
+在 Codex 里，拓展可以添加按钮、命令和模型工具，也可以处理模型请求与回复。在管理器里，你可以管理多个供应商，设置每个模型的上下文窗口，并在直连和本地网关之间切换。
 
-它还内置一个本地服务（本地网关）：Codex、Claude Code、Claude Desktop、Gemini CLI、OpenCode、Zed 等 50 多个 Agent 共用一份供应商列表，按模型名选供应商，Key 冷却或供应商熔断时自动换上游；ChatGPT、GitHub Copilot、Cursor 等订阅也能登录进来，一家供应商里可以放多个账号或多个 Key。每个 Agent 的供应商页顶部选「聚合」或「直连」：聚合时经本地服务、多家合在一起用；直连时照旧点「使用」，官方登录、官方 + API、纯 API 都还在。
-
-此外还有会话管理、Codex 界面增强、Claude Desktop 增强和跨 Agent 的 Computer Use。
+仅保留 Codex 客户端接入。供应商和模型协议仍可选择 OpenAI Responses、Chat Completions、Anthropic Messages 和 Gemini。
 
 ## 功能一览
 
-| Agent | Codex++ 能做什么 |
-| --- | --- |
-| **Codex 桌面版** | 聚合（经本地服务）或直连接入供应商、协议转换、请求避震（默认关）、会话管理、界面增强、Codex 插件、拓展与桌宠 |
-| **Claude Code** | 聚合时经本地服务接入任意协议的供应商（Anthropic 请求转成 Chat / Responses / Gemini），直连时把 Anthropic 协议的供应商直接写进它自己的配置；接入 Computer Use |
-| **Claude Desktop** | 始终经本地服务接入供应商；完整功能模式（中文界面、听写、Cowork）、补丁副本、万物皆拓展、接入 Computer Use |
-| **Grok CLI** | 在「本地服务 → 服务与接入」接入，可用 SuperGrok 订阅 |
-| **Gemini CLI、OpenCode、Zed、VS Code 等 50+ Agent** | 经本地服务接入，Anthropic / Chat / Responses / Gemini 协议互转 |
-| **DeepSeek Harness 等** | 接入 Computer Use，导入 dsh 插件 |
-
 <table>
   <tr>
-    <td width="50%" valign="top"><strong>🧩 万物皆拓展</strong><br>界面、命令、模型工具、钩子、模型请求都能由拓展接管；Claude Desktop 也能用。</td>
+    <td width="50%" valign="top"><strong>🧩 万物皆拓展</strong><br>界面、命令、模型工具、钩子、模型请求都能由拓展接管。</td>
     <td width="50%" valign="top"><strong>💬 对话造拓展</strong><br>在 Codex 对话里说需求，agent 写出拓展并热重载。</td>
   </tr>
   <tr>
@@ -33,20 +22,20 @@ Codex++ 是 AI 编程 Agent 的统一管理应用，构建于万物皆拓展的�
     <td valign="top"><strong>🔁 导入 dsh 插件</strong><br>工具插件经托管 MCP 在 Codex 里运行。</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><strong>🔀 聚合 / 直连 · 新</strong><br>每个 Agent 一份供应商列表，顶部选连接方式；聚合时每家一个开关。</td>
-    <td width="50%" valign="top"><strong>🌐 本地服务</strong><br>50 多个 Agent 共用一份供应商列表，按模型名路由，出错自动换下一家。</td>
+    <td width="50%" valign="top"><strong>🔀 聚合与直连</strong><br>在 Codex 的「连接与供应商」里选择连接方式。</td>
+    <td width="50%" valign="top"><strong>🌐 本地服务</strong><br>按模型名路由请求，失败时自动换下一家供应商。</td>
   </tr>
   <tr>
     <td valign="top"><strong>🔑 一家多个账号 / Key · 新</strong><br>ChatGPT、Copilot、SuperGrok 等账号放进同一家，按家设分配方式，显示额度。</td>
     <td valign="top"><strong>🧭 路由与模型组</strong><br>依次、轮换、按权重、额度优先、速度优先，可按会话固定；每个请求怎么路由都看得到。</td>
   </tr>
   <tr>
-    <td valign="top"><strong>📊 用量与请求日志</strong><br>费用、token、缓存命中，按 Agent、供应商、模型拆开看；订阅额度趋势与日历。</td>
+    <td valign="top"><strong>📊 用量与请求日志</strong><br>费用、token、缓存命中，按供应商和模型拆开看；订阅额度趋势与日历。</td>
     <td valign="top"><strong>🧠 每个模型，各有空间</strong><br>按模型设置上下文窗口、价格与思考等级；Gemini 上游也能接。</td>
   </tr>
   <tr>
-    <td valign="top"><strong>🖱️ Computer Use 共享</strong><br>把 Codex 的桌面与浏览器控制接给其他 Agent。</td>
-    <td valign="top"><strong>💬 会话管理</strong><br>Codex、Claude Code、Grok 的会话放在一起；删除撤销、导出、批量移动、<a href="docs/turn-rewind.md">轮次回退</a>。</td>
+    <td valign="top"><strong>🔎 断开预览</strong><br>断开本地网关前，预览 Codex 配置的变化。</td>
+    <td valign="top"><strong>💬 会话管理</strong><br>管理 Codex 会话，支持删除撤销、导出、批量移动、<a href="docs/turn-rewind.md">轮次回退</a>。</td>
   </tr>
   <tr>
     <td valign="top"><strong>✨ 输入与阅读</strong><br>语音输入、输入预测、粘贴修复、下一步建议、打字特效、消息书签。</td>
@@ -54,7 +43,7 @@ Codex++ 是 AI 编程 Agent 的统一管理应用，构建于万物皆拓展的�
   </tr>
   <tr>
     <td valign="top"><strong>⚡ API Key 原生 Fast</strong><br>纯 API Key 也能用 Standard / Fast 控件。</td>
-    <td valign="top"><strong>🧰 MCP、Skills 与 Codex 插件</strong><br>MCP、Skills 按 Agent 启用，Skills 可打包迁移；Codex 插件不登录 ChatGPT 也能装。</td>
+    <td valign="top"><strong>🧰 MCP、Skills 与 Codex 插件</strong><br>MCP、Skills 为 Codex 启用，Skills 可打包迁移；Codex 插件不登录 ChatGPT 也能装。</td>
   </tr>
   <tr>
     <td valign="top"><strong>🖥️ 托盘快捷面板</strong><br>点托盘图标就能换模型、看用量和最近请求。</td>
@@ -62,7 +51,7 @@ Codex++ 是 AI 编程 Agent 的统一管理应用，构建于万物皆拓展的�
   </tr>
   <tr>
     <td valign="top"><strong>🐳 Agent 桌宠</strong><br>点一下会压扁、带音效，图片随心换。</td>
-    <td valign="top"><strong>🧹 缓存清理</strong><br>管理 Codex、Claude 与 Codex++ 的缓存。</td>
+    <td valign="top"><strong>🧹 缓存清理</strong><br>管理 Codex 与 Codex++ 的缓存。</td>
   </tr>
 </table>
 
@@ -92,7 +81,7 @@ Codex++ 是 AI 编程 Agent 的统一管理应用，构建于万物皆拓展的�
 | 常驻后台与服务 | 后台进程；拓展间按名字提供和调用服务，可跨进程 |
 | 会话、配置与多语言 | 只读查询与订阅会话；配置项自动生成设置表单 |
 
-完整接口见 [拓展开发指南](EXTENSIONS.md)。Claude Desktop 也有自己的「万物皆拓展」页：拓展包在清单里声明 `claudeDesktop`，脚本和样式就注入 Claude 的页面，用的是同名的 `codexPlus` 接口，写法见 [Claude 适配指南](docs/claude-desktop-extensions.md)。
+完整接口见[拓展开发指南](EXTENSIONS.md)。
 
 <table>
   <tr>
@@ -107,10 +96,10 @@ Codex++ 是 AI 编程 Agent 的统一管理应用，构建于万物皆拓展的�
 
 ### 供应商：一份列表，聚合或直连
 
-Codex 的「连接与供应商」、Claude Code 的「供应商」都是同一份供应商列表，顶部选连接方式：
+在「Codex → 连接与供应商」顶部选择连接方式。
 
 - **聚合**：经本地服务，每家一个开关，打开的几家合在一起用；默认模型可以选某个模型，也可以选模型组。
-- **直连**：照旧点某家「使用」，配置直接写进 Agent 自己的文件；只能经本地服务的几家折叠在下面。
+- **直连**：照旧点某家「使用」，配置直接写进 Codex 配置文件；只能经本地服务的几家折叠在下面。
 
 添加供应商时自动拉模型列表、按公开价格表填价格；中转站（sub2api / new-api）自动识别倍率与余额，订阅账号显示剩余额度。一家里可以放多个账号或多个 Key，按家设依次、轮换、按权重、额度优先等分配方式。每家可以按模型设置价格、上下文窗口、思考等级和独立代理。也可以「从第三方导入」一次加好几家。
 
@@ -118,18 +107,9 @@ Codex 的「连接与供应商」、Claude Code 的「供应商」都是同一�
   <img src="docs/images/readme-preview/gateway-providers.webp" alt="Codex 的连接与供应商：聚合模式下 ChatGPT 订阅、DeepSeek、Kimi、智谱 GLM 与两个中转站各一个开关，下面是模型组和 Codex 登录身份" width="100%">
 </p>
 
-<p align="center">
-  <img src="docs/images/readme-preview/claude-providers.webp" alt="Claude Code 的供应商页：同一份供应商列表与模型组，底部选 Claude Code 的默认模型" width="100%">
-  <br><sub>Claude Code 用同一份供应商；Claude Desktop 始终经本地服务，也在自己的「供应商」页选默认模型。</sub>
-</p>
+### 本地服务与接入
 
-### 本地服务：谁接进来了，一页看清
-
-「服务与接入」列出已经接入的 Agent，给每个选默认模型、编辑它自己的配置文件；Claude Code 还能分别指定 opus / sonnet / haiku 用哪个模型，Grok 等其他 Agent 也在这里接入。下面是监听地址、多 Key 轮换方式和「退出 Codex++ 时恢复直连」。接入前会存档 Agent 的配置文件，断开时只还原改过的那几项。
-
-<p align="center">
-  <img src="docs/images/readme-preview/gateway-agents.webp" alt="本地服务的服务与接入：Codex 与 Claude Code 已接入并各自选了默认模型，下面是监听地址、多 Key 轮换与退出时恢复直连" width="100%">
-</p>
+在「服务与接入」查看 Codex 的连接状态，选择默认模型，编辑 Codex 配置，或在断开前预览会恢复的文件。
 
 ### 路由：多家都有的模型，怎么分由你定
 
@@ -141,7 +121,7 @@ Codex 的「连接与供应商」、Claude Code 的「供应商」都是同一�
 
 ### 用量与请求日志
 
-侧栏「用量」：「统计」按天看费用、token、缓存与调用，按 Agent、供应商或模型拆开，还有按小时的用量、热力图和订阅额度趋势；「请求」列出每条请求的状态、自动重试、首字耗时、token、缓存与估算费用，失败的直接显示原因。
+侧栏「用量」：「统计」按天看费用、token、缓存与调用，按供应商或模型拆开，还有按小时的用量、热力图和订阅额度趋势；「请求」列出每条请求的状态、自动重试、首字耗时、token、缓存与估算费用，失败的直接显示原因。
 
 <p align="center">
   <img src="docs/images/readme-preview/usage-stats.webp" alt="用量统计：估算费用、token、缓存命中、调用次数，按天的分色柱状图与按供应商的明细" width="100%">
@@ -151,32 +131,13 @@ Codex 的「连接与供应商」、Claude Code 的「供应商」都是同一�
   <img src="docs/images/readme-preview/usage-requests.webp" alt="请求日志：进行中的请求、自动重试、429 限流后换下一家，以及输入、输出、缓存 token 与费用" width="100%">
 </p>
 
-### Computer Use：把 Codex 的桌面控制借给其他 Agent
-
-在「设置 → Computer Use」给客户端点「接入」，重启后就能在 Claude Code、BaoCode、Antigravity、Claude Desktop、DeepSeek Harness 等里操作桌面和浏览器。目前仅支持 macOS。
-
-<p align="center">
-  <img src="docs/images/readme-preview/computer-use.webp" alt="Computer Use 工作原理：Claude Code 与 DeepSeek Harness 已接入，经 Codex++ MCP 服务调用 ChatGPT.app 的原生 Computer Use 与 Chrome 扩展" width="100%">
-</p>
-
-### Codex 插件、Claude Desktop 增强、会话与缓存清理
+### Codex 插件与内置拓展
 
 Codex++ 自带的 Codex 增强（插件市场解锁、模型白名单、原生 Fast、输入预测、会话删除等）都是内置拓展，在 Codex 里的「Codex++」设置页按分组开关。
 
 <p align="center">
   <img src="docs/images/readme-preview/codex-builtins.webp" alt="Codex 里的 Codex++ 设置页，「模型与插件」分组：插件市场解锁、模型白名单解锁、原生 Fast 强制解锁等开关" width="100%">
 </p>
-
-<table>
-  <tr>
-    <td width="50%" valign="top"><strong>Codex 插件</strong><br>官方插件目录的快照，不登录 ChatGPT 也能装；带连接器的插件装完就能登录。<br><img src="docs/images/readme-preview/codex-plugins.webp" alt="Codex 插件页：按热门、效率、创意、开发者工具分组的官方插件，可安装与查看已安装" width="100%"></td>
-    <td width="50%" valign="top"><strong>Claude Desktop 增强</strong><br>完整功能模式经本地服务启动官方 Claude，汉化、听写、页面拓展都在；也可以改用补丁副本。<br><img src="docs/images/readme-preview/claude-local-settings.webp" alt="Desktop 增强页：Claude Desktop 本地模式已连接，启动模式为完整功能模式，下面是模型、账号与会话、功能、证书与环境的设置" width="100%"></td>
-  </tr>
-  <tr>
-    <td valign="top"><strong>会话</strong><br><img src="docs/images/readme-preview/sessions.webp" alt="会话页：Codex、Claude Code、Grok 等 Agent 的本地会话按项目分组，可复制与删除" width="100%"></td>
-    <td valign="top"><strong>缓存清理</strong>（设置里）<br><img src="docs/images/readme-preview/agent-cache.webp" alt="缓存清理：按 Codex、Claude、Codex++ 列出可清理的缓存" width="100%"></td>
-  </tr>
-</table>
 
 ### 用量状态栏
 
@@ -228,7 +189,7 @@ Codex++ 自带的 Codex 增强（插件市场解锁、模型白名单、原生 F
 
 **2. 添加供应商**：打开「Codex → 连接与供应商」，点右上角「添加供应商」：填 API Key、登录 ChatGPT / GitHub Copilot / SuperGrok 订阅；或点「从第三方导入」一次导入多家。添加时自动拉模型列表并填好价格。
 
-**3. 选连接方式**：页面顶部选「聚合」或「直连」。聚合时打开要用的几家、在顶部选默认模型（可以选模型组）；直连时在要用的那家点「使用」。Claude Code 在它自己的「供应商」页同样操作；Grok 等其他 Agent 在「本地服务 → 服务与接入」接入，接入后照常在终端里用。
+**3. 选连接方式**　在页面顶部切换「聚合」或「直连」。聚合时打开要用的供应商并选择默认模型或模型组。直连时在目标供应商上点击「使用」。
 
 **4. 启动 Codex**：点 Codex 页右上角的「启动 Codex」或侧栏 Codex 行的启动按钮。依赖注入的设置（大部分增强、Fast 解锁等）改完后需从 Codex++ 重启 Codex 才生效。
 
@@ -238,13 +199,13 @@ Codex++ 自带的 Codex 增强（插件市场解锁、模型白名单、原生 F
 
 | 连接方式 | 适用场景 |
 | --- | --- |
-| **聚合（推荐）** | 经本地服务：Codex、Claude Code、Claude Desktop、Grok 等共用一份供应商列表；按模型名路由、多账号 / 多 Key 轮换、出错换下一家。只在 Codex++ 运行时可用。 |
+| **聚合（推荐）** | Codex 通过本地服务按模型名路由，可轮换多个账号和 Key，出错时切换到下一家供应商。 |
 | **直连 · 官方登录** | 使用 ChatGPT / Codex 官方账号。 |
 | **直连 · 官方登录 + API** | 保留官方登录与插件入口，模型请求走兼容 API（不消耗官方额度）。 |
 | **直连 · 纯 API** | 自定义 Base URL / Key，无需官方账号。 |
 | **直连 · 故障转移 / 模型聚合** | **故障转移**：多个供应商之间失败切换与轮转。**模型聚合**：带 `cpx-供应商ID/模型名` 前缀的模型固定发往对应成员。 |
 
-Codex 用哪种，在「Codex → 连接与供应商」顶部一键切换；聚合时点某家「使用」会先断开本地服务再切过去。Claude Code 同样分聚合 / 直连，Claude Desktop 始终经本地服务。「Codex 登录身份」单独选：ChatGPT 账号、虚拟账号或不登录。
+在「Codex → 连接与供应商」顶部切换连接方式。聚合时点击供应商的「使用」会先断开本地服务。
 
 原生 Responses 上游可经普通代理或本地服务使用 WebSocket `response.create`，支持多轮、工具续接和命名流。客户端需启用 `supports_websockets`，上游也需支持 WS；HTTP-only 兼容路由继续使用 HTTP。[配置、能力边界与恢复方式](docs/specs/2026-11-14-responses-websocket.md)。
 
@@ -290,16 +251,9 @@ API Key 只保存在本机，界面里只显示打码后的样子；提交反馈
 </details>
 
 <details>
-  <summary><strong>退出 Codex++ 后，Agent 为什么连不上？</strong></summary>
+  <summary><strong>退出 Codex++ 后，Codex 为什么连不上？</strong></summary>
 
-聚合时 Agent 一直指着本机的本地服务，它只在 Codex++ 运行时可用，再打开 Codex++ 就恢复。想在退出后用回直连，可在「本地服务 → 服务与接入」里打开「退出 Codex++ 时恢复直连」；安装更新前总会先切回直连。
-
-</details>
-
-<details>
-  <summary><strong>Computer Use 接入后，客户端里为什么没有工具？</strong></summary>
-
-接入后需要重启对应客户端才会加载工具；Claude Desktop 退出时会重写自己的配置，建议先完全退出再接入。仍然没有时，在「设置 → Computer Use」图下方的「配置路径与自定义目录」里核对客户端实际读取的配置目录，必要时登记自定义路径；并确认已在系统设置里给 ChatGPT 授予辅助功能与屏幕录制权限。
+聚合模式依赖本地服务。重新打开 Codex++ 即可恢复连接。要在退出后使用直连，可在「本地服务 → 服务与接入」里打开「退出 Codex++ 时恢复直连」。
 
 </details>
 

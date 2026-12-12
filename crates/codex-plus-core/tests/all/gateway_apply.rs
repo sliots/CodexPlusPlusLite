@@ -3,19 +3,18 @@
 use codex_plus_core::gateway::apply::{
     ApplyContext, GroupInput, ProviderInput, codex_gateway_profile_on, codex_importable,
     ensure_codex_linkable,
-    copy_claude_provider, create_provider, delete_group, delete_provider,
-    disable_binding, enable_binding, note_claude_switched, note_codex_switched, provider_reasoning,
+    create_provider, delete_group, delete_provider,
+    disable_binding, enable_binding, note_codex_switched, provider_reasoning,
     reapply_if_port_changed, refresh_enabled, reorder_providers, reset_model_selections, save_group,
     set_pool_member, set_provider_enabled, set_provider_metadata, set_provider_windows,
     update_provider,
 };
 use codex_plus_core::gateway::store::{
-    AgentBinding, ClaudeRoleModels, DefaultModelSelection, GatewayStore, GroupMember, GroupMode,
+    AgentBinding, DefaultModelSelection, GatewayStore, GroupMember, GroupMode,
     GroupSticky,
 };
 use codex_plus_core::settings::{BackendSettings, RelayMode, RelayProfile, RelayProtocol};
 use codex_plus_core::tools::ToolId;
-use codex_plus_core::tools::claude::{self, ClaudeContext, ClaudeProvider, GATEWAY_PROVIDER_ID};
 use serde_json::{Value, json};
 
 struct Fixture {
@@ -28,20 +27,12 @@ fn fixture(port: u16) -> Fixture {
     let state = temp.path().join("state");
     let ctx = ApplyContext {
         gateway: GatewayStore::at(state.join("gateway.json")),
-        claude: ClaudeContext {
-            store_path: state.join("claude-providers.json"),
-            claude_home: temp.path().join("claude"),
-            backup_root: state.join("backups"),
-        },
-        grok_home: temp.path().join("grok"),
         codex_home: temp.path().join("codex"),
         settings: codex_plus_core::settings::SettingsStore::new(state.join("settings.json")),
         backup_root: state.join("backups"),
         port,
-        agent_env: codex_plus_core::gateway::agents::AgentEnv::at(temp.path().join("home")),
     };
-    std::fs::create_dir_all(&ctx.claude.claude_home).unwrap();
-    std::fs::create_dir_all(&ctx.grok_home).unwrap();
+    std::fs::create_dir_all(&ctx.codex_home).unwrap();
     // 网关池里放一个供应商；直连模式的 settings 与它无关。
     create_provider(&ctx.gateway, &deepseek_input(), "preset:deepseek", None).unwrap();
     Fixture { _temp: temp, ctx }
@@ -150,254 +141,42 @@ fn codex_metadata_disables_search_tool_for_kimi_and_auto_group() {
     }
 }
 
-/// 直连模式的设置：只用于关闭网关时恢复 Grok 原来的供应商。
-fn settings() -> BackendSettings {
-    BackendSettings::default()
-}
-
 fn binding() -> AgentBinding {
     AgentBinding {
         model: "deepseek-v4-pro".into(),
-        claude_roles: ClaudeRoleModels {
-            haiku: "deepseek-v4-flash".into(),
-            ..ClaudeRoleModels::default()
-        },
         context_window: Some(1_000_000),
         ..AgentBinding::default()
     }
 }
 
-fn read_settings_json(ctx: &ApplyContext) -> Value {
-    serde_json::from_str(
-        &std::fs::read_to_string(ctx.claude.claude_home.join("settings.json")).unwrap(),
-    )
-    .unwrap()
-}
-
-fn seed_claude_provider(ctx: &ApplyContext) {
-    claude::save_provider(
-        &ctx.claude,
-        ClaudeProvider {
-            id: "kimi".into(),
-            name: "Kimi".into(),
-            website_url: String::new(),
-            notes: String::new(),
-            settings_config: json!({ "env": {
-                "ANTHROPIC_BASE_URL": "https://api.kimi.test/anthropic",
-                "ANTHROPIC_AUTH_TOKEN": "sk-kimi",
-                "ANTHROPIC_MODEL": "kimi-k2.5"
-            }}),
-            created_at: 0,
-            ccs_source_id: String::new(),
-        },
-    )
-    .unwrap();
-    claude::switch_provider(&ctx.claude, "kimi").unwrap();
+fn configured_model(ctx: &ApplyContext) -> String {
+    let config: toml::Value = toml::from_str(&codex_config(ctx)).unwrap();
+    config["model"].as_str().unwrap().to_string()
 }
 
 #[test]
-fn claude_enable_points_at_gateway_and_disable_restores_previous_provider() {
-    let fixture = fixture(57399);
+fn disabled_clients_cannot_modify_bindings_or_config() {
+    let fixture = fixture(57395);
     let ctx = &fixture.ctx;
-    // 用户自己的键：网关开关都不能动它。
-    std::fs::write(
-        ctx.claude.claude_home.join("settings.json"),
-        r#"{ "permissions": { "allow": ["Bash(ls)"] }, "env": { "MY_FLAG": "1" } }"#,
-    )
-    .unwrap();
-    seed_claude_provider(ctx);
-
-    let gateway = enable_binding(ctx, &ToolId::Claude, binding()).unwrap();
-    let saved = gateway.binding(&ToolId::Claude).unwrap();
-    assert!(saved.enabled);
-    assert!(saved.token.starts_with("cpx-gw-claude-"));
-    assert_eq!(saved.restore.claude_previous_provider_id, "kimi");
-    assert_eq!(saved.restore.applied_port, Some(57399));
-
-    let live = read_settings_json(ctx);
-    let env = &live["env"];
-    assert_eq!(
-        env["ANTHROPIC_BASE_URL"],
-        "http://127.0.0.1:57399/gw/claude"
-    );
-    assert_eq!(env["ANTHROPIC_AUTH_TOKEN"], saved.token.as_str());
-    assert_eq!(env["ANTHROPIC_MODEL"], "deepseek-v4-pro");
-    assert_eq!(
-        codex_plus_core::gateway::drift::check(ctx, &ToolId::Claude),
-        None,
-        "刚接入不算被改"
-    );
-    assert_eq!(env["ANTHROPIC_DEFAULT_SONNET_MODEL"], "deepseek-v4-pro");
-    assert_eq!(env["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "deepseek-v4-flash");
-    assert_eq!(env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "1000000");
-    assert_eq!(env["MY_FLAG"], "1");
-    assert_eq!(live["permissions"]["allow"][0], "Bash(ls)");
-    assert_eq!(
-        claude::current_provider_id(&ctx.claude).unwrap(),
-        GATEWAY_PROVIDER_ID
-    );
-
-    // 再次保存（改模型）不换 token、不丢恢复现场。
-    let mut updated = binding();
-    updated.model = "deepseek-v4-flash".into();
-    let gateway = enable_binding(ctx, &ToolId::Claude, updated).unwrap();
-    let again = gateway.binding(&ToolId::Claude).unwrap();
-    assert_eq!(again.token, saved.token);
-    assert_eq!(again.restore.claude_previous_provider_id, "kimi");
-    assert_eq!(
-        read_settings_json(ctx)["env"]["ANTHROPIC_MODEL"],
-        "deepseek-v4-flash"
-    );
-
-    let gateway = disable_binding(ctx, &settings(), &ToolId::Claude).unwrap();
-    assert!(!gateway.binding(&ToolId::Claude).unwrap().enabled);
-    let live = read_settings_json(ctx);
-    assert_eq!(
-        live["env"]["ANTHROPIC_BASE_URL"],
-        "https://api.kimi.test/anthropic"
-    );
-    assert_eq!(live["env"]["ANTHROPIC_AUTH_TOKEN"], "sk-kimi");
-    assert!(live["env"].get("ANTHROPIC_DEFAULT_HAIKU_MODEL").is_none());
-    assert!(live["env"].get("CLAUDE_CODE_MAX_CONTEXT_TOKENS").is_none());
-    assert_eq!(live["env"]["MY_FLAG"], "1");
-    assert_eq!(live["permissions"]["allow"][0], "Bash(ls)");
-    let payload = claude::load(&ctx.claude).unwrap();
-    assert_eq!(payload.current_id, "kimi");
-    assert!(
-        payload
-            .providers
-            .iter()
-            .all(|provider| provider.id != GATEWAY_PROVIDER_ID)
-    );
-}
-
-#[test]
-fn claude_without_previous_provider_snapshots_live_config_and_restores_it() {
-    let fixture = fixture(57398);
-    let ctx = &fixture.ctx;
-    std::fs::write(
-        ctx.claude.claude_home.join("settings.json"),
-        r#"{ "env": { "ANTHROPIC_BASE_URL": "https://hand.test", "ANTHROPIC_AUTH_TOKEN": "sk-hand" } }"#,
-    )
-    .unwrap();
-    let gateway = enable_binding(ctx, &ToolId::Claude, binding()).unwrap();
-    assert!(
-        !gateway
-            .binding(&ToolId::Claude)
-            .unwrap()
-            .restore
-            .claude_previous_provider_id
-            .is_empty()
-    );
-    disable_binding(ctx, &settings(), &ToolId::Claude).unwrap();
-    let live = read_settings_json(ctx);
-    assert_eq!(live["env"]["ANTHROPIC_BASE_URL"], "https://hand.test");
-    assert_eq!(live["env"]["ANTHROPIC_AUTH_TOKEN"], "sk-hand");
-}
-
-#[test]
-fn claude_with_nothing_configured_is_cleared_on_disable() {
-    let fixture = fixture(57397);
-    let ctx = &fixture.ctx;
-    enable_binding(ctx, &ToolId::Claude, binding()).unwrap();
-    disable_binding(ctx, &settings(), &ToolId::Claude).unwrap();
-    // 接入前没有 settings.json：还原成没有（之后有别的改动时才留下文件）。
-    let path = ctx.claude.claude_home.join("settings.json");
-    let live: Value = std::fs::read_to_string(&path)
-        .ok()
-        .map(|text| serde_json::from_str(&text).unwrap())
-        .unwrap_or_else(|| json!({}));
-    let env = live
-        .get("env")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    assert!(
-        env.keys().all(|key| !key.starts_with("ANTHROPIC_")),
-        "{live}"
-    );
-    assert_eq!(claude::current_provider_id(&ctx.claude).unwrap(), "");
-}
-
-#[test]
-fn switching_claude_provider_directly_turns_binding_off() {
-    let fixture = fixture(57396);
-    let ctx = &fixture.ctx;
-    seed_claude_provider(ctx);
-    enable_binding(ctx, &ToolId::Claude, binding()).unwrap();
-    claude::switch_provider(&ctx.claude, "kimi").unwrap();
-    note_claude_switched(&ctx.gateway, "kimi").unwrap();
-    assert!(
-        !ctx.gateway
-            .load()
-            .unwrap()
-            .binding(&ToolId::Claude)
-            .unwrap()
-            .enabled
-    );
+    let before = std::fs::read(&ctx.gateway.path).unwrap();
+    for client in [ToolId::Claude, ToolId::Grok, ToolId::parse("claude-desktop"), ToolId::parse("opencode")] {
+        assert!(enable_binding(ctx, &client, binding()).is_err());
+        assert!(disable_binding(ctx, &BackendSettings::default(), &client).is_err());
+        assert!(set_pool_member(&ctx.gateway, &[ToolId::Codex, client], "deepseek", false).is_err());
+    }
+    assert_eq!(std::fs::read(&ctx.gateway.path).unwrap(), before);
+    assert_eq!(std::fs::read_dir(&ctx.codex_home).unwrap().count(), 0);
 }
 
 #[test]
 fn port_change_rewrites_enabled_agents() {
     let fixture = fixture(57395);
-    enable_binding(&fixture.ctx, &ToolId::Claude, binding()).unwrap();
+    enable_binding(&fixture.ctx, &ToolId::Codex, binding()).unwrap();
     let mut moved = fixture.ctx.clone();
     moved.port = 58001;
     assert_eq!(reapply_if_port_changed(&moved).unwrap(), 1);
-    assert_eq!(
-        read_settings_json(&moved)["env"]["ANTHROPIC_BASE_URL"],
-        "http://127.0.0.1:58001/gw/claude"
-    );
+    assert!(codex_config(&moved).contains("http://127.0.0.1:58001/gw/codex/v1"));
     assert_eq!(reapply_if_port_changed(&moved).unwrap(), 0);
-}
-
-#[test]
-fn grok_enable_writes_gateway_endpoint_and_disable_restores_profile() {
-    let fixture = fixture(57394);
-    let ctx = &fixture.ctx;
-    let mut settings = settings();
-    let grok_profile = RelayProfile {
-        id: "grok-direct".into(),
-        name: "直连".into(),
-        relay_mode: RelayMode::PureApi,
-        protocol: RelayProtocol::ChatCompletions,
-        upstream_base_url: "https://api.x.test/v1".into(),
-        api_key: "sk-x".into(),
-        model_list: "grok-5".into(),
-        ..RelayProfile::default()
-    };
-    // Grok 页应用过这个供应商：接入前 config.toml 指向它。
-    codex_plus_core::tools::grok::apply_profile_to_grok_at(
-        &ctx.grok_home,
-        &grok_profile,
-        &ctx.backup_root,
-    )
-    .unwrap();
-    let mut shard = settings.tool_config(&ToolId::Grok);
-    shard.relay_profiles = vec![grok_profile];
-    shard.active_relay_id = "grok-direct".into();
-    settings.set_tool_config(&ToolId::Grok, shard);
-
-    let gateway = enable_binding(ctx, &ToolId::Grok, binding()).unwrap();
-    let token = gateway.binding(&ToolId::Grok).unwrap().token.clone();
-    let config = std::fs::read_to_string(ctx.grok_home.join("config.toml")).unwrap();
-    assert!(
-        config.contains("http://127.0.0.1:57394/gw/grok/v1"),
-        "{config}"
-    );
-    assert!(config.contains("api_backend = \"responses\""), "{config}");
-    assert!(config.contains(&token), "{config}");
-    assert!(config.contains("deepseek-v4-pro"), "{config}");
-    assert_eq!(
-        codex_plus_core::gateway::drift::check(ctx, &ToolId::Grok),
-        None,
-        "刚接入不算被改"
-    );
-
-    disable_binding(ctx, &settings, &ToolId::Grok).unwrap();
-    let config = std::fs::read_to_string(ctx.grok_home.join("config.toml")).unwrap();
-    assert!(config.contains("https://api.x.test/v1"), "{config}");
-    assert!(!config.contains("/gw/grok"), "{config}");
 }
 
 /// Codex：走直连模式自己的切换流程，托管供应商进出列表，断开时切回原来的供应商。
@@ -927,8 +706,8 @@ fn enabled_selected_default_refreshes_after_a_native_name_collision() {
         provider_source: "preset:deepseek".into(),
         provider_removed: false,
     });
-    enable_binding(ctx, &ToolId::Claude, selected).unwrap();
-    assert_eq!(read_settings_json(ctx)["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "1000000");
+    enable_binding(ctx, &ToolId::Codex, selected).unwrap();
+    assert_eq!(configured_model(ctx), "deepseek/deepseek-v4-pro");
 
     create_provider(
         &ctx.gateway,
@@ -942,16 +721,14 @@ fn enabled_selected_default_refreshes_after_a_native_name_collision() {
         None,
     ).unwrap();
     assert_eq!(refresh_enabled(ctx).unwrap(), 1);
-    let settings = read_settings_json(ctx);
-    assert_eq!(settings["env"]["ANTHROPIC_MODEL"], "deepseek-v4-pro");
-    assert!(settings["env"].get("CLAUDE_CODE_MAX_CONTEXT_TOKENS").is_none());
+    assert_eq!(configured_model(ctx), "deepseek-v4-pro");
     let mut gateway = ctx.gateway.load().unwrap();
     assert!(gateway.provider("deepseek").unwrap().enabled);
     for policy in [UnknownModelPolicy::MapToDefault, UnknownModelPolicy::Passthrough] {
-        gateway.bindings.get_mut("claude").unwrap().unknown_model = policy.clone();
+        gateway.bindings.get_mut("codex").unwrap().unknown_model = policy.clone();
         for plan in [resolve_plan, preview_plan] {
             for requested in ["", "unknown"] {
-                let routed = plan(&gateway, &ToolId::Claude, requested, None).unwrap();
+                let routed = plan(&gateway, &ToolId::Codex, requested, None).unwrap();
                 assert_eq!(routed.candidates[0].relay.id, "deepseek");
                 let expected = if requested == "unknown" && policy == UnknownModelPolicy::Passthrough {
                     "unknown"
@@ -960,26 +737,26 @@ fn enabled_selected_default_refreshes_after_a_native_name_collision() {
                 };
                 assert_eq!(routed.candidates[0].upstream_model, expected);
             }
-            assert!(plan(&gateway, &ToolId::Claude, "deepseek/deepseek-v4-pro", None).is_err());
+            assert!(plan(&gateway, &ToolId::Codex, "deepseek/deepseek-v4-pro", None).is_err());
         }
     }
 
-    let mut saved = ctx.gateway.load().unwrap().binding(&ToolId::Claude).unwrap().clone();
+    let mut saved = ctx.gateway.load().unwrap().binding(&ToolId::Codex).unwrap().clone();
     assert_eq!(saved.model, "deepseek/deepseek-v4-pro[1M]");
     saved.context_window = Some(123_456);
-    enable_binding(ctx, &ToolId::Claude, saved).unwrap();
-    assert_eq!(read_settings_json(ctx)["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "123456");
+    enable_binding(ctx, &ToolId::Codex, saved).unwrap();
+    assert_eq!(ctx.gateway.load().unwrap().binding(&ToolId::Codex).unwrap().context_window, Some(123_456));
 
-    let mut saved = ctx.gateway.load().unwrap().binding(&ToolId::Claude).unwrap().clone();
+    let mut saved = ctx.gateway.load().unwrap().binding(&ToolId::Codex).unwrap().clone();
     saved.context_window = None;
-    enable_binding(ctx, &ToolId::Claude, saved).unwrap();
+    enable_binding(ctx, &ToolId::Codex, saved).unwrap();
     delete_provider(&ctx.gateway, "native").unwrap();
     assert_eq!(refresh_enabled(ctx).unwrap(), 1);
-    let saved = ctx.gateway.load().unwrap().binding(&ToolId::Claude).unwrap().clone();
+    let saved = ctx.gateway.load().unwrap().binding(&ToolId::Codex).unwrap().clone();
     assert_eq!(saved.model, "deepseek/deepseek-v4-pro[1M]");
-    assert_eq!(read_settings_json(ctx)["env"]["ANTHROPIC_MODEL"], "deepseek/deepseek-v4-pro");
-    assert_eq!(read_settings_json(ctx)["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "1000000");
-    let restored = resolve_plan(&ctx.gateway.load().unwrap(), &ToolId::Claude, "", None).unwrap();
+    assert_eq!(configured_model(ctx), "deepseek/deepseek-v4-pro");
+    assert_eq!(saved.context_window, None);
+    let restored = resolve_plan(&ctx.gateway.load().unwrap(), &ToolId::Codex, "", None).unwrap();
     assert_eq!(restored.candidates[0].relay.id, "deepseek");
 }
 
@@ -1004,14 +781,14 @@ fn disabled_selected_default_refreshes_and_recovers_when_enabled() {
         provider_source: "preset:deepseek".into(),
         provider_removed: false,
     });
-    enable_binding(ctx, &ToolId::Claude, selected).unwrap();
+    enable_binding(ctx, &ToolId::Codex, selected).unwrap();
 
     set_provider_enabled(&ctx.gateway, "deepseek", false).unwrap();
     assert_eq!(refresh_enabled(ctx).unwrap(), 1);
-    assert_eq!(read_settings_json(ctx)["env"]["ANTHROPIC_MODEL"], "deepseek-v4-pro");
-    let saved = ctx.gateway.load().unwrap().binding(&ToolId::Claude).unwrap().clone();
+    assert_eq!(configured_model(ctx), "deepseek-v4-pro");
+    let saved = ctx.gateway.load().unwrap().binding(&ToolId::Codex).unwrap().clone();
     assert_eq!(saved.model, "deepseek/deepseek-v4-pro[1M]");
-    assert!(resolve_plan(&ctx.gateway.load().unwrap(), &ToolId::Claude, &saved.model, None).is_err());
+    assert!(resolve_plan(&ctx.gateway.load().unwrap(), &ToolId::Codex, &saved.model, None).is_err());
     assert_eq!(codex_plus_core::gateway::apply::reapply_enabled(ctx).unwrap(), 1);
 
     let mut invalid = saved.clone();
@@ -1022,8 +799,8 @@ fn disabled_selected_default_refreshes_and_recovers_when_enabled() {
         provider_source: "preset:missing".into(),
         provider_removed: false,
     });
-    assert!(enable_binding(ctx, &ToolId::Claude, invalid).is_err());
-    enable_binding(ctx, &ToolId::Claude, saved).unwrap();
+    assert!(enable_binding(ctx, &ToolId::Codex, invalid).is_err());
+    enable_binding(ctx, &ToolId::Codex, saved).unwrap();
 
     ctx.gateway.update(|gateway| {
         let mirror = gateway.providers.iter_mut().find(|provider| provider.relay.id == "mirror").unwrap();
@@ -1032,14 +809,14 @@ fn disabled_selected_default_refreshes_and_recovers_when_enabled() {
         Ok(())
     }).unwrap();
     assert_eq!(refresh_enabled(ctx).unwrap(), 1);
-    assert_eq!(read_settings_json(ctx)["env"]["ANTHROPIC_MODEL"], "mirror/deepseek/deepseek-v4-pro");
+    assert_eq!(configured_model(ctx), "mirror/deepseek/deepseek-v4-pro");
     let gateway = ctx.gateway.load().unwrap();
     for model in ["", "unknown"] {
-        let plan = resolve_plan(&gateway, &ToolId::Claude, model, None).unwrap();
+        let plan = resolve_plan(&gateway, &ToolId::Codex, model, None).unwrap();
         assert_eq!(plan.candidates[0].relay.id, "mirror");
         assert_eq!(plan.candidates[0].upstream_model, "deepseek/deepseek-v4-pro");
     }
-    assert!(resolve_plan(&gateway, &ToolId::Claude, "deepseek/deepseek-v4-pro", None).is_err());
+    assert!(resolve_plan(&gateway, &ToolId::Codex, "deepseek/deepseek-v4-pro", None).is_err());
     ctx.gateway.update(|gateway| {
         let mirror = gateway.providers.iter_mut().find(|provider| provider.relay.id == "mirror").unwrap();
         codex_plus_core::relay_config::set_relay_profile_model(&mut mirror.relay, "deepseek-v4-pro")?;
@@ -1050,16 +827,16 @@ fn disabled_selected_default_refreshes_and_recovers_when_enabled() {
     set_provider_enabled(&ctx.gateway, "deepseek", true).unwrap();
     assert_eq!(refresh_enabled(ctx).unwrap(), 1);
     assert_eq!(
-        read_settings_json(ctx)["env"]["ANTHROPIC_MODEL"],
+        configured_model(ctx),
         "deepseek/deepseek-v4-pro"
     );
-    let plan = resolve_plan(&ctx.gateway.load().unwrap(), &ToolId::Claude, "", None).unwrap();
+    let plan = resolve_plan(&ctx.gateway.load().unwrap(), &ToolId::Codex, "", None).unwrap();
     assert_eq!(plan.candidates[0].relay.id, "deepseek");
 }
 
 #[test]
 fn selected_provider_survives_default_changes_and_rejects_later_conflicts() {
-    use codex_plus_core::gateway::route::{claude_alias, resolve_plan};
+    use codex_plus_core::gateway::route::resolve_plan;
 
     let fixture = fixture(57394);
     let ctx = &fixture.ctx;
@@ -1107,11 +884,9 @@ fn selected_provider_survives_default_changes_and_rejects_later_conflicts() {
     enable_binding(ctx, &ToolId::Codex, next).unwrap();
 
     let gateway = ctx.gateway.load().unwrap();
-    for requested in ["deepseek/deepseek-v4-pro", &claude_alias("deepseek/deepseek-v4-pro")] {
-        let plan = resolve_plan(&gateway, &ToolId::Codex, requested, None).unwrap();
-        assert_eq!(plan.candidates[0].relay.id, "deepseek");
-        assert_eq!(plan.candidates[0].upstream_model, "deepseek-v4-pro");
-    }
+    let plan = resolve_plan(&gateway, &ToolId::Codex, "deepseek/deepseek-v4-pro", None).unwrap();
+    assert_eq!(plan.candidates[0].relay.id, "deepseek");
+    assert_eq!(plan.candidates[0].upstream_model, "deepseek-v4-pro");
     assert_eq!(
         resolve_plan(&gateway, &ToolId::Codex, "", None).unwrap().candidates[0].relay.id,
         "mirror"
@@ -1171,7 +946,7 @@ fn failed_config_write_keeps_previous_default_binding() {
 }
 
 #[test]
-fn grok_backup_failure_retains_staged_identity_and_previous_default() {
+fn codex_backup_failure_retains_staged_identity_and_previous_default() {
     use codex_plus_core::gateway::route::resolve_plan;
 
     let fixture = fixture(57394);
@@ -1182,11 +957,17 @@ fn grok_backup_failure_retains_staged_identity_and_previous_default() {
         "preset:mirror",
         None,
     ).unwrap();
-    enable_binding(ctx, &ToolId::Grok, binding()).unwrap();
-    let before = ctx.gateway.load().unwrap().binding(&ToolId::Grok).unwrap().clone();
-    let config_path = ctx.grok_home.join("config.toml");
-    let live_before = "model = \"manual\"\n";
-    std::fs::write(&config_path, live_before).unwrap();
+    // Codex 切入网关时遇到手动修改的直连地址，需要先暂存原文件。
+    seed_direct_with_user_root_settings(ctx);
+    let before = binding();
+    ctx.gateway.update(|gateway| {
+        gateway.bindings.insert("codex".into(), before.clone());
+        Ok(())
+    }).unwrap();
+    let config_path = ctx.codex_home.join("config.toml");
+    let live_before = codex_config(ctx).replace("api.direct.test", "manual.test");
+    assert!(live_before.contains("manual.test"));
+    std::fs::write(&config_path, &live_before).unwrap();
 
     let mut broken_ctx = ctx.clone();
     broken_ctx.backup_root = fixture._temp.path().join("backup-is-a-file");
@@ -1200,7 +981,7 @@ fn grok_backup_failure_retains_staged_identity_and_previous_default() {
     let mut next = before.clone();
     next.model = "mirror/deepseek-v4-pro".into();
     next.default_model_selection = Some(selection.clone());
-    let error = enable_binding(&broken_ctx, &ToolId::Grok, next).unwrap_err();
+    let error = enable_binding(&broken_ctx, &ToolId::Codex, next.clone()).unwrap_err();
     assert!(format!("{error:#}").contains("无法创建目录"), "{error:#}");
     assert!(
         error.chain().any(|cause| cause.downcast_ref::<std::io::Error>().is_some()),
@@ -1210,15 +991,16 @@ fn grok_backup_failure_retains_staged_identity_and_previous_default() {
     let gateway = ctx.gateway.load().unwrap();
     let mut expected = before;
     expected.model_selections.push(selection);
-    assert_eq!(gateway.binding(&ToolId::Grok).unwrap(), &expected);
+    assert_eq!(gateway.binding(&ToolId::Codex).unwrap(), &expected);
     assert_eq!(std::fs::read_to_string(&config_path).unwrap(), live_before);
     assert!(
-        codex_plus_core::gateway::server::exposed_models(&gateway, &ToolId::Grok)
+        codex_plus_core::gateway::server::exposed_models(&gateway, &ToolId::Codex)
             .iter()
             .any(|model| model == "mirror/deepseek-v4-pro")
     );
+    let gateway = enable_binding(ctx, &ToolId::Codex, next).unwrap();
     assert_eq!(
-        resolve_plan(&gateway, &ToolId::Grok, "mirror/deepseek-v4-pro", None)
+        resolve_plan(&gateway, &ToolId::Codex, "mirror/deepseek-v4-pro", None)
             .unwrap()
             .candidates[0]
             .relay
@@ -1472,8 +1254,8 @@ fn invalid_default_without_fallback_leaves_agent_config_unchanged() {
         provider_source: "preset:deepseek".into(),
         provider_removed: false,
     });
-    enable_binding(ctx, &ToolId::Claude, selected).unwrap();
-    let before = std::fs::read(ctx.claude.claude_home.join("settings.json")).unwrap();
+    enable_binding(ctx, &ToolId::Codex, selected).unwrap();
+    let before = std::fs::read(ctx.codex_home.join("config.toml")).unwrap();
     ctx.gateway.update(|gateway| {
         gateway.providers[0].source = "extension:replacement".into();
         codex_plus_core::relay_config::set_relay_profile_model(&mut gateway.providers[0].relay, "")?;
@@ -1481,11 +1263,11 @@ fn invalid_default_without_fallback_leaves_agent_config_unchanged() {
         Ok(())
     }).unwrap();
     assert!(refresh_enabled(ctx).is_err());
-    assert_eq!(std::fs::read(ctx.claude.claude_home.join("settings.json")).unwrap(), before);
+    assert_eq!(std::fs::read(ctx.codex_home.join("config.toml")).unwrap(), before);
     let gateway = ctx.gateway.load().unwrap();
     for plan in [resolve_plan, preview_plan] {
         for requested in ["", "unknown", "deepseek/deepseek-v4-pro"] {
-            assert!(plan(&gateway, &ToolId::Claude, requested, None).is_err(), "{requested}");
+            assert!(plan(&gateway, &ToolId::Codex, requested, None).is_err(), "{requested}");
         }
     }
 }
@@ -2804,46 +2586,40 @@ fn enabling_requires_a_pool_and_a_routable_model() {
     let ctx = &fixture.ctx;
     let mut unknown = binding();
     unknown.model = "not-in-pool".into();
-    assert!(enable_binding(ctx, &ToolId::Claude, unknown).is_err());
+    assert!(enable_binding(ctx, &ToolId::Codex, unknown).is_err());
     // 「挑选」把唯一的供应商排除掉 → 没有可用供应商。
     let mut excluded = binding();
     excluded.pool_exclude = vec!["deepseek".into()];
-    assert!(enable_binding(ctx, &ToolId::Claude, excluded).is_err());
+    assert!(enable_binding(ctx, &ToolId::Codex, excluded).is_err());
     assert!(ctx.gateway.load().unwrap().bindings.is_empty());
     // `<供应商 id>/<模型>` 能路由，即使模型不在列表里。
     let mut qualified = binding();
     qualified.model = "deepseek/deepseek-v4-preview".into();
-    assert!(enable_binding(ctx, &ToolId::Claude, qualified).is_ok());
+    assert!(enable_binding(ctx, &ToolId::Codex, qualified).is_ok());
 }
 
 #[test]
 fn new_providers_follow_agent_picks_and_auto_join() {
     let fixture = fixture(57401);
     let store = &fixture.ctx.gateway;
-    // Grok 关掉「添加供应商时自动加入」，Claude 保持默认。
     let mut gateway = store.load().unwrap();
-    gateway.bindings.insert("claude".into(), binding());
-    let mut grok = binding();
-    grok.auto_join_providers = false;
-    gateway.bindings.insert("grok".into(), grok);
+    gateway.bindings.insert("codex".into(), binding());
     store.save(&gateway).unwrap();
+    let (mut gateway, id) = create_provider(store, &deepseek_input(), "preset:deepseek", None).unwrap();
+    assert!(!gateway.bindings["codex"].pool_exclude.contains(&id));
 
-    // 没传勾选：按各 Agent 的设置。
+    gateway.bindings.get_mut("codex").unwrap().auto_join_providers = false;
+    store.save(&gateway).unwrap();
     let (gateway, id) = create_provider(store, &deepseek_input(), "preset:deepseek", None).unwrap();
-    assert!(!gateway.bindings["claude"].pool_exclude.contains(&id));
-    assert!(gateway.bindings["grok"].pool_exclude.contains(&id));
+    assert!(gateway.bindings["codex"].pool_exclude.contains(&id));
 
-    // 传了勾选：取消勾选的 Agent 不用它，哪怕之前没有绑定也记下来。
+    let (gateway, id) = create_provider(store, &deepseek_input(), "preset:deepseek", Some(&[])).unwrap();
+    assert!(!gateway.bindings["codex"].pool_exclude.contains(&id));
     let skip = vec!["claude".to_string(), "codex".to_string()];
-    let (gateway, id) =
-        create_provider(store, &deepseek_input(), "preset:deepseek", Some(&skip)).unwrap();
-    assert!(gateway.bindings["claude"].pool_exclude.contains(&id));
+    let (gateway, id) = create_provider(store, &deepseek_input(), "preset:deepseek", Some(&skip)).unwrap();
     assert!(gateway.bindings["codex"].pool_exclude.contains(&id));
     assert!(!gateway.bindings["codex"].enabled);
-    assert!(
-        !gateway.bindings["grok"].pool_exclude.contains(&id),
-        "勾选了就给它用"
-    );
+    assert!(!gateway.bindings.contains_key("claude"));
 
     // 旧数据没有这个字段时默认自动加入。
     let parsed: AgentBinding = serde_json::from_str("{}").unwrap();
@@ -3030,39 +2806,19 @@ fn group_switch_persists_and_refreshes_agent_model_catalogs() {
     let binding = AgentBinding {
         model: format!("group/{id}"),
         extra_models: vec![format!("group/{id}[1M]")],
-        claude_roles: ClaudeRoleModels {
-            opus: format!("group/{id}"),
-            sonnet: format!("group/{id}"),
-            haiku: format!("group/{id}[1M]"),
-            subagent: format!("group/{id}"),
-            ..ClaudeRoleModels::default()
-        },
         token: "test-token".into(),
         ..AgentBinding::default()
     };
     let codex = codex_plus_core::gateway::apply::codex_gateway_profile(&gateway, &binding, 57390, false).unwrap();
-    let grok = codex_plus_core::gateway::apply::grok_gateway_profile(&gateway, &binding, 57390);
-    let wiring = codex_plus_core::gateway::agents::connect::wiring(&gateway, &binding, "opencode", 57390);
     assert_eq!(codex.model, "deepseek-v4-pro");
-    assert_eq!(wiring.default_model, "deepseek-v4-pro");
-    assert_eq!(wiring.small_model, "deepseek-v4-pro");
-    let claude = codex_plus_core::gateway::apply::claude_gateway_provider(&gateway, &binding, 57390);
-    for key in ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"] {
-        assert_eq!(claude.settings_config["env"][key], "deepseek-v4-pro", "{key}");
-    }
-    for text in [&codex.model_list, &codex.config_contents, &codex.model_metadata, &grok.model_list] {
+    for text in [&codex.model_list, &codex.config_contents, &codex.model_metadata] {
         assert!(!text.contains(&format!("group/{id}")), "{text}");
     }
-    assert!(!wiring.models.iter().any(|model| model.id.starts_with(&format!("group/{id}"))));
     input.disabled = Some(false);
     let (gateway, _) = save_group(store, &input).unwrap();
     assert!(!gateway.group(&id).unwrap().disabled);
     assert_eq!(gateway.group(&id).unwrap().name, "Daily renamed");
     assert_eq!(codex_plus_core::gateway::route::binding_default_model(&gateway, &binding), format!("group/{id}"));
-    let claude = codex_plus_core::gateway::apply::claude_gateway_provider(&gateway, &binding, 57390);
-    assert_eq!(claude.settings_config["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], format!("group/{id}"));
-    let wiring = codex_plus_core::gateway::agents::connect::wiring(&gateway, &binding, "opencode", 57390);
-    assert_eq!(wiring.small_model, format!("group/{id}[1M]"));
 }
 
 #[test]
@@ -3083,12 +2839,7 @@ fn disabled_group_refreshes_live_agent_configs_and_goal_catalog() {
     let model = format!("group/{id}");
     let mut selected = binding();
     selected.model = model.clone();
-    selected.claude_roles.haiku = model.clone();
-    enable_binding(ctx, &ToolId::Codex, selected.clone()).unwrap();
-    enable_binding(ctx, &ToolId::Claude, selected.clone()).unwrap();
-    let opencode = ToolId::Unknown("opencode".into());
-    enable_binding(ctx, &opencode, selected).unwrap();
-    let opencode_path = (codex_plus_core::gateway::agents::spec("opencode").unwrap().config_path)(&ctx.agent_env);
+    enable_binding(ctx, &ToolId::Codex, selected).unwrap();
 
     let sqlite = ctx.codex_home.join("sqlite");
     std::fs::create_dir_all(&sqlite).unwrap();
@@ -3103,87 +2854,18 @@ fn disabled_group_refreshes_live_agent_configs_and_goal_catalog() {
 
     group.disabled = Some(true);
     save_group(&ctx.gateway, &group).unwrap();
-    assert_eq!(refresh_enabled(ctx).unwrap(), 3);
+    assert_eq!(refresh_enabled(ctx).unwrap(), 1);
     let config: toml::Value = toml::from_str(&std::fs::read_to_string(ctx.codex_home.join("config.toml")).unwrap()).unwrap();
     assert_eq!(config["model"].as_str(), Some("deepseek-v4-pro"));
     assert!(!codex_catalog(ctx)["models"].as_array().unwrap().iter().any(|entry| entry["slug"] == model));
-    assert_eq!(read_settings_json(ctx)["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "deepseek-v4-pro");
-    let opencode_config: Value = serde_json::from_str(&std::fs::read_to_string(&opencode_path).unwrap()).unwrap();
-    assert_eq!(opencode_config["model"], "codexplus/deepseek-v4-pro");
-    assert_eq!(opencode_config["small_model"], "codexplus/deepseek-v4-pro");
-    assert!(opencode_config["provider"]["codexplus"]["models"].get(&model).is_none());
     assert_eq!(ctx.gateway.load().unwrap().binding(&ToolId::Codex).unwrap().model, model);
 
     group.disabled = Some(false);
     save_group(&ctx.gateway, &group).unwrap();
-    assert_eq!(refresh_enabled(ctx).unwrap(), 3);
+    assert_eq!(refresh_enabled(ctx).unwrap(), 1);
     let config: toml::Value = toml::from_str(&std::fs::read_to_string(ctx.codex_home.join("config.toml")).unwrap()).unwrap();
     assert_eq!(config["model"].as_str(), Some(model.as_str()));
     assert!(codex_catalog(ctx)["models"].as_array().unwrap().iter().any(|entry| entry["slug"] == model));
-    assert_eq!(read_settings_json(ctx)["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], model);
-    let opencode_config: Value = serde_json::from_str(&std::fs::read_to_string(opencode_path).unwrap()).unwrap();
-    assert_eq!(opencode_config["small_model"], "codexplus/group/daily");
-}
-
-/// #3467：按 Claude 实际绑定的目标模型路由决定是否注入 `CLAUDE_CODE_AUTO_MODE_SERVER=0`：
-/// - 命中非 Anthropic 协议或第三方 Anthropic 兼容中转时注入；
-/// - 仅当全部目标模型的候选都为指向 `https://api.anthropic.com` 的官方原生直通端点时不注入，
-///   即便共享池里还有其他无关的非 Anthropic 供应商；且 `refresh_enabled` 会将旧键从 settings.json 移除。
-#[test]
-fn claude_gateway_provider_disables_auto_mode_server_by_actual_routed_upstreams() {
-    let fixture = fixture(57411);
-    let ctx = &fixture.ctx;
-    std::fs::create_dir_all(&ctx.codex_home).unwrap();
-
-    // 1. 预置的 DeepSeek 为 ChatCompletions：默认路由命中非 Anthropic 上游，必须注入。
-    let selected = binding();
-    enable_binding(ctx, &ToolId::Claude, selected.clone()).unwrap();
-    assert_eq!(
-        read_settings_json(ctx)["env"]["CLAUDE_CODE_AUTO_MODE_SERVER"],
-        "0"
-    );
-
-    // 2. 新增一家第三方 Anthropic 兼容中转，并把 Claude 默认模型切到它：仍应注入。
-    let mut third_party_anthropic = deepseek_input();
-    third_party_anthropic.name = "第三方 Anthropic 中转".into();
-    third_party_anthropic.base_url = "https://relay.example.com".into();
-    third_party_anthropic.protocol = RelayProtocol::AnthropicMessages;
-    third_party_anthropic.model = "claude-relay".into();
-    third_party_anthropic.model_list = "claude-relay".into();
-    let (_, third_party_id) =
-        create_provider(&ctx.gateway, &third_party_anthropic, "custom", None).unwrap();
-    let mut relay_binding = selected.clone();
-    relay_binding.model = "claude-relay".into();
-    relay_binding.claude_roles = ClaudeRoleModels::default();
-    enable_binding(ctx, &ToolId::Claude, relay_binding).unwrap();
-    assert_eq!(
-        read_settings_json(ctx)["env"]["CLAUDE_CODE_AUTO_MODE_SERVER"],
-        "0"
-    );
-
-    // 3. 把这家供应商改为官方原生直通端点 https://api.anthropic.com：
-    // 即使池里还有无关的 DeepSeek（ChatCompletions），Claude 实际命中的全是官方直通，
-    // refresh_enabled 后 settings.json 里的 CLAUDE_CODE_AUTO_MODE_SERVER 必须被移除。
-    let mut official_anthropic = third_party_anthropic;
-    official_anthropic.name = "Anthropic 官方".into();
-    official_anthropic.base_url = "https://api.anthropic.com".into();
-    update_provider(&ctx.gateway, &third_party_id, &official_anthropic).unwrap();
-    assert_eq!(refresh_enabled(ctx).unwrap(), 1);
-    assert!(
-        read_settings_json(ctx)["env"]
-            .get("CLAUDE_CODE_AUTO_MODE_SERVER")
-            .is_none(),
-        "切到官方原生直通 Anthropic 后，settings.json 不应残留 CLAUDE_CODE_AUTO_MODE_SERVER"
-    );
-
-    // 4. 若其中一个角色（如 haiku）路由到非官方模型，应重新注入。
-    let mut mixed_roles = ctx.gateway.load().unwrap().binding(&ToolId::Claude).unwrap().clone();
-    mixed_roles.claude_roles.haiku = "deepseek-v4-pro".into();
-    enable_binding(ctx, &ToolId::Claude, mixed_roles).unwrap();
-    assert_eq!(
-        read_settings_json(ctx)["env"]["CLAUDE_CODE_AUTO_MODE_SERVER"],
-        "0"
-    );
 }
 
 #[test]
@@ -3210,64 +2892,32 @@ fn empty_binding_keeps_qualified_provider_model_when_its_namesake_group_is_disab
     group.id = id;
 
     let empty = AgentBinding::default();
-    enable_binding(ctx, &ToolId::Codex, empty.clone()).unwrap();
-    enable_binding(ctx, &ToolId::Claude, empty.clone()).unwrap();
-    let opencode = ToolId::Unknown("opencode".into());
-    enable_binding(ctx, &opencode, empty).unwrap();
-    let opencode_path = (codex_plus_core::gateway::agents::spec("opencode").unwrap().config_path)(&ctx.agent_env);
+    enable_binding(ctx, &ToolId::Codex, empty).unwrap();
 
     group.disabled = Some(true);
     let (gateway, _) = save_group(&ctx.gateway, &group).unwrap();
-    let binding = gateway.binding(&opencode).unwrap();
+    let binding = gateway.binding(&ToolId::Codex).unwrap();
     assert!(binding.model.is_empty());
     assert_eq!(codex_plus_core::gateway::route::binding_default_model(&gateway, binding), qualified);
     assert!(codex_plus_core::gateway::route::binding_exposed_models(&gateway, binding).contains(&qualified));
-    let plan = codex_plus_core::gateway::route::resolve_plan(&gateway, &opencode, "", None).unwrap();
+    let plan = codex_plus_core::gateway::route::resolve_plan(&gateway, &ToolId::Codex, "", None).unwrap();
     assert_eq!(plan.candidates[0].upstream_model, "group/fast");
-    assert_eq!(refresh_enabled(ctx).unwrap(), 3);
+    assert_eq!(refresh_enabled(ctx).unwrap(), 1);
 
     let config: toml::Value = toml::from_str(&std::fs::read_to_string(ctx.codex_home.join("config.toml")).unwrap()).unwrap();
     assert_eq!(config["model"].as_str(), Some(qualified.as_str()));
     assert!(codex_catalog(ctx)["models"].as_array().unwrap().iter().any(|entry| entry["slug"] == qualified));
-    assert_eq!(read_settings_json(ctx)["env"]["ANTHROPIC_MODEL"], qualified);
-    let opencode_config: Value = serde_json::from_str(&std::fs::read_to_string(&opencode_path).unwrap()).unwrap();
-    assert_eq!(opencode_config["model"], format!("codexplus/{qualified}"));
-    assert!(opencode_config["provider"]["codexplus"]["models"].get(&qualified).is_some());
 
     group.disabled = Some(false);
     save_group(&ctx.gateway, &group).unwrap();
-    assert_eq!(refresh_enabled(ctx).unwrap(), 3);
+    assert_eq!(refresh_enabled(ctx).unwrap(), 1);
     let config: toml::Value = toml::from_str(&std::fs::read_to_string(ctx.codex_home.join("config.toml")).unwrap()).unwrap();
     assert_eq!(config["model"].as_str(), Some("group/fast"));
-    assert_eq!(read_settings_json(ctx)["env"]["ANTHROPIC_MODEL"], "group/fast");
-    let opencode_config: Value = serde_json::from_str(&std::fs::read_to_string(opencode_path).unwrap()).unwrap();
-    assert_eq!(opencode_config["model"], "codexplus/group/fast");
-    assert!(ctx.gateway.load().unwrap().binding(&opencode).unwrap().model.is_empty());
+    assert!(ctx.gateway.load().unwrap().binding(&ToolId::Codex).unwrap().model.is_empty());
 }
 
 #[test]
-fn imports_copy_data_and_leave_the_direct_mode_untouched() {
-    let provider = ClaudeProvider {
-        id: "kimi".into(),
-        name: "Kimi".into(),
-        website_url: String::new(),
-        notes: String::new(),
-        settings_config: json!({ "env": {
-            "ANTHROPIC_BASE_URL": "https://api.kimi.test/anthropic",
-            "ANTHROPIC_AUTH_TOKEN": "sk-kimi",
-            "ANTHROPIC_MODEL": "kimi-k2.5",
-            "ANTHROPIC_DEFAULT_HAIKU_MODEL": "kimi-k2.5-mini"
-        }}),
-        created_at: 0,
-        ccs_source_id: String::new(),
-    };
-    let relay = copy_claude_provider(&provider).unwrap();
-    assert_eq!(relay.protocol, RelayProtocol::AnthropicMessages);
-    assert_eq!(relay.base_url, "https://api.kimi.test/anthropic");
-    assert_eq!(relay.api_key, "sk-kimi");
-    assert_eq!(relay.anthropic_auth_header, "authorization");
-    assert_eq!(relay.model_list, "kimi-k2.5\nkimi-k2.5-mini");
-
+fn codex_import_checks_leave_the_direct_mode_untouched() {
     // Codex 供应商：普通 API 供应商能共享（以引用的方式，不复制）；官方登录账号和聚合供应商不能。
     let mut settings = BackendSettings::default();
     settings.relay_profiles = vec![
@@ -3302,11 +2952,11 @@ fn imports_copy_data_and_leave_the_direct_mode_untouched() {
 }
 
 #[test]
-fn pool_changes_follow_into_grok_model_list() {
+fn pool_changes_follow_into_codex_model_list() {
     let fixture = fixture(57390);
     let ctx = &fixture.ctx;
-    enable_binding(ctx, &ToolId::Grok, AgentBinding::default()).unwrap();
-    let config = || std::fs::read_to_string(ctx.grok_home.join("config.toml")).unwrap();
+    enable_binding(ctx, &ToolId::Codex, AgentBinding::default()).unwrap();
+    let config = || codex_catalog(ctx).to_string();
     assert!(config().contains("deepseek-v4-pro"), "{}", config());
     assert!(config().contains("deepseek-v4-flash"), "{}", config());
     assert!(!config().contains("kimi-k3"), "{}", config());
@@ -4845,13 +4495,6 @@ fn context_windows_follow_each_model_in_the_pool() {
         "没单独写的用这家的默认窗口"
     );
 
-    // Claude Code 只有一个窗口：按默认模型的。
-    enable_binding(ctx, &ToolId::Claude, binding()).unwrap();
-    assert_eq!(
-        read_settings_json(ctx)["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"],
-        "1000000"
-    );
-
     // 清掉供应商的窗口后回到 Agent 的默认窗口。
     set_provider_windows(&ctx.gateway, &id, Default::default(), None).unwrap();
     refresh_enabled(ctx).unwrap();
@@ -6077,14 +5720,13 @@ fn gateway_rewrite_keeps_live_mcp_edits_with_or_without_preserve_setting() {
     }
 }
 
-/// Claude「供应商」页的开关：一次改 Claude Desktop 和 Claude Code 两份排除名单，不接入、不断开；
-/// 没接入过的 Agent 也记下名单，供应商不存在时报错、什么都不改。
+/// 只改 Codex 的供应商名单，不接入、不断开。
 #[test]
-fn set_pool_member_updates_both_claude_bindings_without_connecting() {
+fn set_pool_member_updates_codex_without_connecting() {
     // 整个 fixture 留在作用域里：解构时丢掉 `_temp` 会当场删掉临时目录。
     let fixture = fixture(29597);
     let ctx = &fixture.ctx;
-    let agents = [ToolId::parse("claude-desktop"), ToolId::Claude];
+    let agents = [ToolId::Codex];
     set_pool_member(&ctx.gateway, &agents, "deepseek", false).unwrap();
     let gateway = ctx.gateway.load().unwrap();
     for agent in &agents {
@@ -6092,12 +5734,11 @@ fn set_pool_member_updates_both_claude_bindings_without_connecting() {
         assert_eq!(binding.pool_exclude, vec!["deepseek".to_string()], "{}", agent.as_str());
         assert!(!binding.enabled, "只改名单，不接入 {}", agent.as_str());
     }
-    // Claude Code 的 settings.json 没被写成经本地服务。
-    assert!(!ctx.claude.claude_home.join("settings.json").exists());
+    assert!(!ctx.codex_home.join("config.toml").exists());
 
-    // 再关一次不重复记；重新打开从两份名单里都去掉。
+    // 再关一次不重复记。
     set_pool_member(&ctx.gateway, &agents, "deepseek", false).unwrap();
-    assert_eq!(ctx.gateway.load().unwrap().binding(&ToolId::Claude).unwrap().pool_exclude.len(), 1);
+    assert_eq!(ctx.gateway.load().unwrap().binding(&ToolId::Codex).unwrap().pool_exclude.len(), 1);
     set_pool_member(&ctx.gateway, &agents, "deepseek", true).unwrap();
     let gateway = ctx.gateway.load().unwrap();
     for agent in &agents {
@@ -6105,7 +5746,7 @@ fn set_pool_member_updates_both_claude_bindings_without_connecting() {
     }
 
     assert!(set_pool_member(&ctx.gateway, &agents, "missing", false).is_err());
-    assert!(ctx.gateway.load().unwrap().binding(&ToolId::Claude).unwrap().pool_exclude.is_empty());
+    assert!(ctx.gateway.load().unwrap().binding(&ToolId::Codex).unwrap().pool_exclude.is_empty());
 }
 
 /// #3486：聚合网关必须保留供应商级与模型级 Multi-Agent 协议选择，多供应商组收敛为 v1，

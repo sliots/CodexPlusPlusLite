@@ -365,26 +365,22 @@ test("real page retains pending batch on remount and preserves unrelated control
   try {
     const { page, errors } = await fixture(browser);
     const codex = page.getByLabel("a/repo · Codex · 全选");
-    const claude = page.getByLabel("a/repo · Claude Code · 全选");
     await codex.check();
     await page.waitForFunction(() => (window as any).fixture.pending.length === 1);
     assert.equal(await page.getByRole("button", { name: "从本地目录导入" }).isEnabled(), true);
     assert.equal(await page.getByRole("button", { name: "从 cc-switch 导入" }).isEnabled(), true);
-    assert.equal(await claude.isEnabled(), true);
-    await claude.check();
-    assert.equal(await page.getByLabel("a/repo · Grok · 全选").isEnabled(), true);
+    assert.equal(await page.getByLabel(/a\/repo · (Claude Code|Grok) · 全选/).count(), 0);
     await page.evaluate(() => { (window as any).unmountPage(); (window as any).mountPage(); });
     await page.getByRole("button", { name: /已安装/ }).click();
     await page.waitForFunction(() => (document.querySelector('input[aria-label="a/repo · Codex · 全选"]') as HTMLInputElement | null)?.disabled);
-    assert.equal(await claude.isDisabled(), true);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       await page.waitForFunction(() => (window as any).fixture.pending.length === 1);
       await page.evaluate(() => (window as any).fixture.pending.shift()());
       if (i === 0) await page.waitForFunction(() => (document.querySelector('input[aria-label="a/repo · Codex · 全选"]') as HTMLInputElement | null)?.checked === true);
     }
     await page.waitForFunction(() => { const input = document.querySelector('input[aria-label="a/repo · Codex · 全选"]') as HTMLInputElement | null; return input && !input.disabled && input.indeterminate; });
-    await page.waitForFunction(() => { const input = document.querySelector('input[aria-label="a/repo · Claude Code · 全选"]') as HTMLInputElement | null; return input && !input.disabled && input.checked; });
-    assert.equal(await page.evaluate(() => (window as any).fixture.calls.filter((call: any) => call.command === "set_skill_enabled_for").length), 4);
+    const targets = await page.evaluate(() => (window as any).fixture.calls.filter((call: any) => call.command === "set_skill_enabled_for").map((call: any) => call.args.agent));
+    assert.deepEqual(targets, ["codex", "codex"]);
     assert.deepEqual(errors, []);
     await page.evaluate(() => (window as any).unmountPage());
   } finally { await browser.close(); }
@@ -403,7 +399,7 @@ test("group checkboxes stay aligned with their Agent columns at wide and narrow 
         return { headings, checks: [...checks.querySelectorAll(".mg-skill-batch-cell input")].map(center) };
       });
       assert.equal(positions.headings.length, positions.checks.length);
-      assert.ok(positions.headings.length > 0);
+      assert.equal(positions.headings.length, 1);
       positions.headings.forEach((value: number, index: number) => assert.ok(Math.abs(value - positions.checks[index]) < 1));
     }
     assert.deepEqual(errors, []);

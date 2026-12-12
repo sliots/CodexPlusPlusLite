@@ -31,12 +31,17 @@
    * 开关 ID 与原值记下来，方便找新开关。
    */
   const codexPlusStatsigOverridesConfig = window.__CODEX_PLUS_STATSIG_OVERRIDES__ || null;
-  const codexPlusStatsigGateIdPattern = /^\d{1,12}$/;
+  // 跨客户端导入由 Codex 自己决定。Lite 不提供入口，也不应用旧版本留下的覆盖。
+  const codexPlusExternalImportGate = "3278809559";
+  function codexPlusStatsigSupportedGate(id) {
+    return id !== codexPlusExternalImportGate && /^\d{1,12}$/.test(id);
+  }
   const codexPlusStatsigGateChoices = new Set(["on", "off", "native"]);
   /** 页面查询过的开关：id → { id, native, count, lastAt }。挂在 window 上，重注入不丢。 */
   const codexPlusStatsigGateLog = window.__codexPlusStatsigGateLog instanceof Map
     ? window.__codexPlusStatsigGateLog
     : (window.__codexPlusStatsigGateLog = new Map());
+  codexPlusStatsigGateLog.delete(codexPlusExternalImportGate);
   const codexPlusStatsigGateLogLimit = 500;
 
   function codexPlusStatsigOverridesEnabled() {
@@ -64,7 +69,7 @@
   function codexPlusStatsigGateCatalog() {
     const catalog = codexPlusStatsigOverridesConfig?.gateCatalog;
     return Array.isArray(catalog)
-      ? catalog.filter((entry) => entry && typeof entry === "object" && codexPlusStatsigGateIdPattern.test(String(entry.id || "")))
+      ? catalog.filter((entry) => entry && typeof entry === "object" && codexPlusStatsigSupportedGate(String(entry.id || "")))
       : [];
   }
 
@@ -75,7 +80,7 @@
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
     const result = {};
     for (const [id, choice] of Object.entries(raw)) {
-      if (codexPlusStatsigGateIdPattern.test(id) && codexPlusStatsigGateChoices.has(choice)) result[id] = choice;
+      if (codexPlusStatsigSupportedGate(id) && codexPlusStatsigGateChoices.has(choice)) result[id] = choice;
     }
     return result;
   }
@@ -88,6 +93,7 @@
       else if (choice === "off") effective[id] = false;
       else if (choice === "native") delete effective[id];
     }
+    delete effective[codexPlusExternalImportGate];
     return effective;
   }
 
@@ -103,7 +109,7 @@
   function codexPlusStatsigRecordGate(name, nativeValue) {
     if (!codexPlusStatsigRecording()) return;
     const id = String(name);
-    if (!codexPlusStatsigGateIdPattern.test(id)) return;
+    if (!codexPlusStatsigSupportedGate(id)) return;
     const entry = codexPlusStatsigGateLog.get(id) || { id, native: null, count: 0, lastAt: 0 };
     entry.native = typeof nativeValue === "boolean" ? nativeValue : entry.native;
     entry.count += 1;

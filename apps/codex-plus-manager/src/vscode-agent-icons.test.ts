@@ -1,4 +1,4 @@
-/** #2970：Agent 接入页里 VS Code / VS Code Insiders 用各自的官方图标（蓝 / 绿）。 */
+/** Lite 不加载其他客户端的图标，上游原始资源与许可仍保存在源码中。 */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -7,14 +7,13 @@ import { brandIconIsColor } from "./provider-brands.ts";
 
 const read = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
 
-test("VS Code、Insiders 映射到各自的彩色官方图标，不再是首字母", () => {
+test("保留品牌图标资源，接入列表不注册 VS Code 和 Insiders", () => {
   const ui = read("gateway-ui.tsx");
-  assert.match(ui, /\n {2}vscode: "vscode-color",\n/);
-  assert.match(ui, /\n {2}"vscode-insiders": "vscode-insiders-color",\n/);
-  // 和其它彩色 Agent 图标一样按 <img> 原样显示（-color 后缀），已接入 / 未接入都走同一套渲染。
+  assert.doesNotMatch(ui, /vscode(-insiders)?-color/);
+  assert.match(ui, /codex: new URL/);
   for (const key of ["vscode-color", "vscode-insiders-color"]) {
     assert.ok(brandIconIsColor(key), key);
-    assert.ok(BRAND_ICON_URLS[key]?.endsWith(`/assets/providers/${key}.svg`), key);
+    assert.equal(BRAND_ICON_URLS[key], undefined);
     assert.ok(existsSync(new URL(`./assets/providers/${key}.svg`, import.meta.url)), key);
   }
 });

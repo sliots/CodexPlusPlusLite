@@ -19,12 +19,15 @@ npm --prefix apps/codex-plus-manager test
 npm --prefix apps/codex-plus-manager run vite:build
 cargo test --workspace --locked --no-fail-fast -- --test-threads=1
 cargo build --locked --release -p codex-plus-manager --bin codex-plus-plus
+node scripts/check-lite-build.mjs
 ./scripts/relaunch-lite.ps1 -SkipBuild
 ```
 
 Tauri 编译时需要前端 `dist` 目录。Rust 测试使用串行模式，避免依赖进程级环境变量的测试相互影响。修改代码后，`./scripts/relaunch-lite.ps1` 可以重新构建并打开本地实例。已有实例运行时先从托盘退出。
 
-脚本把程序放在 `dist/local-build/codex-plus-plus.exe`，把管理器设置和 WebView 数据分别保存在同级 `state`、`webview` 目录，管理器与启动器的单实例端口分别为 63122、63123。直接双击 exe 会使用系统默认环境。若要同时隔离 Codex 的配置，启动脚本前还可以在当前终端设置 `CODEX_HOME`，指向单独的测试目录。
+`node scripts/check-lite-build.mjs` 会检查 Cargo 生成的模块清单、前端文件名和程序内嵌的注入脚本，并查找已下线的命令和入口。合并上游后，用它检查实际构建出的程序。使用自定义目标平台时，可在命令末尾传入含 `codex-plus-plus.d` 和可执行文件的目录。
+
+`./scripts/relaunch-lite.ps1` 把程序放在 `dist/local-build/codex-plus-plus.exe`，把管理器设置和 WebView 数据分别保存在同级 `state`、`webview` 目录，管理器与启动器的单实例端口分别为 63122、63123。直接双击 exe 会使用系统默认环境。若要同时隔离 Codex 的配置，启动脚本前还可以在当前终端设置 `CODEX_HOME`，指向单独的测试目录。
 
 ## 跟进上游
 
@@ -43,6 +46,7 @@ git merge-tree --write-tree --name-only --no-messages HEAD upstream/main
 | 位置 | 合并时的检查 |
 | --- | --- |
 | `crates/codex-plus-core/src/lib.rs`、`routes.rs`、`settings.rs` | 下线模块不注册。旧字段不映射到运行时，保存其他设置时保留原有未知字段。 |
+| `crates/codex-plus-core/src/gateway/` | 检查 HTTP 与 WebSocket 路由、配置写入和旧绑定。客户端入口只允许 `/gw/codex`，供应商协议转换继续保留。 |
 | `apps/codex-plus-manager/src-tauri/src/` | 检查命令表、启动参数、后台进程和深链。dsh 和拓展创作共用的 MCP 操作在 `managed_mcp_commands.rs`。 |
 | `apps/codex-plus-manager/src/` | 检查首页、侧栏、路由、设置、托盘和启动请求。`tsconfig.json` 的精确排除清单由类型检查和前端测试共用。新测试默认参加。 |
 | `assets/inject/renderer-inject/manifest.json` | 保留上游新增的有效分片和相对顺序。停用的独立分片放在 `excluded`，同一文件只能出现一次。 |
@@ -62,6 +66,9 @@ node --test apps/codex-plus-manager/src/lite.test.ts
 
 ## 运行范围
 
-- Lite 移除广告与赞助预设、Dream Skin、Agent 协作、应用自更新、Codex 多开、远程控制和微信连接。上游的独立源码、示例和历史文档可继续随 Git 同步。未注册的模块不参与桌面构建，停用的独立 Rust 测试和示例放在相应的 `upstream/` 子目录。
+- Lite 仅接入 Codex。客户端列表、会话、MCP、Skills、缓存和网关请求均以 Codex 为范围。已移除配置体检、Claude Code、Claude Desktop、Grok CLI 和「更多 Agent（实验）」等接入入口。上游的独立模块和历史文档保留在源码树中，未注册的模块不参与桌面构建。无需 ClaudeMom 的 Rust 依赖。
+- 广告与赞助推荐、Dream Skin、Agent 协作、应用自更新、Codex 多开、远程控制和微信连接同样不参与构建。
+- 模型供应商独立于客户端接入。Codex 仍可使用兼容上游、第三方模型、供应商测试与订阅账号。Lite 不扫描其他客户端的本机登录信息。旧版已经配置的其他客户端不会自动断开或改写，如要恢复它们的原始配置，请在切换版本前用原版断开。
+- 加载网关配置时，只读取 Codex 的活动绑定。保存时会保留其他客户端已有的绑定和路由组。历史用量按 Codex 过滤。某天若有多个客户端共用一份小时汇总，Lite 会跳过无法区分的小时数据。
 - 浅色与深色模式、普通拓展、单实例供应商切换、模型上下文窗口和本地断线恢复继续可用。扩展、插件及 Skills 的更新独立于应用自更新。
 - Lite 不清除旧版数据，不卸载第三方脚本，也不改写官方 Codex 自带的功能。用户自己安装的拓展可以提供独立功能。`site/` 中的上游静态站点和历史预览不参与 Tauri 打包。

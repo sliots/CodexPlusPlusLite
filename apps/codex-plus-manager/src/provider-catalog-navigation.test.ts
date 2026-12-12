@@ -13,10 +13,10 @@ test("Codex「连接与供应商」改用新版 ProviderAdder 目录与表单弹
   assert.match(app, /<PoolProviderAdder[\s\S]*?directOnly=\{mode === "direct"\}[\s\S]*?onSubmitDraft=\{submitCodexFromAdder\}[\s\S]*?scope="codex"/);
 });
 
-test("新版 ProviderAdder 从目录进入表单后点取消会返回目录；独立 Agent 模式下隐藏底部全局 Agent 勾选", () => {
+test("新版 ProviderAdder 从目录进入表单后点取消会返回目录；限定供应商范围下隐藏底部全局 Agent 勾选", () => {
   const adder = gatewayProviders.slice(gatewayProviders.indexOf("export function ProviderAdder("));
   assert.match(adder, /if \(startWith === "catalog"\) setCatalogOpen\(true\);/);
-  assert.match(adder, /const agentPicks = effectiveScope \? null : <AgentPicks/);
+  assert.match(adder, /const agentPicks = scope \? null : <AgentPicks/);
 });
 
 test("Codex 页聚合模式下添加供应商（含自定义配置）回退到共享池创建，不再写进直连列表（#3409）", () => {

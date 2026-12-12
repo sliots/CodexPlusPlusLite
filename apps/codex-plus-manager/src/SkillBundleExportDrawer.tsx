@@ -27,7 +27,7 @@ export function SkillBundleExportDrawer({ groups, busy, onClose, onExport }: {
       <button type="button" className="cx-secondary" disabled={busy} onClick={onClose}>{t("取消")}</button>
       <button type="button" className="cx-primary" disabled={busy || !count} onClick={() => onExport(selected)}><Upload size={14}/>{tf("导出 {0} 个 Skill…", [count])}</button>
     </>}>
-    <p className="mg-muted">{t("选中分组里已安装的 Skill 会连同文件、分组和各 Agent 的启用状态打成一个 zip；在另一台电脑的 Skills 页用「导入迁移包」恢复。内置 Skill 不导出。")}</p>
+    <p className="mg-muted">{t("将选中的 Skill 文件、分组和 Codex 启用状态打包为 zip。在另一台电脑的 Skills 页导入即可恢复。内置 Skill 不导出。")}</p>
     {!groups.length && <p className="mg-muted" role="status">{t("没有可导出的 Skill。")}</p>}
     <div className="mg-source-list mg-bundle-list">
       {groups.map((group) => <div className="mg-source-row mg-bundle-row" key={group.key}>

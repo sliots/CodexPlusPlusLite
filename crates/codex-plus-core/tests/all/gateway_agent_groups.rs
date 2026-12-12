@@ -201,9 +201,9 @@ fn edits_for_one_agent_do_not_touch_others() {
     assert!(set_group_enabled_for(&store, Some("codex"), &id, false).is_err());
 }
 
-/// 同一个组 id 在两个 Agent 里成员不同：各自的请求只按自己那份展开，模型列表也只列自己的组。
+/// 历史客户端专用路由组不能通过 Codex 列表或 HTTP 网关暴露。
 #[test]
-fn routing_and_model_lists_use_each_agents_own_groups() {
+fn only_codex_models_are_exposed_and_legacy_groups_do_not_leak() {
     let mut gateway = GatewaySettings::default();
     gateway.providers = vec![provider("rt-a", &["rt-m"]), provider("rt-b", &["rt-n"])];
     gateway.groups = vec![group("rt-pair", &["rt-a/rt-m"])];
@@ -214,21 +214,19 @@ fn routing_and_model_lists_use_each_agents_own_groups() {
         .agent_groups
         .insert("claude".into(), vec![group("rt-pair", &["rt-b/rt-n"]), group("rt-claude-only", &["rt-b/rt-n"])]);
 
-    let plan = route::resolve_plan(&gateway, &ToolId::Claude, "group/rt-pair", None).unwrap();
-    let hits: Vec<_> = plan.candidates.iter().map(|c| (c.relay.id.clone(), c.upstream_model.clone())).collect();
-    assert_eq!(hits, [("rt-b".to_string(), "rt-n".to_string())], "Claude 走自己的那份");
     let plan = route::resolve_plan(&gateway, &ToolId::Codex, "group/rt-pair", None).unwrap();
     let hits: Vec<_> = plan.candidates.iter().map(|c| (c.relay.id.clone(), c.upstream_model.clone())).collect();
     assert_eq!(hits, [("rt-a".to_string(), "rt-m".to_string())], "Codex 沿用共用的那份");
 
-    let claude = codex_plus_core::gateway::server::exposed_models(&gateway, &ToolId::Claude);
-    assert!(claude.iter().any(|model| model == "group/rt-claude-only"), "{claude:?}");
-    let grok = codex_plus_core::gateway::server::exposed_models(&gateway, &ToolId::Grok);
-    assert!(grok.iter().all(|model| model != "group/rt-claude-only"), "别的 Agent 看不到 Claude 的组：{grok:?}");
-    // Claude 自己的组只在 Claude 那里能路由：Grok 那份里没有它，按「未知模型」改写成 Grok 的默认模型。
-    let grok_plan = route::resolve_plan(&gateway, &ToolId::Grok, "group/rt-claude-only", None).unwrap();
-    assert_ne!(grok_plan.group_id.as_deref(), Some("rt-claude-only"));
-    assert!(grok_plan.candidates.iter().all(|c| c.relay.id != "rt-b"), "不展开成 Claude 的成员");
+    for agent in [ToolId::Claude, ToolId::Grok] {
+        assert!(codex_plus_core::gateway::server::exposed_models(&gateway, &agent).is_empty());
+    }
+    let codex = codex_plus_core::gateway::server::exposed_models(&gateway, &ToolId::Codex);
+    assert!(codex.iter().any(|model| model == "group/rt-pair"));
+    assert!(codex.iter().all(|model| model != "group/rt-claude-only"));
+    let plan = route::resolve_plan(&gateway, &ToolId::Codex, "group/rt-claude-only", None).unwrap();
+    assert_ne!(plan.group_id.as_deref(), Some("rt-claude-only"));
+    assert!(plan.candidates.iter().all(|c| c.relay.id != "rt-b"));
 }
 
 /// 供应商没接入该 Agent（「挑选」里取消）或被关闭：成员留在组里、标出原因、不参与调用；
@@ -310,7 +308,7 @@ fn scoped_settings_cannot_be_saved() {
     assert_eq!(store.load().unwrap().groups[0].id, "sc-shared");
     // 没单独配置过的 Agent 不复制：原样借用。
     assert!(matches!(gateway.for_agent(&ToolId::Codex), std::borrow::Cow::Borrowed(_)));
-    // Claude Desktop 完整功能模式的内部绑定和 Claude Desktop 共用一份。
+    // 历史客户端的专用组不影响 Codex。
     gateway.agent_groups.insert("claude-desktop".into(), vec![group("sc-desktop", &["z"])]);
-    assert_eq!(gateway.groups_for("claude-desktop-local")[0].id, "sc-desktop");
+    assert_eq!(gateway.groups_for("codex")[0].id, "sc-shared");
 }

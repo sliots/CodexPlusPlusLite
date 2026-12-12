@@ -5,7 +5,7 @@
  */
 import { createContext, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { rememberAgentNames, type GatewayPayload, type GatewayResult } from "./gateway-model";
+import { glanceAgents, type GatewayPayload, type GatewayResult } from "./gateway-model";
 import { isWindowVisible, subscribeWindowVisibility } from "./window-visibility";
 
 export type GatewayState = { payload: GatewayPayload | null; error: string | null };
@@ -34,8 +34,25 @@ function emit(next: GatewayState) {
   for (const listener of listeners) listener();
 }
 
+// 更新期间仍可能收到旧版数据。列表、路由组、实时活动和模型设置必须使用同一个客户端范围。
+function codexPayload(payload: GatewayResult & GatewayPayload): GatewayResult & GatewayPayload {
+  const { gateway, activity } = payload;
+  return {
+    ...payload,
+    agents: glanceAgents(payload.agents),
+    agentGroups: payload.agentGroups?.filter((group) => group.agent === "codex"),
+    activity: activity && { ...activity, agents: glanceAgents(activity.agents) },
+    gateway: {
+      ...gateway,
+      bindings: gateway.bindings?.codex ? { codex: gateway.bindings.codex } : {},
+      imageModels: gateway.imageModels?.codex ? { codex: gateway.imageModels.codex } : {},
+      imageKeepUrls: gateway.imageKeepUrls?.filter((id) => id === "codex"),
+      hideOwnModels: gateway.hideOwnModels?.filter((id) => id === "codex"),
+    },
+  };
+}
+
 function acceptPayload(payload: GatewayPayload) {
-  rememberAgentNames(payload.agents);
   const json = JSON.stringify(payload);
   if (json === payloadJson && state.payload) {
     if (state.error !== null) emit({ payload: state.payload, error: null });
@@ -66,7 +83,7 @@ export function subscribeGatewayState(listener: () => void): () => void {
 export function publishGatewayPayload(result: GatewayResult) {
   if (!hasPayload(result)) return;
   generation += 1;
-  acceptPayload(result);
+  acceptPayload(codexPayload(result));
 }
 
 /**
@@ -80,10 +97,12 @@ export function refreshGateway(): Promise<GatewayResult> {
   const promise: Promise<GatewayResult> = invoke<GatewayResult>("load_gateway")
     .then(
       (result) => {
-        if (started === generation) {
-          if (hasPayload(result)) acceptPayload(result);
-          else acceptError(result.message || "load_gateway failed");
+        if (hasPayload(result)) {
+          const scoped = codexPayload(result);
+          if (started === generation) acceptPayload(scoped);
+          return scoped;
         }
+        if (started === generation) acceptError(result.message || "load_gateway failed");
         return result;
       },
       (error: unknown) => {

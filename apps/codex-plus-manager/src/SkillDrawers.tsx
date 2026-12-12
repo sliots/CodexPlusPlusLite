@@ -19,7 +19,7 @@ export type SkillLocation = { manifestPath: string; rootKind: string; managed: b
   associationPath?: string | null; repoKey?: string; repoPath?: string; contentHash?: string; remoteHash?: string; updateAvailable?: boolean; updateOwner?: string };
 export type SkillMatchContext = { agentLabel?: string; currentRepoKey?: string; currentRepoPath?: string };
 export type Skill = { id: string; name: string; description: string; repoKey: string; repoPath?: string; displayGroupRepoKey?: string | null; installed: boolean; enabled: boolean; bundled: boolean; updateAvailable: boolean;
-  /** 已经启用到哪些 Agent（codex / claude / grok）。 */
+  /** 已经启用的客户端。 */
   agents?: string[];
   /** Codex++ 的受控源里有它；只在某个 Agent 自己目录里的 Skill 为 false。 */
   managed?: boolean;
@@ -54,7 +54,7 @@ export function parseRepoInput(value: string, current: Repo): Repo | null {
 }
 /** 后端 `LOCAL_IMPORT_REPO_KEY`：从本地目录导入的 Skill（#511）。 */
 export const LOCAL_IMPORT_REPO_KEY = "local";
-export function sourceLabel(skill: Skill) { if (skill.displayInstances) return t("多个 Agent 安装"); if (skill.bundled) return t("内置"); if (skill.repoKey === "cc-switch" || !skill.repoKey) return t("本地"); if (skill.repoKey === LOCAL_IMPORT_REPO_KEY) return t("本地导入"); return skill.repoKey.split("@", 1)[0]; }
+export function sourceLabel(skill: Skill) { if (skill.displayInstances) return t("多个安装位置"); if (skill.bundled) return t("内置"); if (skill.repoKey === "cc-switch" || !skill.repoKey) return t("本地"); if (skill.repoKey === LOCAL_IMPORT_REPO_KEY) return t("本地导入"); return skill.repoKey.split("@", 1)[0]; }
 export function skillChannelLabel(skill: Skill) {
   return skill.installChannel === "cc-switch" || (skill.repoKey === "cc-switch" && skill.sourceVerified)
     ? "cc-switch" : skill.installChannel === "github" ? "GitHub" : skill.installChannel === "system" ? t("内置") : skill.installChannel === "local" || skill.repoKey === "cc-switch" ? t("本地安装") : t("未记录");
@@ -270,11 +270,11 @@ export function SkillDetailDrawer({ skill, count, backups, busy, onClose, onOpen
   const matchLabel = t(url ? "修改 GitHub 仓库关联" : "关联 GitHub 仓库");
   const previewUpdate = skill.installed && !skill.bundled && (!skill.conflict || selectableOriginal || associatedOriginal)
     && !!url && !!skill.originalDir && skill.updateOwner !== "manager";
-  const rootLabel: Record<string, string> = { shared: t("共享"), codex: "Codex", claude: "Claude Code", grok: "Grok" };
+  const rootLabel: Record<string, string> = { shared: t("共享"), codex: "Codex" };
   return <ManagementDrawer closeDisabled={busy} dismissOnBackdrop={false} title={skill.name || skill.id} onClose={onClose}>
     <div className="mg-skill-detail">
-    {skill.conflict && <p className="mg-notice mg-warning" role="alert">{skill.displayInstances ? t("各 Agent 的安装内容或来源可能不同，请分别查看。") : skill.conflict}</p>}
-    {skill.managedSourceStatus === "needs-sync" && <p className="mg-notice">{t("本地安装内容一致。请先同步工作副本，再更新或启用到其他 Agent。")}</p>}
+    {skill.conflict && <p className="mg-notice mg-warning" role="alert">{skill.displayInstances ? t("各位置的内容或来源可能不同，请分别查看。") : skill.conflict}</p>}
+    {skill.managedSourceStatus === "needs-sync" && <p className="mg-notice">{t("请先同步工作副本，再更新本地安装。")}</p>}
     <dl className="mg-detail">
       <dt>{t(!skill.displayInstances && !url && !skill.bundled ? "来源" : "上游来源")}</dt><dd>{skill.displayInstances ? t("按安装位置查看") : url ? <button className="mg-link-button mg-skill-repo-link" type="button" onClick={onOpenRepo}>{sourceLabel(skill)}{count === undefined ? "" : ` · ${count} Skills`}<ArrowRight size={13}/></button> : skill.bundled ? t("内置") : t("本地")}{associatedOriginal && <small> · {t("仅关联所选安装位置")}</small>}</dd>
       <dt>{t("仓库路径")}</dt><dd>{skill.repoPath || "—"}{matchAtRepoPath && <button type="button" className="mg-icon-button" title={matchLabel} aria-label={matchLabel}
@@ -314,8 +314,8 @@ export function SkillDetailDrawer({ skill, count, backups, busy, onClose, onOpen
           {skill.managedSourceStatus === "matching" && <small>{t("未被目录链接引用，内容与安装位置一致")}</small>}
           {skill.managedSourceStatus === "stored" && <small>{t("保留的工作源，可用于重新启用")}</small>}
           {skill.managedSourceStatus === "different" && (skill.displayInstances && !skill.conflict
-            ? <small>{t("受控源与部分 Agent 的独立安装内容不同")}</small>
-            : <small className="mg-warning">{t("未被目录链接引用，内容与安装位置不同；启用到其他 Agent 前需处理")}</small>)}
+            ? <small>{t("受控源与独立安装的内容不同")}</small>
+            : <small className="mg-warning">{t("此目录没有链接，内容与安装位置不同。")}</small>)}
           {skill.managedSourceStatus === "unknown" && <small className="mg-warning">{tf("无法比较受控源：{0}", [skill.managedSourceError || ""])}</small>}</dd>
       </dl>}
       {backups.length ? <SkillBackupList backups={backups} busy={busy} onRestore={onRestore} onDelete={onDeleteBackup} onExport={onExport}/> : !managedSourcePath && <p className="mg-muted">{t("暂无 Skill 备份。")}</p>}</details>

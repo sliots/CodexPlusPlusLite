@@ -6,7 +6,6 @@
 use std::path::Path;
 
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::gateway::apply::ApplyContext;
 use crate::tools::ToolId;
@@ -41,10 +40,7 @@ fn drift(endpoint: String, evidence: &str) -> Option<Drift> {
 pub fn check(ctx: &ApplyContext, agent: &ToolId) -> Option<Drift> {
     match agent {
         ToolId::Codex => codex(&ctx.codex_home, ctx.port),
-        ToolId::Claude => claude(&ctx.claude.claude_home),
-        ToolId::Grok => grok(&ctx.grok_home),
-        other => crate::gateway::agents::spec(other.as_str())
-            .and_then(|spec| crate::gateway::agents::connect::drift(ctx, spec)),
+        _ => None,
     }
 }
 
@@ -85,40 +81,6 @@ fn codex(home: &Path, port: u16) -> Option<Drift> {
         .and_then(toml_edit::Item::as_str)
         .unwrap_or_default();
     drift(endpoint, catalog)
-}
-
-fn claude(claude_home: &Path) -> Option<Drift> {
-    let text = std::fs::read_to_string(claude_home.join("settings.json")).unwrap_or_default();
-    let endpoint = serde_json::from_str::<Value>(&text)
-        .ok()
-        .and_then(|value| {
-            value
-                .pointer("/env/ANTHROPIC_BASE_URL")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .unwrap_or_default();
-    if endpoint.contains("/gw/claude") {
-        return None;
-    }
-    drift(endpoint, &text)
-}
-
-fn grok(grok_home: &Path) -> Option<Drift> {
-    let text = std::fs::read_to_string(grok_home.join("config.toml")).unwrap_or_default();
-    if text.contains("/gw/grok") {
-        return None;
-    }
-    let endpoint = text
-        .lines()
-        .find_map(|line| {
-            let (key, value) = line.split_once('=')?;
-            key.trim()
-                .ends_with("base_url")
-                .then(|| value.trim().trim_matches('"').to_string())
-        })
-        .unwrap_or_default();
-    drift(endpoint, &text)
 }
 
 #[cfg(test)]
@@ -166,38 +128,5 @@ mod tests {
         let found = codex(home, 57321).unwrap();
         assert_eq!(found.by, None);
         assert_eq!(found.endpoint, "https://relay.example/v1");
-    }
-
-    #[test]
-    fn claude_and_grok_are_checked_by_their_base_url() {
-        let temp = tempfile::tempdir().unwrap();
-        std::fs::write(
-            temp.path().join("settings.json"),
-            r#"{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:57321/gw/claude"}}"#,
-        )
-        .unwrap();
-        assert_eq!(claude(temp.path()), None);
-        std::fs::write(
-            temp.path().join("settings.json"),
-            r#"{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:15721"}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            claude(temp.path()).unwrap().by.as_deref(),
-            Some("CC Switch")
-        );
-
-        std::fs::write(
-            temp.path().join("config.toml"),
-            "[model.a]\nbase_url = \"http://127.0.0.1:57321/gw/grok/v1\"\n",
-        )
-        .unwrap();
-        assert_eq!(grok(temp.path()), None);
-        std::fs::write(
-            temp.path().join("config.toml"),
-            "[model.a]\nbase_url = \"https://api.x.ai/v1\"\n",
-        )
-        .unwrap();
-        assert_eq!(grok(temp.path()).unwrap().endpoint, "https://api.x.ai/v1");
     }
 }

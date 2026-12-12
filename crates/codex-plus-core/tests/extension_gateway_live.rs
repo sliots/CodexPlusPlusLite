@@ -10,7 +10,7 @@ use codex_plus_core::protocol_proxy::open_responses_proxy_request_with_settings;
 use codex_plus_core::routes::{BridgeRuntimeService, CoreRuntimeService};
 use codex_plus_core::settings::{BackendSettings, RelayMode, RelayProfile, RelayProtocol, SettingsStore};
 use codex_plus_core::status::StatusStore;
-use codex_plus_core::tools::{ToolId, claude::ClaudeContext};
+use codex_plus_core::tools::ToolId;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -178,17 +178,10 @@ export default (error) => error.status === 404 ? { kind: "fallback", model: "goo
     let state = temp.path().join("state");
     let ctx = ApplyContext {
         gateway: GatewayStore::default(),
-        claude: ClaudeContext {
-            store_path: state.join("claude-providers.json"),
-            claude_home: temp.path().join("claude"),
-            backup_root: state.join("backups"),
-        },
-        grok_home: temp.path().join("grok"),
         codex_home: codex_home.clone(),
         settings: SettingsStore::default(),
         backup_root: state.join("backups"),
         port,
-        agent_env: codex_plus_core::gateway::agents::AgentEnv::at(temp.path().join("home")),
     };
     create_provider(
         &ctx.gateway,

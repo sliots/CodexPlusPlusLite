@@ -11,12 +11,10 @@ import { contextEntriesByKind, dedupeContextEntryList, type CodexContextEntries,
 import { MAIN_WINDOW_READY_EVENT, parseTrayRequest, TRAY_REQUEST_EVENT, TRAY_RESULT_EVENT, type TrayRequest, type TrayResult } from "./tray-panel-model";
 import { AppDialogHost, appConfirm } from "./app-dialog";
 import type { Prepared as PreparedCommunityExtension } from "./CommunityExtensionsPanel";
-import { GatewayNavContext, getGatewayState, publishGatewayPayload, subscribeGatewayState } from "./gateway-store";
+import { GatewayNavContext, publishGatewayPayload } from "./gateway-store";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
-import { SessionsView, sessionDeleteSucceeded } from "./AgentSessions";
 import { draftFromBinding, bindingFromDraft, maskAccountName, validateDraft, type GatewayPayload, type GatewayResult } from "./gateway-model";
 import type { NativeAuthResult } from "./native-auth-model";
-import { SessionAgentTabs, type SessionTab } from "./SessionAgentTabs";
 import { UsageTabs, onOpenRequestLog, type RequestLogFocus } from "./UsageTabs";
 import { LocalServiceTabs } from "./LocalServiceTabs";
 import { agentTabGroups, pageVisibleForTool } from "./page-groups";
@@ -28,15 +26,14 @@ import { CodexLaunchButton, type CodexLaunchState } from "./CodexLaunchButton";
 import { OnboardingSetup } from "./OnboardingSetup";
 import { hasCodexEnhancements } from "./onboarding-setup-model";
 import { markSetupSeen, resolveSetupAutoOpen, saveSetupState, setupAutoOpenPossible, setupCardNeeded } from "./onboarding-setup-store";
-import { AgentConfigDialog, OpenAgentConfig, type ConfigTarget } from "./AgentConfigEditor";
+import { OpenAgentConfig } from "./AgentConfigEditor";
 import { AgentDisconnectDialog } from "./AgentDisconnectDialog";
 import { TOUR_STORAGE_KEY, TOUR_VERSION } from "./onboarding-model";
 import "./ToolPages.css";
 import { BACKEND_SETTINGS_CHANGED_EVENT } from "./settings-events";
-import type { ExtensionHost } from "./extension-host-model";
 import { McpPage } from "./ManagementPages";
 import { ProjectSessionPage } from "./ProjectSessionPage";
-import { sameLocalSessionFilter, type ListSourceGroupSessionsRequest, type LocalSessionFilter, type SessionSourceRule } from "./management-model";
+import { sessionDeleteSucceeded, sameLocalSessionFilter, type ListSourceGroupSessionsRequest, type LocalSessionFilter, type SessionSourceRule } from "./management-model";
 import { managerNavigationDestination, type ManagerNavigationIntent } from "./enhancement-navigation";
 import { shouldBackfillRelayProfileBeforeSwitch } from "./relay-live-files";
 import {
@@ -64,7 +61,6 @@ import type {
   AutoTakeoverResult,
   BackendSettings,
   CcsProvidersResult,
-  ClaudeLocalStatus,
   CommandResult,
   DiagnosticsResult,
   EnvConflict,
@@ -103,8 +99,6 @@ import type {
 } from "./app-types";
 import {
   CODEX_GATEWAY_RELAY_ID,
-  claudeLocalizationMemo,
-  claudeLocalMemo,
   contextEntriesFromSettings,
   contextSelectionForAllEntries,
   defaultSettings,
@@ -121,12 +115,10 @@ import {
   agentHomeRoute,
   agentRoutes,
   customizeRoutes,
-  expandSidebarTools,
   gatewayNavigationRoutes,
   gatewayRouteByTab,
   gatewayTabByRoute,
   globalNavigationRoutes,
-  hiddenSidebarTools,
   isKnownRoute,
   lastAgentRoute,
   managementNavigationRoutes,
@@ -138,13 +130,10 @@ import {
   type RouteTarget,
   routeTitle,
   routeTool,
-  safeReturnRoute,
   settingsModeRoutes,
   isLocalServiceRoute,
   type ToolId,
-  visibleActiveTool,
 } from "./routes";
-import { filterVisibleSessionAgents, filterVisibleSidebarTools, normalizeHiddenSidebarAgents, resolveVisibleSessionTab } from "./sidebar-agents";
 import { HomeScreen } from "./HomeScreen";
 import {
   LiveConflictDialog,
@@ -159,12 +148,9 @@ import { PageErrorBoundary } from "./page-error-boundary";
 
 // 不常用的页面按需加载（首页、侧栏、Codex 连接 / 会话 / MCP 等常用页仍随主界面一起加载）。
 const GatewayPage = lazyNamed(() => import("./GatewayPage"), "GatewayPage");
-const ClaudeProviders = lazyNamed(() => import("./ClaudeProviders"), "ClaudeProviders");
 const HubOverview = lazyNamed(() => import("./HubOverview"), "HubOverview");
 const SkillsPage = lazyNamed(() => import("./SkillsPage"), "SkillsPage");
-const ComputerUsePage = lazyNamed(() => import("./ComputerUsePage"), "ComputerUsePage");
 const PluginMarketScreen = lazyNamed(() => import("./PluginMarketScreen"), "PluginMarketScreen");
-const ClaudeLocalizationScreen = lazyNamed(() => import("./ClaudeDesktopPage"), "ClaudeLocalizationScreen");
 const UserScriptsScreen = lazyNamed(() => import("./ExtensionsPage"), "UserScriptsScreen");
 const EnhanceScreen = lazyNamed(() => import("./ExtensionsPage"), "EnhanceScreen");
 const ExtensionManagerPanel = lazyNamed(() => import("./ExtensionManagerPanel"), "ExtensionManagerPanel");
@@ -361,7 +347,6 @@ const FOCUS_REFRESH_MIN_INTERVAL_MS = 5_000;
 const codexRunningPollMs = 5_000;
 
 export function App() {
-  const [configTarget, setConfigTarget] = useState<ConfigTarget | null>(null);
   const language = useSyncExternalStore(subscribeLanguage, getLanguage, getLanguage);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => loadThemePreference());
   const [systemDark, setSystemDark] = useState(() => systemPrefersDark());
@@ -424,8 +409,6 @@ export function App() {
   /** 断开本地服务成功后要切到的直连供应商：经本地服务时在列表里点了某个直连供应商的「使用」。 */
   const legacyDisconnectThen = useRef<string | null>(null);
   const [addDirectProviderRequested, setAddDirectProviderRequested] = useState(false);
-  /** 从 Claude「供应商」点「在 Codex 里编辑」跳过来时，打开对应的直连供应商编辑页。 */
-  const [editCodexRelayId, setEditCodexRelayId] = useState<string | null>(null);
   // 外部改设置时要拿「上次读到的设置」与当前编辑比对，监听回调里读这个 ref 拿最新值。
   const settingsRef = useRef<SettingsResult | null>(null);
   settingsRef.current = settings;
@@ -470,12 +453,7 @@ export function App() {
     try { window.localStorage.setItem(TOUR_STORAGE_KEY, String(TOUR_VERSION)); } catch { /* 存不了就只影响本次 */ }
     setTourOpen(false);
   }, []);
-  // 「会话」页默认看所有 Agent；切到 Codex 页签才是带删除 / 归档 / 修复的完整会话管理。
-  // 会话页默认看 Codex 的完整会话管理（删除、归档、移动、撤销都在这里）。
-  const [sessionTab, setSessionTab] = useState<SessionTab>("codex");
   const [recoveryRefreshRequest, setRecoveryRefreshRequest] = useState(0);
-  /** 请求日志打开时的 Agent 过滤（从别的页面带着 Agent 跳过去时设置，用一次就清掉）。 */
-  const [requestLogAgentFilter, setRequestLogAgentFilter] = useState<"all" | "codex" | "claude" | "grok">("all");
   const [requestLogFocus, setRequestLogFocus] = useState<RequestLogFocus>({});
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -501,14 +479,10 @@ export function App() {
   const overviewRequestSequence = useRef(0);
   const launchPendingRef = useRef(false);
   const [launchPending, setLaunchPending] = useState(false);
-  /** 侧栏 Claude 行的启动键：本地模式状态读一次、动作完成后再读一次（读状态要查进程和钥匙串，不轮询）。 */
-  const [claudeLocalRun, setClaudeLocalRun] = useState<CommandResult<ClaudeLocalStatus> | null>(claudeLocalMemo.status);
-  const [claudeLocalRunBusy, setClaudeLocalRunBusy] = useState(false);
   const [settingsForm, setSettingsForm] = useState<BackendSettings>({ ...defaultSettings });
-  // 左侧 Agent 切换栏的数据源。后端是唯一事实来源，不落 localStorage —— 多窗口
-  // 同时开着时才不会各说各话。
+  // 本地配置决定显示的供应商，Lite 的客户端始终为 Codex。
   const [toolEntries, setToolEntries] = useState<ToolEntry[]>([]);
-  const [activeTool, setActiveTool] = useState<ToolId>("codex");
+  const activeTool = "codex";
   useEffect(() => {
     if (!globalNavigationRoutes.includes(route)) lastAgentRoute.set(activeTool, route);
   }, [route, activeTool]);
@@ -625,49 +599,16 @@ export function App() {
   const refreshTools = async (silent = true) => {
     const result = await run(() => call<ToolsResult>("list_tools"));
     if (result) {
-      setToolEntries(expandSidebarTools((result.tools ?? []).filter((tool) => !hiddenSidebarTools.has(tool.id))));
-      setActiveTool(visibleActiveTool(result.activeTool));
+      setToolEntries((result.tools ?? []).filter((tool) => tool.id === "codex"));
       if (!silent) showResultNotice(t("工具列表"), result, { silentSuccess: true });
     }
     return result;
   };
 
-  /// 切换侧栏聚焦的工具。纯 UI 状态：写回 settings.json 的 `activeTool`，
-  /// 不触发任何供应商配置写入 —— 切工具 ≠ 切供应商。
-  /// 传了 `destination` 就在切换成功后直接落到那一页（侧栏点 Agent 或它的子页面时用）。
   const switchTool = async (toolId: ToolId, destination?: Route) => {
-    if (toolId === activeTool) {
-      if (destination) await navigate(destination, { fromSwitch: true });
-      // 通用页面占据整个右侧，点击当前 Agent 也要能回到它的工作区。
-      else if (globalNavigationRoutes.includes(route)) await navigate(agentEntryRoute(toolId), { fromSwitch: true });
-      return;
-    }
-    const target = toolEntries.find((tool) => tool.id === toolId);
-    if (target && !target.switchable) {
-      showNotice(t("该工具暂不可切换"), tf("{0} 的供应商配置还没接入，切过去只会显示空列表。", [target.name]), "failed");
-      return;
-    }
-    setActiveTool(toolId);
-    const next = { ...settingsForm, activeTool: toolId };
-    setSettingsForm(next);
-    // 供应商页是跟着工具走的，切工具后如果当前页不属于新工具就跳到它自己的页。
-    // 设置页也只属于 Codex，同样按这条规则跳走。
-    const currentRoute = routes.find((candidate) => candidate.id === route);
-    if (!pageVisibleForTool(currentRoute, toolId)) {
-      setRoute(agentHomeRoute[toolId] ?? "relay");
-    }
-    const result = await run(() => call<SettingsResult>("save_settings", { settings: next }));
-    if (result) {
-      setSettings(result);
-      setSettingsForm(normalizeSettings(result.settings));
-      // 先保存 Agent 选择，再离开通用页；失败时保留原页面与布局。
-      if (destination) await navigate(destination, { fromSwitch: true });
-      else if (globalNavigationRoutes.includes(route)) await navigate(agentEntryRoute(toolId), { fromSwitch: true });
-    } else {
-      // 写盘失败就回滚 UI，别让侧栏显示一个没保存的状态。
-      setActiveTool(activeTool);
-      void refreshSettings(true);
-    }
+    if (toolId !== "codex") return;
+    if (destination) await navigate(destination);
+    else if (globalNavigationRoutes.includes(route)) await navigate(agentEntryRoute(toolId));
   };
 
   const refreshOverview = async (silent = false) => {
@@ -688,7 +629,7 @@ export function App() {
     }
   };
 
-  // Computer Use 和 Claude 增强页的开关、「启动引导出现过」的记号由后端单独写进 settings.json：只合并这些键和版本号，
+  // Computer Use 的开关、「启动引导出现过」的记号由后端单独写进 settings.json：只合并这些键和版本号，
   // 别处没保存的草稿保持不动；否则表单里的旧版本号会让之后的保存全部报冲突（#2937）。
   useEffect(() => {
     const sync = async () => {
@@ -699,10 +640,6 @@ export function App() {
       setSettingsForm((current) => {
         const merged: Record<string, unknown> = { ...current, revision: fresh.revision };
         for (const key of [
-          "computerUseMode", "computerUseApproval", "computerUsePip",
-          "claudeAppVoiceInput", "claudeAppLocalization", "claudeAppExtensions", "claudeAppComputerUse", "claudeAppBashTimeout", "claudeDesktopLocal",
-          // Claude 自动接管的开关也是后端单独写的（set_claude_auto_takeover）。
-          "claudeAppAutoTakeover",
           // 「启动引导出现过」的记号也要带上：表单留着旧值，下一次整份保存会把刚记下的写回去。
           "managerAgentFocus",
           "nativeAuthSelection",
@@ -724,7 +661,6 @@ export function App() {
       const normalized = normalizeSettings(result.settings);
       setSettingsForm(normalized);
       // 侧栏聚焦的工具以后端存的为准，避免刷新后跳回 codex。
-      setActiveTool(visibleActiveTool(normalized.activeTool));
       setLaunchForm((current) => ({
         ...current,
         appPath: current.appPath || result.settings.codexAppPath || "",
@@ -778,23 +714,13 @@ export function App() {
     }
   };
 
-  const setUserScriptsEnabled = async (enabled: boolean, host: ExtensionHost = "codex") => {
-    const result = await run(() => call<SettingsResult>("set_user_scripts_enabled", { enabled, ...(host === "claude" ? { host } : {}) }));
+  const setUserScriptsEnabled = async (enabled: boolean) => {
+    const result = await run(() => call<SettingsResult>("set_user_scripts_enabled", { enabled }));
     if (!result) return;
     setSettings(result);
     setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
-    if (host === "claude" && isSuccessStatus(result.status)) {
-      setSettingsForm((current) => ({
-        ...current,
-        revision: result.settings.revision,
-        claudeAppExtensions: result.settings.claudeAppExtensions,
-      }));
-      if (claudeLocalizationMemo.status) {
-        claudeLocalizationMemo.status = { ...claudeLocalizationMemo.status, extensions: result.user_scripts?.claude_enabled === true };
-      }
-    }
     showResultNotice(t("本地拓展"), result);
-    if (isSuccessStatus(result.status) && host === "codex") await reloadUserScripts();
+    if (isSuccessStatus(result.status)) await reloadUserScripts();
   };
 
   const setUserScriptsSkipNextStart = async (skip: boolean) => {
@@ -824,12 +750,12 @@ export function App() {
   const showExtensionNotice = (title: string, message: string) => showNotice(title, message, "ok");
 
   /// 启停单个拓展后热重载，Codex 页面才会真的装上 / 卸下它（与整体开关、保存配置一致）。
-  const setUserScriptEnabled = async (key: string, enabled: boolean, host: ExtensionHost = "codex") => {
-    const result = await run(() => call<SettingsResult>("set_user_script_enabled", { key, enabled, ...(host === "claude" ? { host } : {}) }));
+  const setUserScriptEnabled = async (key: string, enabled: boolean) => {
+    const result = await run(() => call<SettingsResult>("set_user_script_enabled", { key, enabled }));
     if (result) {
       setSettings(result);
       setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
-      if (isSuccessStatus(result.status) && host === "codex") {
+      if (isSuccessStatus(result.status)) {
         const reloadStatus = await reloadUserScripts();
         if (reloadStatus !== "warning") await refreshUserScriptInventory();
       } else {
@@ -1291,31 +1217,16 @@ export function App() {
     return () => { cancelled = true; };
   }, [autoTakeoverOn, route]);
 
-  /** `fromSwitch`：switchTool 切完 Agent 后落页时传；那时闭包里的 activeTool 还是旧的，不能再按它判断归属。 */
-  const navigate = async (target: RouteTarget, { fromSwitch = false }: { fromSwitch?: boolean } = {}) => {
+  const navigate = async (target: RouteTarget) => {
     if (target === "about") setSettingsFocus("app-settings-about");
     setRelayAdvancedOpen(target === "relayEnvironment");
     // 旧的「概览」（托盘、拓展深链还可能传进来）去掉了：回到当前 Agent 上次停的页面或落脚页。
-    // 旧的「共享供应商」页也去掉了：供应商统一在各 Agent 自己的供应商页管理，旧深链按当前 Agent 导向对应页。
+    // 旧的「共享供应商」入口归入 Codex 的供应商页。
     if (target === "gatewayProviders") {
-      if (activeTool === "claude-desktop") {
-        setRoute("claudeDesktopProviders");
-        await loadRouteData("claudeDesktopProviders");
-      } else if (activeTool === "claude") {
-        setRoute("claudeProviders");
-        await loadRouteData("claudeProviders");
-      } else {
-        await switchTool("codex", "relay");
-      }
+      await switchTool("codex", "relay");
       return;
     }
     const next = target === "overview" ? agentEntryRoute(activeTool) : resolveRouteAlias<Route>(target);
-    // 万物皆拓展按 Agent 拆开了：从首页、引导、Codex 插件页跳过去时切到它所属的 Agent，侧栏和页签才对得上。
-    const extensionsOwner = next === "userScripts" ? "codex" : next === "claudeExtensions" ? "claude-desktop" : null;
-    if (extensionsOwner && !fromSwitch && activeTool !== extensionsOwner) {
-      await switchTool(extensionsOwner, next);
-      return;
-    }
     setRoute(next);
     await loadRouteData(next);
   };
@@ -1323,7 +1234,7 @@ export function App() {
   /** 进页面时读它要的数据：互不依赖的一起发出，页面用不到的不读。 */
   const loadRouteData = async (next: Route) => {
     const loads: Promise<unknown>[] = [];
-    const needsSettings: Route[] = ["relay", "sessions", "context", "settings", "agentSettings", "enhance", "userScripts", "claudeExtensions", "pluginMarket", "gateway", "gatewaySettings"];
+    const needsSettings: Route[] = ["relay", "sessions", "context", "settings", "agentSettings", "enhance", "userScripts", "pluginMarket", "gateway", "gatewaySettings"];
     if (needsSettings.includes(next)) loads.push(refreshSettings(true));
     // 回到会话页时停在原来那一页。
     const sessionsOffset = localSessionsRef.current?.offset ?? 0;
@@ -1348,7 +1259,6 @@ export function App() {
         loads.push(refreshLiveContextEntries(true));
         break;
       case "userScripts":
-      case "claudeExtensions":
         loads.push((async () => {
           // 市场和本地清单一起读；清单是最新的本地状态，两个都回来后以它为准。
           const [, inventory] = await Promise.all([refreshScriptMarket(true), refreshUserScriptInventory()]);
@@ -1370,7 +1280,6 @@ export function App() {
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
   useEffect(() => onOpenRequestLog((focus) => {
-    setRequestLogAgentFilter(focus.agent ?? "all");
     setRequestLogFocus(focus);
     void navigateRef.current("requestLog");
   }), []);
@@ -1380,11 +1289,7 @@ export function App() {
       const navigation = await invoke<ManagerNavigationIntent | null>("consume_pending_manager_navigation");
       if (!navigation) return false;
       const destination = managerNavigationDestination(navigation);
-      if (destination.route === "enhance" || destination.route === "pluginMarket" || destination.route === "sessions") {
-        setActiveTool("codex");
-      }
       if (destination.route === "sessions") {
-        setSessionTab("codex");
         setRecoveryRefreshRequest(current => current + 1);
       }
       // 和侧栏点进去走同一条路：会话页的列表等数据也会读。
@@ -2260,7 +2165,6 @@ export function App() {
 
   useEffect(() => {
     // 工具栏只依赖本地配置，不能排在网络请求之后。
-    // 切换语言会重载窗口，串行等待会让三个 Agent 图标长时间消失。
     void refreshTools(true);
     // 本地加载互不依赖，一起发出；设置最先发，要不要自动打开启动引导等它读回来再决定。
     const settingsLoad = refreshSettings(true);
@@ -2343,7 +2247,6 @@ export function App() {
         await switchTool("codex", "relay");
         return { id: request.id, ok: true };
       }
-      if (request.route === "sessions" || request.route === "requestLog") setActiveTool("codex");
       await navigate(request.route);
       return { id: request.id, ok: true };
     }
@@ -3031,64 +2934,8 @@ export function App() {
     onStop: () => void actions.stopCodex(),
     onRestart: () => void actions.restart(),
   };
-  /**
-   * 侧栏 Claude 行的播放键。读一次 claude_local_status（进程 + 证书探测，比较重，不做轮询），
-   * 动作成功后再读一次；失败交给现有的 notice 机制提示。
-   */
-  const refreshClaudeLocalRun = async () => {
-    try {
-      const result = await invoke<CommandResult<ClaudeLocalStatus>>("claude_local_status");
-      if (result.status !== "ok") return;
-      claudeLocalMemo.status = result;
-      setClaudeLocalRun(result);
-    } catch {
-      // 读不到就保持上次状态：按钮照常可点，真正的失败由动作本身报出来。
-    }
-  };
-  const claudeLocalRunAction = async (action: "launch" | "stop") => {
-    if (claudeLocalRunBusy) return;
-    setClaudeLocalRunBusy(true);
-    try {
-      const result = await invoke<CommandResult<ClaudeLocalStatus>>("claude_local_action", { action });
-      if (result.status === "ok") {
-        claudeLocalMemo.status = result;
-        setClaudeLocalRun(result);
-      } else {
-        await actions.showMessage(t("Claude 本地模式"), result.message, "failed");
-        await refreshClaudeLocalRun();
-      }
-    } catch (error) {
-      await actions.showMessage(t("Claude 本地模式"), stringifyError(error), "failed");
-    } finally {
-      setClaudeLocalRunBusy(false);
-    }
-  };
-  useEffect(() => {
-    void refreshClaudeLocalRun();
-    // 只在 App 挂载时探测一次；Claude 本地模式的状态变化由动作和页面自己维护。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const claudeRunStatus = claudeLocalRun?.status === "ok" ? claudeLocalRun : null;
-  /** 代理活着，或者 Claude 还挂在我们的代理端口上：两种情况都算「在跑」，按钮该是停止。 */
-  const claudeAttached = Boolean(claudeRunStatus?.running || claudeRunStatus?.localProcess);
-  const claudeRun = {
-    running: claudeAttached,
-    busy: claudeLocalRunBusy,
-    unavailableReason: !claudeRunStatus
-      ? null
-      : !claudeRunStatus.supported
-        ? t("未检测到支持的 Claude Desktop")
-        : claudeRunStatus.claudeRunning && !claudeAttached
-          ? t("Claude 正在运行，请先完全退出，再从 Codex++ 启动")
-          : claudeRunStatus.config?.enabled && !claudeRunStatus.nodeAvailable
-            ? t("缺少 Node.js，无法启动本地服务")
-            : null,
-    onStart: () => void claudeLocalRunAction("launch"),
-    onStop: () => void claudeLocalRunAction("stop"),
-  };
   // Codex 专属页面提供启动入口。
   const onCodexPage = routeTool(route) === "codex";
-  const activeToolName = toolEntries.find((entry) => entry.id === activeTool)?.name ?? t("当前 Agent");
   // MCP 页的条目：设置里的条目叠上 live config.toml 的启停状态。只在两者变化时重算，免得每次渲染都给 McpPage 一个新数组。
   const mcpPageEntries = useMemo(() => {
     const entries = contextEntriesWithLiveEntries(settingsForm, liveContextEntries);
@@ -3099,36 +2946,6 @@ export function App() {
     () => contextEntriesByKind(contextEntriesWithLiveEntries(settingsForm, liveContextEntries), "plugin"),
     [settingsForm, liveContextEntries],
   );
-  const hiddenSidebarAgents = useMemo(
-    () => normalizeHiddenSidebarAgents(settingsForm.hiddenSidebarAgents),
-    [settingsForm.hiddenSidebarAgents],
-  );
-  const visibleToolEntries = useMemo(
-    () => filterVisibleSidebarTools(toolEntries, hiddenSidebarAgents),
-    [toolEntries, hiddenSidebarAgents],
-  );
-  // 当前选中的 Agent 被用户隐藏时，自动切回第一个可见 Agent；若停在它的专属页且不在设置模式下，回到首页。
-  useEffect(() => {
-    if (!hiddenSidebarAgents.includes(activeTool as never)) return;
-    setActiveTool(visibleActiveTool(activeTool, hiddenSidebarAgents));
-    if (!settingsModeRoutes.has(route) && routeTool(route) === activeTool) {
-      void navigate("home");
-    }
-    // navigate 每次渲染都是新函数，只在隐藏集合或当前工具变化时纠偏。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTool, hiddenSidebarAgents, route]);
-
-  const gatewaySnapshot = useSyncExternalStore(subscribeGatewayState, getGatewayState, getGatewayState);
-  // Grok 已从侧栏固定隐藏：MCP、Skills 与会话页仅在 Grok 已接入本地服务时展示它（#3516）。
-  const grokVisible = Boolean(gatewaySnapshot.payload?.agents?.some((item) => item.agent === "grok" && item.enabled));
-
-  // 会话页当前选中的 Agent 页签被用户隐藏时，回退到第一个可见的 Agent 页签。
-  useEffect(() => {
-    const visibleTabs = filterVisibleSessionAgents(["codex", "claude", "grok"] as const, hiddenSidebarAgents, grokVisible);
-    const nextTab = resolveVisibleSessionTab<SessionTab>(sessionTab, visibleTabs);
-    if (nextTab !== sessionTab) setSessionTab(nextTab);
-  }, [hiddenSidebarAgents, grokVisible, sessionTab]);
-
   // 停在不属于当前 Agent 的页面上：回到当前 Agent 的落脚页。
   useEffect(() => {
     const currentRoute = routes.find((candidate) => candidate.id === route);
@@ -3153,10 +2970,10 @@ export function App() {
   managementNavigationRoutes.forEach((routeId) => pushCommand(routeCommand(routeId, t("全局管理"), () => void navigate(routeId))));
   pushCommand(routeCommand("requestLog", t("全局管理"), () => void navigate("requestLog"), "usage requests"));
   gatewayNavigationRoutes.forEach((routeId) => pushCommand(routeCommand(routeId, t("本地服务"), () => void navigate(routeId), "gateway 网关 本地服务")));
-  for (const tool of visibleToolEntries.filter((entry) => entry.switchable)) {
+  for (const tool of toolEntries.filter((entry) => entry.switchable)) {
     agentRoutes(tool.id).forEach((routeId) => pushCommand(routeCommand(routeId, tool.name, () => void switchTool(tool.id, routeId), tool.id)));
   }
-  // 设置的各个分类（含缓存清理、Computer Use 等设置模式里的页面）都能搜到：「日志」「配置体检」……
+  // 设置的各个分类（含缓存清理、Computer Use 等设置模式里的页面）都能搜到：「日志」「关于」……
   // 网关设置已在「网关」一组里，不重复列。
   const paletteRoutes = new Set(paletteCommands.map((command) => command.id.slice(command.id.indexOf(":") + 1)));
   for (const entry of settingsNavEntries(toolEntries.some((tool) => tool.id === "codex" && tool.switchable))) {
@@ -3234,14 +3051,11 @@ export function App() {
 
   return (
     <GatewayNavContext.Provider value={{ openModelGroups: () => void navigate("gatewayRouting") }}>
-    <OpenAgentConfig.Provider value={target => {
-      if (target.agent === "codex") setRelayCommonOpen(true);
-      else setConfigTarget(target);
-    }}>
+    <OpenAgentConfig.Provider value={() => setRelayCommonOpen(true)}>
     <div className={`shell ${theme}`}>
       <AppSidebar
         setupSlotRef={setSetupSlot}
-        tools={visibleToolEntries}
+        tools={toolEntries}
         activeTool={activeTool}
         route={route}
         theme={theme}
@@ -3259,9 +3073,8 @@ export function App() {
           // 设置页里切分类只换显示的卡片，不再整页重读；各分类的数据在显示时读（见下方 effect）。
           if (next !== route) void navigate(next);
         }}
-        onExitSettings={() => void navigate(safeReturnRoute(lastMainRoute.current, hiddenSidebarAgents))}
+        onExitSettings={() => void navigate(lastMainRoute.current)}
         codexRun={codexRun}
-        claudeRun={claudeRun}
       />
       <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} open={paletteOpen} />
       {onboardingSetup}
@@ -3333,7 +3146,7 @@ export function App() {
               <h1 title={route === "extension" ? undefined : routeSubtitle(navAliasRoute[route] ?? route)}>{pageTitle}</h1>
             </div>
             <div className="topbar-actions">
-              {/* data-topbar-actions：页面级操作的挂载点（TopbarActions / PageHeader），Claude 页把原版启动按钮 portal 进来。 */}
+              {/* 页面级操作的挂载点。 */}
               <div className="topbar-page-actions" data-topbar-actions />
               {/* 「启动 / 重启 Codex」：只在 Codex 的页面里放在标题右侧（#2744 / #2745）；
                   其它页面靠侧栏 Codex 行常驻的播放键启动，停止也在那里。 */}
@@ -3363,8 +3176,6 @@ export function App() {
             <RelayScreen
               addDirectProviderRequested={addDirectProviderRequested}
               onRequestedProviderOpened={() => setAddDirectProviderRequested(false)}
-              initialEditRelayId={editCodexRelayId}
-              onConsumedEditRelay={() => setEditCodexRelayId(null)}
               settings={settings}
               relayFiles={relayFiles}
               envConflicts={envConflicts}
@@ -3405,47 +3216,11 @@ export function App() {
           ) : null}
           {route === "requestLog" ? (
             <RequestLogScreen
-              initialAgent={requestLogAgentFilter}
               initialFocus={requestLogFocus}
-              onConsumeInitialAgent={() => { setRequestLogAgentFilter("all"); setRequestLogFocus({}); }}
+              onConsumeInitialFocus={() => setRequestLogFocus({})}
             />
           ) : null}
-          {route === "claude" ? (
-            <ClaudeLocalizationScreen
-              notify={actions.showMessage}
-              onNavigate={(next) => void navigate(next)}
-              onLocalStatus={(status) => {
-                // 页面里启动 / 停止后，侧栏 Claude 行的播放键立刻跟着变，不用轮询。
-                claudeLocalMemo.status = status;
-                setClaudeLocalRun((current) => (sameClaudeRunState(current, status) ? current : status));
-              }}
-            />
-          ) : null}
-          {route === "claudePatch" ? <ClaudeLocalizationScreen mode="patch" onNavigate={(next) => void navigate(next)} /> : null}
-          {/* Claude Code 与 Claude Desktop 的独立供应商页：各自管自己的开关、模型组与默认模型。 */}
-          {route === "claudeProviders" || route === "claudeDesktopProviders" ? (
-            <div className="claude-localization-page cx-page">
-              <ClaudeProviders
-                agent={route === "claudeDesktopProviders" ? "claude-desktop" : "claude"}
-                notify={actions.showMessage}
-                onEditCodexProvider={(relayId) => {
-                  setEditCodexRelayId(relayId);
-                  void switchTool("codex", "relay");
-                }}
-                onManageGroups={() => void navigate("gatewayRouting")}
-              />
-            </div>
-          ) : null}
-          {/* Codex 页签是完整的会话管理，其余页签是各 Agent 的会话列表。 */}
-          {route === "sessions" ? <SessionAgentTabs hiddenAgents={hiddenSidebarAgents} onChange={setSessionTab} showGrok={grokVisible} value={sessionTab} /> : null}
-          {route === "sessions" && sessionTab !== "codex" ? (
-            <div className="mg-page gateway-page">
-              <div className="mg-content gw-content">
-                <SessionsView agent={sessionTab} hiddenAgents={hiddenSidebarAgents} notify={actions.showMessage} showGrok={grokVisible} />
-              </div>
-            </div>
-          ) : null}
-          {route === "sessions" && sessionTab === "codex" ? (
+          {route === "sessions" ? (
             <ProjectSessionPage
               sessions={localSessions}
               initialFilter={localSessionFilter.current}
@@ -3483,8 +3258,6 @@ export function App() {
           {route === "context" ? (
             <McpPage
               entries={mcpPageEntries}
-              hiddenAgents={hiddenSidebarAgents}
-              showGrok={grokVisible}
               onSave={(kind, id, body) => actions.applyContextEntry(settingsForm, kind, id, body)}
               onDelete={(entry) => actions.applyContextEntry(settingsForm, entry.kind, entry.id, null)}
               onRefresh={async () => { await Promise.all([actions.refreshLiveContextEntries(), actions.refreshRelayFiles()]); }}
@@ -3497,7 +3270,7 @@ export function App() {
               notify={actions.showMessage}
             />
           ) : null}
-          {route === "skills" ? <SkillsPage hiddenAgents={hiddenSidebarAgents} notify={actions.showMessage} showGrok={grokVisible} /> : null}
+          {route === "skills" ? <SkillsPage notify={actions.showMessage} /> : null}
           {route === "enhance" ? (
             <EnhanceScreen
               dirty={settingsDirty}
@@ -3508,8 +3281,7 @@ export function App() {
               actions={actions}
             />
           ) : null}
-          {route === "userScripts" ? <UserScriptsScreen host="codex" settings={settings} market={scriptMarket} onOpenRescue={() => void navigate("enhance")} onOpenPluginMarket={() => void switchTool("codex", "pluginMarket")} onOpenClaude={() => void switchTool("claude-desktop", "claude")} actions={actions} managerPages={extensionPages} managerPageConflicts={pageOverrideConflicts} /> : null}
-          {route === "claudeExtensions" ? <UserScriptsScreen host="claude" settings={settings} market={scriptMarket} onOpenRescue={() => void navigate("enhance")} onOpenPluginMarket={() => void switchTool("codex", "pluginMarket")} onOpenClaude={() => void switchTool("claude-desktop", "claude")} actions={actions} managerPages={extensionPages} managerPageConflicts={pageOverrideConflicts} /> : null}
+          {route === "userScripts" ? <UserScriptsScreen settings={settings} market={scriptMarket} onOpenRescue={() => void navigate("enhance")} onOpenPluginMarket={() => void switchTool("codex", "pluginMarket")} actions={actions} managerPages={extensionPages} managerPageConflicts={pageOverrideConflicts} /> : null}
           {route === "pluginMarket" ? (
             <PluginMarketScreen
               configEntries={pluginConfigEntries}
@@ -3521,7 +3293,7 @@ export function App() {
           {route === "home" ? (
             <HomeScreen
               actions={actions}
-              tools={visibleToolEntries}
+              tools={toolEntries}
               codexRunning={codexAppRunning}
               launchPending={launchPending}
               onLaunchCodex={() => void (codexAppRunning ? restart() : launch())}
@@ -3533,7 +3305,6 @@ export function App() {
             />
           ) : null}
           {route === "agentCache" ? <AgentCachePanel /> : null}
-          {route === "computerUse" ? <ComputerUsePage /> : null}
           {route === "hub" ? (
             <HubOverview
               codex={{ running: codexAppRunning, providerName: toolEntries.find((entry) => entry.id === "codex")?.activeRelayName ?? null }}
@@ -3567,11 +3338,7 @@ export function App() {
                 if (addDirectProvider) setAddDirectProviderRequested(true);
                 void switchTool("codex", "relay");
               }}
-              onManageProviders={(agent) => {
-                if (agent === "claude-desktop") void switchTool("claude-desktop", "claudeDesktopProviders");
-                else if (agent === "claude") void switchTool("claude", "claudeProviders");
-                else void switchTool("codex", "relay");
-              }}
+              onManageProviders={() => void switchTool("codex", "relay")}
               onTabChange={(tab) => void navigate(gatewayRouteByTab[tab])}
               tab={gatewayTabByRoute[route]}
             />
@@ -3605,7 +3372,7 @@ export function App() {
           {route === "settings" ? (
             // 设置与关于合在一页：左侧分类目录，右侧限宽。
             <div className="settings-page app-settings-page">
-              {/* 一个分类一页：只渲染侧栏选中分类的卡片，日志、诊断、配置体检也只在显示时才读。 */}
+              {/* 一个分类一页：只渲染侧栏选中分类的卡片，日志、诊断也只在显示时才读。 */}
               <div className="sectioned-body">
                 <AppSettingsFocus focus={settingsFocus} onDone={() => setSettingsFocus(null)} />
                 <GlobalSettingsScreen
@@ -3615,11 +3382,11 @@ export function App() {
                     setSetupRun((run) => run + 1);
                     setSetupOpen(true);
                     setWizardOpen(true);
-                    void navigate(safeReturnRoute(lastMainRoute.current, hiddenSidebarAgents));
+                    void navigate(lastMainRoute.current);
                   }}
                   onOpenTour={() => {
                     // 导览高亮的是主侧栏里的入口，设置模式的侧栏里没有：先回到进设置前的页面再开始，点了马上能看到。
-                    void navigate(safeReturnRoute(lastMainRoute.current, hiddenSidebarAgents));
+                    void navigate(lastMainRoute.current);
                     setTourOpen(true);
                   }}
                   dirty={settingsDirty}
@@ -3657,7 +3424,6 @@ export function App() {
         />
       ) : null}
       <AppDialogHost />
-      {configTarget ? <AgentConfigDialog key={configTarget.agent} {...configTarget} onClose={() => setConfigTarget(null)} /> : null}
       {liveConflictDialog ? (
         <LiveConflictDialog
           profileName={liveConflictDialog.profileName}
@@ -3710,20 +3476,6 @@ function formatMarketUpdatedAt(value: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/**
- * 侧栏 Claude 行的播放键只看这几位；页面每 3 秒会刷新一次状态，其余字段变了不必让整个 App 重渲染。
- */
-function sameClaudeRunState(
-  current: CommandResult<ClaudeLocalStatus> | null,
-  next: CommandResult<ClaudeLocalStatus>,
-): boolean {
-  if (!current || current.status !== next.status) return false;
-  return current.running === next.running
-    && current.claudeRunning === next.claudeRunning
-    && current.supported === next.supported
-    && current.nodeAvailable === next.nodeAvailable
-    && current.config?.enabled === next.config?.enabled;
-}
 /** 某张设置卡片所在的分类（深链「滚到关于」之类）。 */
 function settingsSectionsFor(sectionId: string): string[] {
   const entry = settingsNavEntries(true).find((candidate) => candidate.sections?.includes(sectionId));

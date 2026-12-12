@@ -1,46 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bodyEnabledState, editedEnabledState, mcpCount, mcpOn, mcpPresent, mergeMcpRows } from "./agent-mcp-model.ts";
+import { bodyEnabledState, editedEnabledState, mcpCount, mcpOn, MCP_AGENTS, mergeMcpRows } from "./agent-mcp-model.ts";
 import { readAppSource } from "./app-source.test-helper.ts";
 
 const entry = (id: string, enabled = true, tomlBody = `command = "${id}"\n`) => ({ id, enabled, tomlBody });
 
-test("按名称合并三家，Codex 的顺序在前，其余按名称排", () => {
-  const rows = mergeMcpRows([entry("zeta"), entry("alpha")], { claude: [entry("alpha"), entry("beta")], grok: [entry("gamma")] });
-  assert.deepEqual(rows.map((row) => row.id), ["zeta", "alpha", "beta", "gamma"]);
-  const alpha = rows.find((row) => row.id === "alpha")!;
-  assert.deepEqual(mcpPresent(alpha), ["codex", "claude"]);
-});
-
-test("展示用表体优先取 Codex，其次 Claude、Grok", () => {
-  const rows = mergeMcpRows([], { claude: [entry("x", true, "url = \"https://c\"\n")], grok: [entry("x", true, "url = \"https://g\"\n")] });
-  assert.equal(rows[0].body, "url = \"https://c\"\n");
-});
-
-test("停用的条目算「在」但不算「在用」，计数只数在用的", () => {
-  const rows = mergeMcpRows([entry("a", false), entry("b")], { grok: [entry("a", false)] });
-  const a = rows.find((row) => row.id === "a")!;
-  assert.equal(mcpOn(a, "codex"), false);
-  assert.deepEqual(mcpPresent(a), ["codex", "grok"]);
-  assert.equal(mcpCount(rows, "codex"), 1);
-  assert.equal(mcpCount(rows, "claude"), 0);
-});
-
-test("MCP 页按 Agent 三列管理，Claude / Grok 走后端命令且命令已注册", async () => {
-  const { readFileSync } = await import("node:fs");
-  const page = readFileSync(new URL("./ManagementPages.tsx", import.meta.url), "utf8");
-  const lib = readFileSync(new URL("../src-tauri/src/lib.rs", import.meta.url), "utf8");
-  // MCP 页每个 Agent 一列（按通用设置里的隐藏 Agent 过滤），Skill 一类条目只有 Codex 一列。
-  assert.match(page, /filterVisibleMcpAgents\(kind === "mcp" \? MCP_AGENTS : \["codex"\], hiddenAgents, showGrok\)/);
-  // 各 Agent 的配置并行读取，读完之前页面显示读取中而不是「还没有 MCP 服务器」。
-  assert.match(page, /const results = await Promise\.all\(targets\.map\(/);
-  // 读取中是和列表行一样高的占位，不是一行文字（数据到了高度不跳）。
-  assert.match(page, /kind === "mcp" && agentsLoading\n?\s*\? <CxLoading label=\{t\("正在读取各 Agent 的 MCP 配置…"\)\} \/>/);
-  // 删除确认用危险样式，不用品牌主色。
-  assert.match(page, /<Action danger disabled=\{busy\}[\s\S]*?>\{t\("确认删除"\)\}<\/Action>/);
-  assert.match(page, /invoke<Result & \{ config\?: AgentMcpConfig; backupPath\?: string \}>\("save_agent_mcp"/);
-  assert.match(page, /const base = enabledBody\(body, true\);/, "编辑时先统一成启用，避免写到 Claude 被当成移除");
-  for (const command of ["agent_mcp_commands::load_agent_mcp", "agent_mcp_commands::save_agent_mcp"]) assert.ok(lib.includes(command), command);
+test("MCP 只管理 Codex 条目，保持原有顺序和表体", () => {
+  assert.deepEqual(MCP_AGENTS, ["codex"]);
+  const entries = [entry("z"), entry("b", false), entry("a")];
+  const rows = mergeMcpRows(entries);
+  assert.deepEqual(rows.map((row) => row.id), ["z", "b", "a"]);
+  assert.deepEqual(rows.map((row) => row.body), entries.map((item) => item.tomlBody));
+  assert.deepEqual(rows[1].byAgent, { codex: entries[1] });
+  assert.equal(mcpOn(rows[1], "codex"), false);
+  assert.equal(mcpOn(rows[0], "codex"), true);
+  assert.equal(mcpCount(rows, "codex"), 2);
+  assert.deepEqual(mergeMcpRows([]), []);
 });
 
 test("表体的启停只认根字段，子表里的 enabled 不算", () => {
@@ -64,8 +39,8 @@ test("#3115：编辑器里把插件改成 enabled = false 要生效，没动启�
 test("#3115：保存时 Codex 以编辑器里改过的启停为准，不再一律改回原状态", async () => {
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(new URL("./ManagementPages.tsx", import.meta.url), "utf8");
-  assert.match(page, /const edited = editedEnabledState\(editor\.row\?\.body, body\);/);
-  assert.match(page, /agent === "codex" && edited !== undefined\s*\? enabledBody\(base, edited\)/);
+  assert.match(page, /editedEnabledState\(editor\.row\?\.body, body\) \?\? editor\.row\?\.byAgent\.codex\?\.enabled \?\? true/);
+  assert.match(page, /writeEntry\(id, enabledBody\(body, enabled\)\)/);
 });
 
 test("#3115：「切换时保留」在连接页对直连和网关都可见，不再藏在直连供应商编辑里", async () => {

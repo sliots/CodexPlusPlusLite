@@ -81,6 +81,16 @@ pub struct WaitingCandidate {
     pub remaining: Duration,
 }
 
+/// 网关和 Codex 目录共用同一套模型列表后缀语法。
+pub(super) fn parse_model_list(model_list: &str) -> impl Iterator<Item = (String, Option<u64>)> + '_ {
+    model_list
+        .split(['\r', '\n', ','])
+        .map(str::trim)
+        .filter(|raw| !raw.is_empty())
+        .map(crate::model_suffix::parse_model_suffix)
+        .filter(|(slug, _)| !slug.is_empty())
+}
+
 /// 供应商公布的模型（默认模型 + 模型列表），去掉窗口后缀。
 pub fn relay_models(relay: &RelayProfile) -> Vec<String> {
     let mut models = Vec::new();
@@ -88,7 +98,7 @@ pub fn relay_models(relay: &RelayProfile) -> Vec<String> {
     if !default.trim().is_empty() {
         models.push(default.trim().to_string());
     }
-    for (slug, _) in crate::tools::grok::parse_grok_model_list(&relay.model_list) {
+    for (slug, _) in parse_model_list(&relay.model_list) {
         if !models.contains(&slug) {
             models.push(slug);
         }
@@ -1067,7 +1077,7 @@ pub fn binding_exposed_models(gateway: &GatewaySettings, binding: &AgentBinding)
 }
 
 /// 默认模型或挑选的模型是 `<供应商 id>/<模型>`、这个模型又只有那一家提供时，裸名和带前缀的
-/// 是同一个模型，两份都列出来 Claude Desktop 等客户端的选择器里就重复了（#3296）。
+/// 是同一个模型，两份都列出来会让选择器重复显示（#3296）。
 /// 去掉裸名、留用户选的带前缀那份（裸名照样路由到那一家）；绑定里自己声明过的裸名保留。
 fn drop_bare_duplicates_of_pinned(
     gateway: &GatewaySettings,
@@ -1125,105 +1135,6 @@ fn qualified_catalog_model(
         }
         _ => None,
     }
-}
-
-/// 非 Claude 模型给 Claude Desktop 用的别名前缀。
-///
-/// Claude Desktop 的第三方网关模式在模型列表和发起会话时都会检查模型 id：必须含 claude / opus 等字样，
-/// 且不能含 gpt、grok、codex、gemini 等一长串黑名单字样，带 `claude-` 前缀也不行。
-/// 所以别名用「前缀 + 纯数字」，数字拼不出黑名单里的词；真实名字放在 `display_name` 里给选择器显示。
-pub const CLAUDE_ALIAS_PREFIX: &str = "claude-gw-";
-
-/// 有思考档位的非 Claude 模型给 Claude Desktop 用的别名前缀。
-///
-/// Desktop 的思考等级菜单只给它认识的模型出：网关模式下不读 `/v1/models` 里的档位，
-/// 档位表写死在 app.asar 里，其中 `/^(?:claude-)?(?:fable|mythos)(?:-|$)/` 匹配到的 id
-/// 给 low…max 五档（同 magpie 的 `mythos-magpie-<n>`）。`mythos` 也在它的 tier 白名单里，
-/// 列表过滤同样放行；句中不带 haiku / sonnet / opus，小模型选择不受影响。
-/// 数字部分与 [`CLAUDE_ALIAS_PREFIX`] 的一样，两种别名都能还原，旧会话不断。
-pub const CLAUDE_EFFORT_ALIAS_PREFIX: &str = "mythos-gw-";
-
-fn alias_number(model: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(model.as_bytes());
-    let mut head = [0_u8; 8];
-    head.copy_from_slice(&digest[..8]);
-    format!("{:010}", u64::from_be_bytes(head) % 10_000_000_000)
-}
-
-/// Claude Desktop 选择器里这个模型用的 id：名字里带 claude 的原样，其余换成稳定的数字别名
-/// （同一个模型名永远得到同一个别名，网关重启、池子变化都不影响已选的会话）。
-pub fn claude_alias(model: &str) -> String {
-    if model.to_ascii_lowercase().contains("claude") {
-        return model.to_string();
-    }
-    format!("{CLAUDE_ALIAS_PREFIX}{}", alias_number(model))
-}
-
-/// 同 [`claude_alias`]，但有思考档位的模型用 [`CLAUDE_EFFORT_ALIAS_PREFIX`]，让 Desktop 给它出思考等级菜单。
-pub fn claude_desktop_alias(model: &str, has_effort: bool) -> String {
-    if model.to_ascii_lowercase().contains("claude") || !has_effort {
-        return claude_alias(model);
-    }
-    format!("{CLAUDE_EFFORT_ALIAS_PREFIX}{}", alias_number(model))
-}
-
-/// Claude Desktop 把网关模型标成 1M 上下文的门槛（#3107）。
-///
-/// Desktop 网关模式的 `/v1/models` 发现逻辑（app.asar `[custom-3p] Gateway /v1/models`）只认一个布尔：
-/// 行里 `supports_1m` 是布尔就用它，否则看 `max_input_tokens >= 1e6`；数值本身不保留，
-/// 没有别的档位（256K / 400K 这类窗口无法告诉它）。所以不到 1M 的模型绝不能标 1M，
-/// 否则 Desktop 会把自动压缩推迟到超出上游真实窗口。
-pub const CLAUDE_DESKTOP_1M_WINDOW: u64 = 1_000_000;
-
-/// Claude Desktop `/v1/models` 一行里声明窗口的字段 `(max_input_tokens, supports_1m)`：
-/// 窗口取 [`model_entry_window`]（模型组按最短的那家），达到 [`CLAUDE_DESKTOP_1M_WINDOW`] 才算 1M。
-/// 池里没写窗口时 None，什么都不声明，Desktop 按它自带的 200k。
-///
-/// 标了 1M 的模型 Desktop 会多给一个 `<id>[1m]` 的 1M 选项，id 本身不用加后缀；
-/// 选中后发回来的 `<id>[1m]` 由 [`claude_alias_target`] 剥掉后缀再还原。
-pub fn claude_desktop_window(
-    gateway: &GatewaySettings,
-    binding: &AgentBinding,
-    model: &str,
-) -> Option<(u64, bool)> {
-    let window = model_entry_window(gateway, binding, model)?;
-    Some((window, window >= CLAUDE_DESKTOP_1M_WINDOW))
-}
-
-/// 把 Claude Desktop 发来的别名还原成真实模型名；不是别名、或别名对不上这个绑定的任何模型时 None。
-fn claude_alias_target(
-    gateway: &GatewaySettings,
-    binding: &AgentBinding,
-    requested: &str,
-) -> Option<String> {
-    // Desktop 的 1M 选项 id 是 `<别名>[1m]`（见 [`claude_desktop_window`]）：先剥掉窗口后缀再对别名。
-    let (requested, _) = crate::model_suffix::parse_model_suffix(requested);
-    let digits = [CLAUDE_ALIAS_PREFIX, CLAUDE_EFFORT_ALIAS_PREFIX]
-        .iter()
-        .find_map(|prefix| {
-            requested
-                .get(..prefix.len())
-                .filter(|head| head.eq_ignore_ascii_case(prefix))
-                .map(|_| &requested[prefix.len()..])
-        })?;
-    let (current, _) = crate::model_suffix::parse_model_suffix(binding.model.trim());
-    binding_exposed_models(gateway, binding)
-        .into_iter()
-        .chain(binding.model_selections.iter().map(|selection| selection.model_name()))
-        .chain(
-            binding.default_model_selection.as_ref()
-                .filter(|selection| selection.model_name().eq_ignore_ascii_case(&current))
-                .map(|_| current),
-        )
-        .chain(
-            binding.declared_models().into_iter()
-                .filter(|model| is_disabled_group_model(gateway, model)),
-        )
-        .chain(
-            gateway.groups.iter().filter(|group| group.disabled).map(GatewayGroup::model_id),
-        )
-        .find(|model| alias_number(model) == digits)
 }
 
 /// Codex 起名与线程摘要请求的提示词开头：桌面版首次起名、工作区 Page 起名、语音分叉起名、
@@ -1311,9 +1222,6 @@ fn effective_model_detailed(
     if requested.is_empty() {
         return (default_model.to_string(), false);
     }
-    // Claude Desktop 选的非 Claude 模型带的是数字别名，先还原成真实名字再走下面的规则。
-    let aliased = claude_alias_target(gateway, binding, requested);
-    let requested = aliased.as_deref().unwrap_or(requested);
     // 审批模型（#2703）：codex-auto-review 改发到绑定指定的模型，优先于目录匹配与未知模型策略
     // （池里的 ChatGPT 账号可能把 codex-auto-review 列进模型表，那样会直接落到订阅额度上）。
     if requested == crate::aggregate_catalog::CODEX_AUTO_REVIEW_MODEL {
@@ -2129,44 +2037,6 @@ fn group_counter(group_id: &str, advance: bool) -> u64 {
     value
 }
 
-/// 预览某个绑定和目标模型实际会命中的所有候选供应商（不推进轮换 / 权重进度）。
-/// 若目标模型是带图像输入模型的路由组，也会把图像输入模型的候选一并纳入。
-pub(crate) fn preview_binding_model_relays(
-    gateway: &GatewaySettings,
-    binding: &AgentBinding,
-    requested_model: &str,
-) -> Vec<RelayProfile> {
-    if binding_pool_relays(gateway, binding).is_empty() {
-        return Vec::new();
-    }
-    let default_model = binding_default_model(gateway, binding);
-    let (model, _) = effective_model_detailed(gateway, binding, &default_model, requested_model);
-    let selected = match selected_provider(gateway, binding, &model) {
-        Ok(selected) => selected,
-        Err(_) => return Vec::new(),
-    };
-    if let Some((relay, _)) = selected {
-        return vec![relay.clone()];
-    }
-    if is_disabled_group_model(gateway, &model) {
-        return Vec::new();
-    }
-    let mut relays = expand_model(gateway, binding, &model, 0, &mut Vec::new(), false)
-        .into_iter()
-        .map(|(relay, _)| relay)
-        .collect::<Vec<_>>();
-    if let Some(group) = group_for(gateway, &model)
-        && !group.image_input_model.trim().is_empty()
-    {
-        for (relay, _) in expand_image_input_model(gateway, binding, &group, false) {
-            if !relays.iter().any(|existing| existing.id == relay.id) {
-                relays.push(relay);
-            }
-        }
-    }
-    relays
-}
-
 /// 按绑定解析出本次请求的候选上游。会推进模型组的轮换 / 权重进度和多 Key 的轮询进度。
 pub fn resolve_plan(
     gateway: &GatewaySettings,
@@ -2760,10 +2630,6 @@ mod tests {
         for model in [
             "group/fast".to_string(),
             "GROUP/FAST[1M]".to_string(),
-            claude_alias("group/fast"),
-            claude_desktop_alias("group/fast", true),
-            claude_alias("GROUP/Fast"),
-            claude_desktop_alias("GROUP/Fast", true),
             crate::aggregate_catalog::CODEX_AUTO_REVIEW_MODEL.to_string(),
         ] {
             let error = resolve_plan(&gateway, &ToolId::Claude, &model, None).unwrap_err();
@@ -2834,7 +2700,7 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_default_alias_keeps_the_original_model_identity() {
+    fn unavailable_default_keeps_the_original_model_identity() {
         use crate::gateway::store::DefaultModelSelection;
 
         for recorded in [false, true] {
@@ -2852,11 +2718,8 @@ mod tests {
             }
             gateway.providers.push(provider("native", "DS/deepseek-v4-pro"));
             assert!(!routed(&gateway, "").is_empty());
-            for effort in [false, true] {
-                let alias = claude_desktop_alias("DS/deepseek-v4-pro", effort);
-                let error = resolve_plan(&gateway, &ToolId::Claude, &alias, None).unwrap_err();
-                assert!(error.to_string().contains("冲突"), "{recorded}: {alias}: {error:#}");
-            }
+            let error = resolve_plan(&gateway, &ToolId::Claude, "DS/deepseek-v4-pro", None).unwrap_err();
+            assert!(error.to_string().contains("冲突"), "{recorded}: {error:#}");
         }
     }
 
@@ -2937,114 +2800,6 @@ mod tests {
         // 关掉的供应商不参与；不认识的模型改写成默认模型。
         assert_eq!(routed(&gateway, "off-model")[0].1, "deepseek-v4-pro");
         assert_eq!(routed(&gateway, "claude-opus-5-5")[0].1, "deepseek-v4-pro");
-    }
-
-    /// Claude Desktop 只认 Claude 名字：非 Claude 模型给数字别名，路由时还原成真实模型。
-    #[test]
-    fn claude_aliases_are_stable_digits_and_route_back() {
-        // 带 claude 的名字原样；其余是「前缀 + 10 位数字」，同名永远同一个别名。
-        assert_eq!(claude_alias("claude-opus-5-5"), "claude-opus-5-5");
-        let alias = claude_alias("kimi-k3");
-        let digits = alias.strip_prefix(CLAUDE_ALIAS_PREFIX).unwrap();
-        assert_eq!(digits.len(), 10);
-        assert!(digits.chars().all(|c| c.is_ascii_digit()));
-        assert_eq!(claude_alias("kimi-k3"), alias);
-        assert_ne!(claude_alias("deepseek-v4-pro"), alias);
-
-        let gateway = gateway("deepseek-v4-pro");
-        let binding = gateway.binding(&ToolId::Claude).unwrap().clone();
-        assert_eq!(
-            effective_model(&gateway, &binding, "deepseek-v4-pro", &alias.to_uppercase()),
-            "kimi-k3"
-        );
-        assert_eq!(routed(&gateway, &alias), vec![pair("kimi", "kimi-k3")]);
-        // 模型组也有别名；对不上任何模型的别名按未知模型处理。
-        assert_eq!(
-            routed(&gateway, &claude_alias("group/fast"))[0],
-            pair("ds", "deepseek-v4-flash")
-        );
-        assert_eq!(
-            routed(&gateway, "claude-gw-0000000000")[0].1,
-            "deepseek-v4-pro"
-        );
-    }
-
-    /// #3107：Desktop 只认「是不是 1M」，所以窗口到 1M 才标 1M；256K / 400K 这类只报真实窗口、
-    /// 明确不标 1M。模型组按最短的那家算。
-    #[test]
-    fn desktop_window_marks_1m_only_from_one_million() {
-        let mut gateway = gateway("kimi-k3");
-        let binding = gateway.binding(&ToolId::Claude).unwrap().clone();
-        assert_eq!(claude_desktop_window(&gateway, &binding, "kimi-k3"), None);
-
-        for (window, expected) in [
-            (200_000, false),
-            (400_000, false),
-            (999_999, false),
-            (1_000_000, true),
-            (2_000_000, true),
-        ] {
-            gateway.providers[1]
-                .model_windows
-                .insert("kimi-k3".into(), window);
-            assert_eq!(
-                claude_desktop_window(&gateway, &binding, "kimi-k3"),
-                Some((window, expected)),
-                "{window}"
-            );
-        }
-
-        // 组里一家 1M、一家 400K：按 400K 报，不标 1M。
-        gateway.providers[1]
-            .model_windows
-            .insert("kimi-k3".into(), 1_000_000);
-        gateway.providers[0]
-            .model_windows
-            .insert("deepseek-v4-flash".into(), 400_000);
-        assert_eq!(
-            claude_desktop_window(&gateway, &binding, "group/fast"),
-            Some((400_000, false))
-        );
-    }
-
-    /// #3107：Desktop 给 1M 模型出的 1M 选项 id 是 `<别名>[1m]`，两种别名带后缀都能还原成原模型。
-    #[test]
-    fn desktop_1m_variant_ids_route_back_to_original_model() {
-        let gateway = gateway("deepseek-v4-pro");
-        let binding = gateway.binding(&ToolId::Claude).unwrap().clone();
-        for has_effort in [false, true] {
-            let alias = claude_desktop_alias("kimi-k3", has_effort);
-            for id in [
-                alias.clone(),
-                format!("{alias}[1m]"),
-                format!("{alias}[1M]"),
-            ] {
-                assert_eq!(
-                    effective_model(&gateway, &binding, "deepseek-v4-pro", &id),
-                    "kimi-k3",
-                    "{id}"
-                );
-            }
-        }
-    }
-
-    /// 有思考档位的模型用 mythos-gw- 别名（Desktop 才出思考等级菜单），旧的 claude-gw- 别名仍能还原。
-    #[test]
-    fn effort_aliases_use_mythos_prefix_and_route_back() {
-        assert_eq!(claude_desktop_alias("claude-test-model", true), "claude-test-model");
-        assert_eq!(claude_desktop_alias("kimi-k3", false), claude_alias("kimi-k3"));
-        let alias = claude_desktop_alias("kimi-k3", true);
-        let digits = alias.strip_prefix(CLAUDE_EFFORT_ALIAS_PREFIX).unwrap();
-        let old = claude_alias("kimi-k3");
-        assert_eq!(digits, old.strip_prefix(CLAUDE_ALIAS_PREFIX).unwrap());
-        let gateway = gateway("deepseek-v4-pro");
-        let binding = gateway.binding(&ToolId::Claude).unwrap().clone();
-        for requested in [alias.to_uppercase(), old] {
-            assert_eq!(
-                effective_model(&gateway, &binding, "deepseek-v4-pro", &requested),
-                "kimi-k3"
-            );
-        }
     }
 
     /// #2703：绑定指定了审批模型时，codex-auto-review 改发到它；没指定时行为不变
@@ -4310,9 +4065,7 @@ mod tests {
         assert_eq!(codex, codex_binding_models(&gateway, &binding));
         assert!(codex.iter().any(|model| model == "ds/deepseek-v4-pro"));
         assert!(codex.iter().any(|model| model == "mirror/deepseek-v4-pro"));
-        let claude = crate::gateway::server::exposed_models(&gateway, &ToolId::Claude);
-        assert_eq!(claude, binding_exposed_models(&gateway, &binding));
-        assert!(!claude.iter().any(|model| model == "ds/deepseek-v4-pro"));
+        assert!(crate::gateway::server::exposed_models(&gateway, &ToolId::Claude).is_empty());
     }
 
     #[test]
@@ -4674,14 +4427,8 @@ mod tests {
             .iter()
             .any(|model| model == "ds/deepseek-v4-pro"));
         for agent in [ToolId::Claude, ToolId::Grok] {
-            assert!(crate::gateway::server::exposed_models(&gateway, &agent)
-                .iter()
-                .any(|model| model == "ds/deepseek-v4-pro"));
+            assert!(crate::gateway::server::exposed_models(&gateway, &agent).is_empty());
         }
-        let grok = crate::gateway::apply::grok_gateway_profile(&gateway, binding, 57394);
-        assert!(grok.model_list.lines().any(|model| {
-            crate::model_suffix::parse_model_suffix(model).0 == "ds/deepseek-v4-pro"
-        }));
         assert_eq!(
             routed(&gateway, "ds/deepseek-v4-pro"),
             vec![pair("ds", "deepseek-v4-pro")]

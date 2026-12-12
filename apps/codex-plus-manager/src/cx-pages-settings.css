@@ -365,8 +365,6 @@
   gap: 12px;
   min-width: 0;
 }
-
-/* 隐藏其它 Agent 后只剩一张卡时铺满整行，不在右侧留出大片空白。 */
 :root .shell .home-agent-grid:has(> :only-child) {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -733,36 +731,7 @@
   color: hsl(var(--status-success));
 }
 
-/* ── Computer Use ─────────────────────────────────────────── */
-
-:root .shell .cx-cu-page .cu-content {
-  gap: 16px;
-}
-
-:root .shell .cx-cu-page .cu-content > .cx-section + .cx-section {
-  margin-top: 6px;
-}
-
 /* 拓扑图卡片：去掉描边，和其它卡片同一种底色。 */
-:root .shell .cx-cu-page .cu-flow-card {
-  border: 0;
-  border-radius: var(--cx-radius);
-}
-
-:root .shell .cx-cu-page .cu-custom-add {
-  margin: 0;
-  padding: 12px 14px;
-  border-top: 1px solid hsl(var(--cx-row-divider));
-}
-
-:root .shell .cx-cu-page .cu-custom-add-row > input {
-  height: 30px;
-  font-size: 12.5px;
-}
-
-:root .shell .cx-cu-page .cu-rename-input {
-  height: 26px;
-}
 
 :root .shell .cx-set-note.cx-set-note-inset {
   padding: 12px 14px;
@@ -770,9 +739,6 @@
 }
 
 /* ── Codex 连接（原旧版供应商配置 + 旧版代理设置） ───────────── */
-
-/* 直连供应商行：结构同 CxRow（和「共享」分页、Claude 的供应商页一样），这里只补拖动排序。
-   拖动柄放在行左侧 14px 留白里、悬停或键盘聚焦才出现，不占位，图标和文字与别的列表对齐。 */
 :root .shell .cx-relay-row {
   position: relative;
 }

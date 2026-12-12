@@ -154,7 +154,6 @@
 
     // —— 记忆 / 上下文 / 压缩 ——
     memories: { title: "记忆", description: "跨会话记忆：会话结束后提炼要点，下次带回来。" },
-    external_agent_memory_import: { title: "导入外部 Agent 的记忆", description: "把别的 Agent（如 Claude Code）的记忆导进来。" },
     context_management: { title: "上下文管理", description: "按策略主动整理上下文，而不是只在超限时压缩。" },
     compact_filesystem_context: { title: "精简文件系统上下文", description: "自动压缩上下文中冗长的目录树与文件列表。" },
     current_time_reminder: { title: "当前时间提醒", description: "在上下文里注入当前时间提示，避免模型日期漂移。" },
@@ -811,6 +810,7 @@
       const data = Array.isArray(result?.data) ? result.data : Array.isArray(result) ? result : [];
       for (const raw of data) {
         const feature = codexPlusFeatureLabNormalizeFeature(raw);
+        if (feature?.name === "external_agent_memory_import") continue;
         if (feature && !features.has(feature.name)) features.set(feature.name, feature);
       }
       const next = typeof result?.nextCursor === "string" && result.nextCursor ? result.nextCursor : null;

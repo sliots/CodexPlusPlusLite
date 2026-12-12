@@ -138,7 +138,6 @@ fn discover_roots(home: &Path, codex: &Path) -> Result<Vec<CacheRoot>> {
         home.join(".codex-session-delete/updates"),
         true,
     );
-    add("Claude", "cache", home.join(".claude/cache"), true);
 
     #[cfg(target_os = "macos")]
     {
@@ -146,41 +145,15 @@ fn discover_roots(home: &Path, codex: &Path) -> Result<Vec<CacheRoot>> {
             ("Codex", "Codex"),
             ("Codex", "com.openai.codex"),
             ("Codex++", "com.bigpizzav3.codexplusplus.current-build"),
-            ("Claude", "com.anthropic.claudefordesktop"),
-            ("Claude", "local.claudecodecn.claude"),
-            ("Claude", "claude-cli-nodejs"),
         ] {
             add(app, "cache", home.join("Library/Caches").join(name), true);
         }
-        for name in [
-            "com.anthropic.claudefordesktop.ShipIt",
-            "local.claudecodecn.claude.ShipIt",
-        ] {
-            add(
-                "Claude",
-                "update",
-                home.join("Library/Caches").join(name),
-                true,
-            );
-        }
-        for (app, name) in [
-            ("Codex", "com.openai.codex"),
-            ("Claude", "Claude"),
-            ("Claude", "Claude-3p"),
-        ] {
-            add(app, "logs", home.join("Library/Logs").join(name), true);
-        }
+        add("Codex", "logs", home.join("Library/Logs/com.openai.codex"), true);
     }
 
     let mut app_data = Vec::new();
     #[cfg(target_os = "macos")]
-    for (app, name) in [
-        ("Codex", "Codex"),
-        ("Claude", "Claude"),
-        ("Claude", "Claude-3p"),
-    ] {
-        app_data.push((app, home.join("Library/Application Support").join(name)));
-    }
+    app_data.push(("Codex", home.join("Library/Application Support/Codex")));
     #[cfg(target_os = "windows")]
     {
         let roaming = std::env::var_os("APPDATA").map(PathBuf::from);
@@ -188,9 +161,7 @@ fn discover_roots(home: &Path, codex: &Path) -> Result<Vec<CacheRoot>> {
         app_data.extend(windows_app_data(roaming.as_deref(), local.as_deref()));
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    for app in ["Codex", "Claude"] {
-        app_data.push((app, home.join(".config").join(app)));
-    }
+    app_data.push(("Codex", home.join(".config/Codex")));
     for (app, base) in app_data {
         add_app_cache_roots(&mut roots, app, &base, home)?;
     }
@@ -219,9 +190,7 @@ fn discover_roots(home: &Path, codex: &Path) -> Result<Vec<CacheRoot>> {
 fn windows_app_data(roaming: Option<&Path>, local: Option<&Path>) -> Vec<(&'static str, PathBuf)> {
     let mut paths = Vec::new();
     if let Some(roaming) = roaming {
-        for app in ["Codex", "Claude"] {
-            paths.push((app, roaming.join(app)));
-        }
+        paths.push(("Codex", roaming.join("Codex")));
     }
     if let Some(local) = local {
         // 复用启动器支持的官方包身份；不递归搜索 Packages，也不扫描整个 LocalCache。
@@ -708,13 +677,6 @@ fn apps_from_process_names(names: &str) -> BTreeSet<String> {
         {
             running.insert("Codex".into());
         }
-        if name.contains("claude.app/")
-            || name.contains("claude cn.app/")
-            || ["claude", "claude-3p", "claude cn"].contains(&executable)
-            || executable.starts_with("claude helper")
-        {
-            running.insert("Claude".into());
-        }
     }
     running
 }
@@ -1137,7 +1099,7 @@ mod tests {
         let running = apps_from_process_names(
             "/Applications/Codex.app/Contents/MacOS/Codex\nclaude\nCodexPlusPlusManager",
         );
-        assert_eq!(running.len(), 2);
+        assert_eq!(running.iter().map(String::as_str).collect::<Vec<_>>(), ["Codex"]);
         // 管理器自身（Codex++.app / codex-plus-plus.exe）不算 Codex 在运行。
         assert!(apps_from_process_names(
             "/Applications/Codex++.app/Contents/MacOS/CodexPlusPlus\nC:\\Program Files\\Codex++\\codex-plus-plus.exe\ncodex-plus-launcher",

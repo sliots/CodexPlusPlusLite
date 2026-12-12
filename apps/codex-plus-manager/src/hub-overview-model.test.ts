@@ -8,13 +8,11 @@ function payload(): GatewayPayload {
     enabled: true,
     model,
     extraModels: [],
-    claudeRoles: { opus: "", sonnet: "", haiku: "", subagent: "" },
     unknownModel: "mapToDefault" as const,
-    claudeEnableEffort: false,
     token: "t",
   });
   return {
-    gateway: { version: 1, bindings: { claude: binding("deepseek-v4-pro") }, keyPolicy: { mode: "sticky" }, restoreOnExit: true },
+    gateway: { version: 1, bindings: { codex: binding("deepseek-v4-pro") }, keyPolicy: { mode: "sticky" }, restoreOnExit: true },
     port: 63130,
     helperRunning: true,
     pool: [
@@ -24,8 +22,7 @@ function payload(): GatewayPayload {
     ],
     groups: [],
     agents: [
-      { agent: "claude", name: "Claude Code", enabled: true, baseUrl: "", defaultModel: "deepseek-v4-pro", models: [] },
-      { agent: "grok", name: "Grok", enabled: false, baseUrl: "", defaultModel: "", models: [] },
+      { agent: "codex", name: "Codex", enabled: true, baseUrl: "", defaultModel: "deepseek-v4-pro", models: [] },
     ],
     health: {
       keys: [{ relayId: "kimi", keyId: "k1", state: "cooling" }],
@@ -34,7 +31,7 @@ function payload(): GatewayPayload {
     activity: {
       agents: [
         {
-          agent: "claude",
+          agent: "codex",
           requests: 12,
           rerouted: 2,
           errors: 1,
@@ -55,35 +52,32 @@ function payload(): GatewayPayload {
       ],
     },
     codexProviders: [],
-    claudeProviders: [],
-    grokProfiles: [],
   } as GatewayPayload;
 }
 
-test("Codex 走直连排在第一位，其余 Agent 按网关绑定显示", () => {
-  const agents = hubAgents(payload(), { running: true, providerName: "DeepSeek 官方" });
-  assert.deepEqual(agents.map((agent) => agent.id), ["codex", "claude", "grok"]);
+test("没有接入网关的 Codex 显示为直连，旧绑定不生成额外节点", () => {
+  const data = payload();
+  data.agents = [{ ...data.agents[0], agent: "legacy" } as unknown as GatewayPayload["agents"][number]];
+  const agents = hubAgents(data, { running: true, providerName: "DeepSeek 官方" });
+  assert.deepEqual(agents.map((agent) => agent.id), ["codex"]);
   assert.equal(agents[0].direct, true);
   assert.equal(agents[0].detail, "DeepSeek 官方");
-  assert.equal(agents[1].enabled, true);
-  assert.equal(agents[1].requests, 12);
-  assert.equal(agents[1].live, true);
-  assert.equal(agents[2].enabled, false);
-  assert.equal(agents[2].live, false);
 });
 
 test("Codex 接入网关后只画网关节点；在网关列表里但没打开时仍画成直连，不重复", () => {
   const base = payload();
   const codexRow = { agent: "codex", name: "Codex", enabled: true } as (typeof base.agents)[number];
-  const connected = { ...base, agents: [codexRow, ...base.agents] } as GatewayPayload;
+  const connected = base;
   const viaGateway = hubAgents(connected, { running: true, providerName: "DeepSeek 官方" });
-  assert.deepEqual(viaGateway.map((agent) => agent.id), ["codex", "claude", "grok"]);
+  assert.deepEqual(viaGateway.map((agent) => agent.id), ["codex"]);
   assert.equal(viaGateway[0].direct, false);
   assert.equal(viaGateway[0].enabled, true);
+  assert.equal(viaGateway[0].requests, 12);
+  assert.equal(viaGateway[0].live, true);
 
-  const off = { ...base, agents: [{ ...codexRow, enabled: false }, ...base.agents] } as GatewayPayload;
+  const off = { ...base, agents: [{ ...codexRow, enabled: false }] } as GatewayPayload;
   const direct = hubAgents(off, { running: true, providerName: "DeepSeek 官方" });
-  assert.deepEqual(direct.map((agent) => agent.id), ["codex", "claude", "grok"]);
+  assert.deepEqual(direct.map((agent) => agent.id), ["codex"]);
   assert.equal(direct[0].direct, true);
   assert.equal(direct[0].detail, "DeepSeek 官方");
 });
@@ -97,13 +91,13 @@ test("共享供应商只列打开的供应商，带上今日调用量", () => {
   assert.equal(hubProviders(payload(), null)[0].calls, null);
 });
 
-test("连线：直连、未接入、熔断各有自己的样式", () => {
+test("连线分别显示直连、接入与熔断状态", () => {
   const data = payload();
   const links = hubLinks(hubAgents(data, { running: false, providerName: null }), hubProviders(data, new Map([["ds", 40], ["kimi", 10]])));
   const tone = (from: string, to: string) => links.find((link) => link.from === from && link.to === to)?.tone;
-  assert.equal(tone("agent:codex", "hub"), "direct");
-  assert.equal(tone("agent:claude", "hub"), "live");
-  assert.equal(tone("agent:grok", "hub"), "off");
+  assert.equal(tone("agent:codex", "hub"), "live");
+  const direct = hubAgents({ ...data, agents: [] }, { running: false, providerName: null });
+  assert.equal(hubLinks(direct, [])[0].tone, "direct");
   assert.equal(tone("hub", "provider:kimi"), "warn");
   assert.equal(links.find((link) => link.to === "provider:ds")?.weight, 1);
 });
@@ -126,7 +120,7 @@ test("hub 统计与成功率", () => {
 test("最近请求里能展开路由经过的：每个 Agent 最近一次结束、结束时间对得上网关记录的那条", () => {
   const data = payload();
   const record = data.activity!.agents[0].last!;
-  const row = (id: string, timestampMs: number, fields: Record<string, unknown> = {}) => ({ id, agent: "claude", startedAtMs: timestampMs - 1_000, timestampMs, durationMs: 1_000, model: "m", ...fields });
+  const row = (id: string, timestampMs: number, fields: Record<string, unknown> = {}) => ({ id, agent: "codex", startedAtMs: timestampMs - 1_000, timestampMs, durationMs: 1_000, model: "m", ...fields });
   const matched = routeRecordsByEntry(data, [
     row("running", record.finishedAtMs + 9_000, { state: "running" }),
     row("latest", record.finishedAtMs + 1_200),

@@ -37,8 +37,6 @@ function payload(): GatewayPayload {
     health: { keys: [], providers: [] },
     speeds: [{ relayId: "zen", model: "big-pickle-free", ms: 820, samples: 3 }],
     codexProviders: [],
-    claudeProviders: [],
-    grokProfiles: [],
   };
 }
 

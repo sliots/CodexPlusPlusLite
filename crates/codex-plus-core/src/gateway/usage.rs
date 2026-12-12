@@ -214,9 +214,37 @@ impl UsageStore {
         today: &str,
         days: Option<u32>,
         gateway: &GatewaySettings,
+        fallback: impl FnMut() -> Option<std::sync::Arc<crate::model_pricing::PriceCatalog>>,
+    ) -> anyhow::Result<UsageSummary> {
+        Self::summarize(self.load()?, today, days, gateway, fallback)
+    }
+
+    /// 只筛选内存中的明细。旧版小时汇总没有客户端维度，混合记录无法按小时拆分。
+    pub fn codex_summary_with_fallback(
+        &self,
+        today: &str,
+        days: Option<u32>,
+        gateway: &GatewaySettings,
+        fallback: impl FnMut() -> Option<std::sync::Arc<crate::model_pricing::PriceCatalog>>,
+    ) -> anyhow::Result<UsageSummary> {
+        let mut file = self.load()?;
+        for (day, rows) in &mut file.days {
+            let count = rows.len();
+            rows.retain(|row| row.agent.is_empty() || row.agent == "codex");
+            if rows.len() != count {
+                file.hourly.remove(day);
+            }
+        }
+        Self::summarize(file, today, days, gateway, fallback)
+    }
+
+    fn summarize(
+        file: UsageFile,
+        today: &str,
+        days: Option<u32>,
+        gateway: &GatewaySettings,
         mut fallback: impl FnMut() -> Option<std::sync::Arc<crate::model_pricing::PriceCatalog>>,
     ) -> anyhow::Result<UsageSummary> {
-        let file = self.load()?;
         let today_date = Date::parse(today, &Iso8601::DATE)?;
         let first = days.map(|days| {
             today_date.saturating_sub(Duration::days(i64::from(days.saturating_sub(1))))
@@ -984,6 +1012,14 @@ mod tests {
             extra: Default::default(),
             credentials: Default::default(),
         });
+        let before = std::fs::read(&store.path).unwrap();
+        let codex = store.codex_summary_with_fallback(&day, Some(1), &gateway, || None).unwrap();
+        assert_eq!(codex.totals.calls, 2);
+        assert_eq!(codex.totals.input_tokens, 10);
+        assert_eq!(codex.by_agent.len(), 1);
+        assert_eq!(codex.by_agent[0].key, "codex");
+        assert!(codex.hours.unwrap().is_empty(), "不能显示混入其他客户端的小时数据");
+        assert_eq!(std::fs::read(&store.path).unwrap(), before);
         let summary = store.summary(&day, Some(7), &gateway).unwrap();
         assert_eq!(summary.days.len(), 7);
         assert_eq!(summary.days.last().unwrap().date, day);

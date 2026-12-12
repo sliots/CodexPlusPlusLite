@@ -721,38 +721,17 @@ pub struct AutoGroupSettings {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UnknownModelPolicy {
-    /// 改写成绑定的主模型。Claude Code 的后台任务会固定请求 claude-haiku-* 之类的
-    /// 模型名，第三方上游没有，原样转发只会报错。
+    /// 改写成绑定的主模型。
     #[default]
     MapToDefault,
     /// 原样转发。
     Passthrough,
 }
 
-/// Claude Code 的分档模型（opus / sonnet / haiku / 子代理）。空串表示沿用主模型。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClaudeRoleModels {
-    #[serde(default)]
-    pub opus: String,
-    #[serde(default)]
-    pub sonnet: String,
-    #[serde(default)]
-    pub haiku: String,
-    #[serde(default)]
-    pub subagent: String,
-    /// 不认识的字段原样保留。
-    #[serde(flatten)]
-    pub extra: Map<String, Value>,
-}
-
 /// 开启网关前的现场，关闭时据此恢复。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayRestoreState {
-    /// 开启前 Claude Code 正在用的供应商 id（`claude-providers.json` 里）。
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub claude_previous_provider_id: String,
     /// 开启前 Codex 正在用的供应商 id（直连模式 settings.json 里的 `active_relay_id`）。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub codex_previous_relay_id: String,
@@ -812,8 +791,6 @@ pub struct AgentBinding {
     /// 额外暴露给 Agent 的模型（每行一个，可带 `[1M]` 窗口后缀）。
     #[serde(default)]
     pub extra_models: Vec<String>,
-    #[serde(default)]
-    pub claude_roles: ClaudeRoleModels,
     #[serde(default, deserialize_with = "lenient")]
     pub unknown_model: UnknownModelPolicy,
     /// 审批模型（#2703，目前只有 Codex 用）：Codex「替我审批」固定请求 `codex-auto-review`，
@@ -836,12 +813,9 @@ pub struct AgentBinding {
     /// 改发到压缩模型时单独用的推理强度（如 low）；空串表示沿用原请求的推理强度。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub compaction_reasoning_effort: String,
-    /// 写给 Agent 的上下文窗口（Claude Code 的 `CLAUDE_CODE_MAX_CONTEXT_TOKENS`）。
+    /// 绑定的默认上下文窗口。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u64>,
-    /// 非 claude-* 模型名时 Claude Code 默认不发 effort，打开后强制启用。
-    #[serde(default)]
-    pub claude_enable_effort: bool,
     /// 这个 Agent 不使用的池内供应商（「挑选」里取消勾选的）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pool_exclude: Vec<String>,
@@ -867,14 +841,12 @@ impl Default for AgentBinding {
             model_selections: Vec::new(),
             known_models: Default::default(),
             extra_models: Vec::new(),
-            claude_roles: ClaudeRoleModels::default(),
             unknown_model: UnknownModelPolicy::default(),
             auto_review_model: String::new(),
             title_model: String::new(),
             compaction_model: String::new(),
             compaction_reasoning_effort: String::new(),
             context_window: None,
-            claude_enable_effort: false,
             pool_exclude: Vec::new(),
             auto_join_providers: true,
             token: String::new(),
@@ -898,17 +870,10 @@ impl AgentBinding {
             })
     }
 
-    /// 绑定里声明过的模型名（主模型、分档模型、额外模型），去掉窗口后缀、去重保序。
+    /// 绑定里声明过的模型名，去掉窗口后缀、去重保序。
     pub fn declared_models(&self) -> Vec<String> {
         let mut models = Vec::new();
-        let roles = [
-            &self.claude_roles.opus,
-            &self.claude_roles.sonnet,
-            &self.claude_roles.haiku,
-            &self.claude_roles.subagent,
-        ];
         let candidates = std::iter::once(&self.model)
-            .chain(roles)
             .chain(self.extra_models.iter());
         for raw in candidates {
             let (slug, _) = crate::model_suffix::parse_model_suffix(raw.trim());
@@ -961,7 +926,7 @@ impl Default for KeyPolicy {
 pub struct GatewaySettings {
     #[serde(default)]
     pub version: u32,
-    /// 键是 Agent 标识（`claude` / `grok`）。
+    /// 键为客户端标识。Lite 的运行时视图只包含 Codex。
     #[serde(default)]
     pub bindings: BTreeMap<String, AgentBinding>,
     #[serde(default)]
@@ -1010,10 +975,6 @@ pub struct GatewaySettings {
     /// 关掉时名字后面换成看不见的字符：分组脚本照样能分清是哪一家，界面上只显示模型名。
     #[serde(default = "enabled_by_default")]
     pub model_suffix: bool,
-    /// 发现本机已登录的订阅账号（Kiro、Cursor、Gemini CLI 等官方客户端的登录文件）：
-    /// 开着时供应商页提示可以导入。默认关（opt-in）：关着时不读这些登录文件。
-    #[serde(default)]
-    pub local_login_discovery: bool,
     /// Codex 与 Codex++（直连本地代理和网关）之间用 Responses WebSocket（2.7.0 起支持）。
     /// 默认关（opt-in）：握手阶段回 426，Codex 改走 HTTP/SSE，与 2.6 一致。WS 续接依赖上游保留
     /// 连接内状态：第三方中转接受了升级却不保留状态时续接请求会丢推理和上下文（#3175），
@@ -1095,7 +1056,6 @@ impl Default for GatewaySettings {
             lightweight_on_close: false,
             auto_models: true,
             model_suffix: true,
-            local_login_discovery: false,
             responses_websocket: false,
             auto_groups: BTreeMap::new(),
             favorite_models: Vec::new(),
@@ -1113,15 +1073,6 @@ impl Default for GatewaySettings {
     }
 }
 
-/// 路由组记在哪个 Agent 名下：Claude Desktop 完整功能模式用的 `claude-desktop-local` 绑定是内部的，
-/// 用户在界面上看见、编辑的是 `claude-desktop`，两者共用一份路由组。
-pub fn group_owner(agent: &str) -> &str {
-    match agent {
-        "claude-desktop-local" => "claude-desktop",
-        other => other,
-    }
-}
-
 impl GatewaySettings {
     /// 共用的那份路由组（还没单独配置的 Agent 沿用它）。换成某个 Agent 的视角后也还是原来那份。
     pub fn shared_groups(&self) -> &[GatewayGroup] {
@@ -1133,7 +1084,6 @@ impl GatewaySettings {
 
     /// 某个 Agent 的路由组：单独配置过就是它自己的，否则沿用共用的那份（#2972）。
     pub fn groups_for(&self, agent: &str) -> &[GatewayGroup] {
-        let agent = group_owner(agent);
         if let Some(scope) = &self.group_scope
             && scope.agent == agent
         {
@@ -1147,13 +1097,13 @@ impl GatewaySettings {
 
     /// 这个 Agent 有没有单独配置过路由组（没有时沿用共用的那份）。
     pub fn has_own_groups(&self, agent: &str) -> bool {
-        self.agent_groups.contains_key(group_owner(agent))
+        self.agent_groups.contains_key(agent)
     }
 
     /// 换成某个 Agent 的视角：`groups` 换成它的路由组（[`Self::groups_for`]），路由、模型列表、
     /// 模型目录都按这一份算。只读：不能存回 gateway.json。没单独配置过、也没换过视角时原样借用，不复制。
     pub fn for_agent(&self, agent: &ToolId) -> std::borrow::Cow<'_, GatewaySettings> {
-        let name = group_owner(agent.as_str());
+        let name = agent.as_str();
         let unchanged = match &self.group_scope {
             Some(scope) => scope.agent == name,
             None => !self.agent_groups.contains_key(name),
@@ -1167,7 +1117,7 @@ impl GatewaySettings {
 
     /// 同 [`Self::for_agent`]，拿走所有权、不复制（每个请求现读的设置用它）。
     pub fn into_agent_scope(mut self, agent: &ToolId) -> GatewaySettings {
-        let name = group_owner(agent.as_str());
+        let name = agent.as_str();
         match &self.group_scope {
             Some(scope) if scope.agent == name => return self,
             None if !self.agent_groups.contains_key(name) => return self,
@@ -1195,7 +1145,6 @@ impl GatewaySettings {
         match agent.map(str::trim).filter(|agent| !agent.is_empty()) {
             None => &mut self.groups,
             Some(agent) => {
-                let agent = group_owner(agent);
                 let shared = &self.groups;
                 self.agent_groups
                     .entry(agent.to_string())
@@ -1316,13 +1265,12 @@ impl GatewaySettings {
 #[derive(Debug, Clone)]
 pub struct GatewayStore {
     pub path: PathBuf,
+    codex_only: bool,
 }
 
 impl Default for GatewayStore {
     fn default() -> Self {
-        Self {
-            path: Self::default_path(),
-        }
+        Self::codex_at(Self::default_path())
     }
 }
 
@@ -1475,8 +1423,20 @@ impl GatewayStore {
         crate::paths::default_app_state_dir().join(STORE_FILE)
     }
 
+    /// 独立文件的完整格式，供上游配置转换和底层库使用。
     pub fn at(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+        Self { path: path.into(), codex_only: false }
+    }
+
+    /// 桌面应用和 helper 始终使用此视图。旧绑定在反序列化前隔离，
+    /// 防止启动恢复、后台刷新或退出还原触碰其他客户端的配置。
+    pub(super) fn codex_at(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into(), codex_only: true }
+    }
+
+    pub(crate) fn check_agent(&self, agent: &ToolId) -> anyhow::Result<()> {
+        anyhow::ensure!(*agent == ToolId::Codex, "仅支持 Codex 接入本地服务");
+        Ok(())
     }
 
     /// 读状态；文件不存在或为空视作全部关闭。
@@ -1485,14 +1445,14 @@ impl GatewayStore {
     /// 或引用被去掉时顺手写回，id 从此固定。别处正在写这个文件（拿着锁）时不等，交给那次写入一起写。
     /// 文件还不存在时不为此新建（没用过本地服务的不多出一个文件），引用照样现算。
     pub fn load(&self) -> anyhow::Result<GatewaySettings> {
-        let (settings, report) = read_store(&self.path)?;
+        let (settings, report) = read_store(&self.path, self.codex_only)?;
         if report.changed
             && self.path.is_file()
             && let Some(guard) = self.try_lock()
         {
-            let (fresh, report) = read_store(&self.path)?;
+            let (fresh, report) = read_store(&self.path, self.codex_only)?;
             if report.changed {
-                write_store(&self.path, &fresh)?;
+                write_store(&self.path, &fresh, self.codex_only)?;
                 forget_removed(&report);
             }
             drop(guard);
@@ -1503,7 +1463,7 @@ impl GatewayStore {
 
     pub fn save(&self, settings: &GatewaySettings) -> anyhow::Result<()> {
         let _guard = self.lock();
-        write_store(&self.path, settings)
+        write_store(&self.path, settings, self.codex_only)
     }
 
     /// 带锁的读-改-写：同一进程里对同一个文件的 `update` 依次进行，后台任务（检查模型、
@@ -1516,7 +1476,7 @@ impl GatewayStore {
         edit: impl FnOnce(&mut GatewaySettings) -> anyhow::Result<T>,
     ) -> anyhow::Result<(GatewaySettings, T)> {
         let _guard = self.lock();
-        let (before, report) = read_store(&self.path)?;
+        let (before, report) = read_store(&self.path, self.codex_only)?;
         let mut settings = before.clone();
         let value = edit(&mut settings)?;
         let codex = ToolId::Codex.as_str();
@@ -1540,7 +1500,7 @@ impl GatewayStore {
         }
         // 引用同步出的变化（新引用、转换、去掉）也要写回，哪怕这次编辑本身什么都没改。
         if settings != before || report.changed {
-            write_store(&self.path, &settings)?;
+            write_store(&self.path, &settings, self.codex_only)?;
             forget_removed(&report);
         }
         Ok((settings, value))
@@ -1606,16 +1566,16 @@ fn forget_removed(report: &crate::gateway::codex_link::SyncReport) {
     }
 }
 
-/// 读 gateway.json，并按 settings.json 同步 Codex 直连供应商的引用（见 [`crate::gateway::codex_link::sync`]）。
-/// 读 gateway.json 只有这一个入口，所以路由、模型列表、Agent 配置、界面拿到的都是直连供应商的现值。
 thread_local! {
     /// 正在同步直连供应商引用。同步里判断能不能共享时会查官方登录凭据（`officialAccountRef` 指向
     /// 本地服务里的账号），查凭据又要读 gateway.json：这一层嵌套读取不再同步，否则无限递归、栈溢出（#3343）。
     static SYNCING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-fn read_store(path: &Path) -> anyhow::Result<(GatewaySettings, crate::gateway::codex_link::SyncReport)> {
-    let (mut settings, snapshots) = parse_store(path)?;
+/// 读 gateway.json，并按 settings.json 同步 Codex 直连供应商的引用（见 [`crate::gateway::codex_link::sync`]）。
+/// 读 gateway.json 只有这一个入口，所以路由、模型列表、Agent 配置、界面拿到的都是直连供应商的现值。
+fn read_store(path: &Path, codex_only: bool) -> anyhow::Result<(GatewaySettings, crate::gateway::codex_link::SyncReport)> {
+    let (mut settings, snapshots) = parse_store(path, codex_only)?;
     let (mut report, synced) = if SYNCING.with(|syncing| syncing.get()) {
         (Default::default(), false)
     } else {
@@ -1650,7 +1610,7 @@ fn read_store(path: &Path) -> anyhow::Result<(GatewaySettings, crate::gateway::c
 
 /// 解析 gateway.json。引用 Codex 直连供应商的记录里的兼容快照在这里扔掉（见
 /// [`crate::gateway::codex_link::take_snapshots`]），一并返回扔掉前的记录。
-fn parse_store(path: &Path) -> anyhow::Result<(GatewaySettings, BTreeMap<String, Value>)> {
+fn parse_store(path: &Path, codex_only: bool) -> anyhow::Result<(GatewaySettings, BTreeMap<String, Value>)> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -1662,9 +1622,12 @@ fn parse_store(path: &Path) -> anyhow::Result<(GatewaySettings, BTreeMap<String,
         return Ok(Default::default());
     }
     let mut snapshots = BTreeMap::new();
-    let mut settings: GatewaySettings = if text.contains("\"linkedCodexRelay\"") {
+    let mut settings: GatewaySettings = if codex_only || text.contains("\"linkedCodexRelay\"") {
         let mut value: Value =
             serde_json::from_str(&text).with_context(|| format!("无法解析 {}", path.display()))?;
+        if codex_only {
+            isolate_clients(&mut value, None)?;
+        }
         snapshots = crate::gateway::codex_link::take_snapshots(&mut value);
         GatewaySettings::deserialize(&value).with_context(|| format!("无法解析 {}", path.display()))?
     } else {
@@ -1711,7 +1674,44 @@ fn normalize_providers(settings: &mut GatewaySettings) -> bool {
     repaired
 }
 
-fn write_store(path: &Path, settings: &GatewaySettings) -> anyhow::Result<()> {
+/// 读时只保留 Codex。写时拒绝新增其他客户端，把原文件中它们的数据逐项原样带回。
+/// 使用原始 JSON，旧版或未来版的字段不会出现在运行时，也不会因反序列化失败影响 Codex。
+fn isolate_clients(value: &mut Value, previous: Option<&Value>) -> anyhow::Result<()> {
+    let codex = ToolId::Codex.as_str();
+    for key in ["bindings", "agentGroups", "imageModels"] {
+        if let Some(map) = value.get_mut(key).and_then(Value::as_object_mut) {
+            if previous.is_some() {
+                anyhow::ensure!(map.keys().all(|id| id == codex), "仅支持 Codex 接入本地服务");
+            }
+            map.retain(|id, _| id == codex);
+        }
+        if let Some(old) = previous.and_then(|raw| raw.get(key)).and_then(Value::as_object) {
+            for (id, item) in old {
+                if id != codex {
+                    value[key][id] = item.clone();
+                }
+            }
+        }
+    }
+    for key in ["imageKeepUrls", "hideOwnModels"] {
+        if let Some(list) = value.get_mut(key).and_then(Value::as_array_mut) {
+            if previous.is_some() {
+                anyhow::ensure!(list.iter().all(|id| id == codex), "仅支持 Codex 接入本地服务");
+            }
+            list.retain(|id| id == codex);
+        }
+        if let Some(old) = previous.and_then(|raw| raw.get(key)).and_then(Value::as_array) {
+            let mut list = value.get_mut(key).and_then(Value::as_array_mut).map(std::mem::take).unwrap_or_default();
+            list.extend(old.iter().filter(|id| *id != codex).cloned());
+            if !list.is_empty() {
+                value[key] = Value::Array(list);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn write_store(path: &Path, settings: &GatewaySettings, codex_only: bool) -> anyhow::Result<()> {
     if let Some(scope) = &settings.group_scope {
         anyhow::bail!(
             "内部错误：按 Agent（{}）视角换过路由组的网关设置只能读，不能存回 gateway.json",
@@ -1724,11 +1724,14 @@ fn write_store(path: &Path, settings: &GatewaySettings) -> anyhow::Result<()> {
     let existed = path.is_file();
     let mut value = serde_json::to_value(&settings)?;
     // 磁盘上原有的、这一版不认识的取值（供应商配置里的新字段、枚举的新选项）照原样带回去。
-    if let Some(old) = fs::read_to_string(path)
+    let old = fs::read_to_string(path)
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-    {
-        preserve_raw_unknowns(&mut value, &old);
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    if let Some(old) = &old {
+        preserve_raw_unknowns(&mut value, old);
+    }
+    if codex_only {
+        isolate_clients(&mut value, Some(old.as_ref().unwrap_or(&Value::Null)))?;
     }
     // 引用 Codex 直连供应商的：连接资料以 settings.json 为准，这里照旧版格式留一份兼容快照（整份 relay、
     // 窗口、阈值），不认识 `linkedCodexRelay` 的旧版降级后照样能发请求（#3358）；这一版读的时候扔掉不用。
@@ -1918,6 +1921,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lite_isolates_legacy_clients_on_load_update_and_save() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = GatewayStore::codex_at(temp.path().join("gateway.json"));
+        let original = serde_json::json!({
+            "bindings": {
+                "claude": {"enabled":true, "token":"test-only"},
+                "claude-desktop-local": {"enabled":true}, "grok": {"enabled":true},
+                "cursor": {"enabled":true}, "future": {"enabled":"unsupported"}
+            },
+            "agentGroups": {"claude": [{"future": true}]},
+            "imageModels": {"grok": "legacy", "codex": "test/model"},
+            "imageKeepUrls": ["claude", "cursor"], "hideOwnModels": ["grok"]
+        });
+        fs::write(&store.path, serde_json::to_vec(&original).unwrap()).unwrap();
+        let loaded = store.load().unwrap();
+        assert!(!loaded.any_enabled());
+        assert!(loaded.bindings.is_empty() && loaded.agent_groups.is_empty());
+        assert_eq!(loaded.image_models.len(), 1);
+        assert!(loaded.image_keep_urls.is_empty() && loaded.hide_own_models.is_empty());
+        assert!(!serde_json::to_string(&loaded).unwrap().contains("test-only"));
+        store.save(&loaded).unwrap();
+        let (updated, _) = store.update(|settings| {
+            settings.bindings.entry("codex".into()).or_default().enabled = true;
+            Ok(())
+        }).unwrap();
+        assert!(updated.any_enabled());
+        assert_eq!(store.load().unwrap().bindings.len(), 1);
+        assert!(store.update(|settings| {
+            settings.bindings.entry("opencode".into()).or_default().enabled = true;
+            Ok(())
+        }).is_err());
+        let mut disk: Value = serde_json::from_slice(&fs::read(&store.path).unwrap()).unwrap();
+        assert!(disk["bindings"].as_object_mut().unwrap().remove("codex").is_some());
+        for (key, value) in original.as_object().unwrap() {
+            assert_eq!(disk[key], *value, "{key}");
+        }
+    }
+
+    #[test]
     fn legacy_global_image_model_moves_to_codex() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("gateway.json");
@@ -2004,11 +2046,7 @@ mod tests {
     fn declared_models_strip_window_suffix_and_dedupe() {
         let binding = AgentBinding {
             model: "deepseek-v4-pro[1M]".to_string(),
-            extra_models: vec!["deepseek-v4-pro".to_string(), "glm-5.3".to_string()],
-            claude_roles: ClaudeRoleModels {
-                haiku: "deepseek-v4-flash".to_string(),
-                ..ClaudeRoleModels::default()
-            },
+            extra_models: vec!["deepseek-v4-pro".to_string(), "deepseek-v4-flash".to_string(), "glm-5.3".to_string()],
             ..AgentBinding::default()
         };
         assert_eq!(

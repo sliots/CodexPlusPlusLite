@@ -28,7 +28,11 @@ use anyhow::{Context, bail};
 use serde_json::Value;
 
 use crate::ccs_import::CcsImportOrigin;
-use crate::claude_provider_sources::SourceEntry;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceEntry {
+    pub id: String,
+    pub name: String,
+}
 use crate::settings::{BackendSettings, RelayProfile, RelayProtocol};
 
 /// 导入来源记录（`ccs_import_sources`）里 Magpie 的 `kind`。
@@ -61,7 +65,12 @@ pub fn magpie_config_dir() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|dir| dir.is_absolute())
-        .unwrap_or_else(|| crate::computer_use::home_dir().join(".config"))
+        .unwrap_or_else(|| {
+            crate::user_dirs::BaseDirs::new()
+                .map(|dirs| dirs.home_dir().to_path_buf())
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join(".config")
+        })
         .join("magpie")
 }
 

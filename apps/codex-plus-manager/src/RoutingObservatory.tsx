@@ -10,7 +10,7 @@ import { RequestRouteDetails } from "./RequestRouteDetails";
 import { contextPercent, RoutingContext } from "./RoutingContext";
 import { RequestRowMetrics, RoutingExchange, RoutingPath, RoutingTotals } from "./RoutingSnapshot";
 import { groupRoutingRequests, isContextCompaction, requestContext, requestTime, routingSessionKey, selectRoutingRequest } from "./routing-session-model";
-import { openRequestLog, requestLogAgent } from "./UsageTabs";
+import { openRequestLog } from "./UsageTabs";
 import "./RoutingObservatory.css";
 
 const limit = 120;
@@ -112,7 +112,7 @@ export function RecentRouteFeed({ payload }: { payload: GatewayPayload | null })
       } : undefined} />
       <RequestRouteDetails entry={entry} agent={agentName(flowAgent(entry))} hideUsage story
         groupLabel={allGroups(payload).find(group => group.id === entry.route?.groupId)?.name}
-        exchange={<RoutingExchange entry={entry} onUsage={() => openRequestLog({ agent: requestLogAgent(flowAgent(entry)), relayId: entry.relayId || undefined, model: entry.model || undefined, range: "all" })} />} />
+        exchange={<RoutingExchange entry={entry} onUsage={() => openRequestLog({ relayId: entry.relayId || undefined, model: entry.model || undefined, range: "all" })} />} />
       <div className="route-context-target"><RoutingContext entry={entry} requests={timeline} onPick={pick} /></div>
       {live.length > 1 && <div className="route-live-sessions" role="group" aria-label={t("各会话的上下文窗口")}>
         <h4>{t("各会话的上下文窗口")}</h4>

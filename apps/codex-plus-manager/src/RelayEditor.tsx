@@ -1941,22 +1941,6 @@ function RelayProfileEditor({
                 </span>
                 <ToggleVisual />
               </label>
-              <label className="switch-row compact relay-switch-row relay-field-anthropic-impersonate">
-                <input
-                  checked={profile.anthropicImpersonateClaudeCode === true}
-                  onChange={(event) =>
-                    updateDraft({ anthropicImpersonateClaudeCode: event.currentTarget.checked })
-                  }
-                  type="checkbox"
-                />
-                <span>
-                  <strong>{t("模拟 Claude Code 客户端")}</strong>
-                  <small>
-                    {t("伪装 User-Agent、anthropic-beta、x-app，并在系统提示首行注入 Claude Code 身份。仅在网关限制「只能通过 Claude Code 使用」时开启。")}
-                  </small>
-                </span>
-                <ToggleVisual />
-              </label>
               <p className="pf-hint">
                 {t("思考档位跟随 Codex 的 reasoning effort：自动模式下新代模型按等级透传（adaptive + effort），旧代模型折算成 thinking 预算；模型声明 1M 窗口时会自动附上 1m 上下文 beta 头。")}
               </p>

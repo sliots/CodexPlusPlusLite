@@ -318,7 +318,7 @@ test("用量与请求日志并成一页：两个页签各是一条路由，统�
   assert.match(app, /route === "gatewayUsage" \|\| route === "requestLog" \? <UsageTabs onChange=\{\(next\) => void navigate\(next\)\} value=\{route\} \/> : null/);
   assert.match(app, /match: \["gatewayUsage", "requestLog"\]/, "在请求页签时侧栏「用量」也是选中");
   assert.match(app, /useEffect\(\(\) => onOpenRequestLog\(\(focus\) => \{/);
-  assert.match(read("GatewayUsage.tsx"), /onClick=\{\(\) => openRequestLog\(split === "agent"/);
+  assert.match(read("GatewayUsage.tsx"), /onClick=\{\(\) => openRequestLog\(split === "provider"/);
   assert.match(read("GatewayUsage.tsx"), /\{ relayId: group\.key, relayLabel: maskAccountName\(group\.label\), range \}/, "按供应商 id 精确筛，时间段跟着统计页");
   assert.match(read("GatewayUsage.tsx"), /\{ model: group\.key, range \}/);
   assert.match(app, /const args = silent && cursorRef\.current \? \{ \.\.\.filterRef\.current, cursor: cursorRef\.current \} : filterRef\.current;/, "时间段、供应商、模型在后端筛，先截 300 条再筛会漏；自动刷新带游标只读新增");
@@ -364,7 +364,7 @@ test("启动落在首页（赞助商推荐），不落在上次那个 Agent 的�
 test("保存之后才回来的轮询结果作废；新手引导的 Esc 走 Esc 栈", () => {
   const store = read("gateway-store.ts");
   assert.match(store, /generation \+= 1;/, "推新数据时版本加一");
-  assert.match(store, /if \(started === generation\) \{/, "共享数据的轮询丢掉旧答复");
+  assert.match(store, /if \(started === generation\) acceptPayload\(scoped\);/, "共享数据的轮询丢掉旧答复");
   const page = read("GatewayPage.tsx");
   assert.doesNotMatch(page, /invoke<GatewayResult>\("load_gateway"\)/, "本地服务页不再自己读：回前台刷新和路由页轮询都走共享存储（丢旧答复见 gateway-store.test.ts）");
   assert.match(page, /refreshGateway\(\)/);

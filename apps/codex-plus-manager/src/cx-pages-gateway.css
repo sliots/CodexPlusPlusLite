@@ -17,12 +17,6 @@
   overflow: visible;
 }
 
-:root .shell .hub-split-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* 最近请求：卡片里一行一条，行间细线与其它列表一致；最多显示 10 条，不在卡片里再滚动。 */
 :root .shell .hub-page .hub-flow-list {
   max-height: none;
@@ -685,14 +679,6 @@
   font-size: 12.5px;
 }
 
-/* 路由组按 Agent 各自一份（#2972）：顶部一排已接入的 Agent 页签 + 「其它 Agent」下拉。 */
-:root .shell .gw-routing-agents {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
 :root .shell .gw-routing-shared-hint {
   margin: -4px 0 0;
   font-size: 12.5px;
@@ -862,8 +848,6 @@
 :root .shell .gw-agent .gw-set-line-control > .gw-tier-button > svg:last-child {
   margin-left: auto;
 }
-
-/* Claude 的四个档位：控件区可换行。 */
 :root .shell .gw-agent .gw-set-line-tiers .gw-set-line-control {
   flex: 0 1 auto;
   flex-wrap: wrap;
@@ -1127,34 +1111,6 @@
 :root .shell .gw-pool-row:hover .gw-pool-edit,
 :root .shell .gw-pool-row .gw-pool-edit:focus-visible {
   opacity: 1;
-}
-
-/* 发现本机已登录的订阅账号：列表下面一行小字，点开再导入。 */
-:root .shell .gw-local-logins {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-:root .shell .gw-local-logins-line {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-:root .shell .gw-local-logins-toggle {
-  margin: 0 4px;
-}
-
-:root .shell .gw-local-logins-action {
-  margin-left: 4px;
-  color: hsl(var(--foreground));
-}
-
-:root .shell .gw-local-logins-dismiss {
-  width: 22px;
-  height: 22px;
-  color: hsl(var(--muted-foreground));
 }
 
 /* 拖动排序：被拖的那一行浮起来；系统要求减少动态效果时去掉位移动画。 */

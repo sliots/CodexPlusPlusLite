@@ -9,7 +9,7 @@ import "./SkillSourceMatchDrawer.css";
 
 export type LocalSkillVersion = { root: string; path: string; modifiedAtMs: number | null; revision: string | null; comparisonError: string | null; linked: boolean; managed: boolean };
 export type VersionTask = { id: string; mode: "archive" | "enable" | "resolve" | "local"; agent?: string } | { id: string; mode: "export"; backup: string };
-const names: Record<string, string> = { source: "工作源", shared: "共享", codex: "Codex", claude: "Claude Code", grok: "Grok" };
+const names: Record<string, string> = { source: "工作源", shared: "共享", codex: "Codex" };
 
 export function SkillVersionPicker({ task, roots, onRun, onClose }: { task: VersionTask; roots: Record<string, string>; onRun: (action: Record<string, unknown>) => Promise<boolean>; onClose: () => void }) {
   const [versions, setVersions] = useState<LocalSkillVersion[]>([]);

@@ -4,15 +4,13 @@ import { mergeMcpRows } from "./agent-mcp-model.ts";
 import { DEEPSEEK_SERVER_ID, deepseekBodies, deepseekCapabilities, isDeepseekRow } from "./deepseek-tools-model.ts";
 import { readFileSync } from "node:fs";
 
-test("按条目 id 认出 DeepSeek 工具行，收集各 Agent 已有的表体", () => {
+test("按条目 id 认出 DeepSeek 工具行，收集 Codex 已有的表体", () => {
   const body = 'command = "/app/CodexPlusPlus"\nargs = ["--codex-plus-deepseek-mcp"]\n';
-  const rows = mergeMcpRows([{ id: DEEPSEEK_SERVER_ID, tomlBody: `enabled = false\n${body}`, enabled: false }, { id: "fetch", tomlBody: "command = \"uvx\"\n", enabled: true }], {
-    claude: [{ id: DEEPSEEK_SERVER_ID, tomlBody: body, enabled: true }],
-  });
+  const rows = mergeMcpRows([{ id: DEEPSEEK_SERVER_ID, tomlBody: `enabled = false\n${body}`, enabled: false }, { id: "fetch", tomlBody: "command = \"uvx\"\n", enabled: true }]);
   const row = rows.find(isDeepseekRow)!;
   assert.ok(row);
   assert.equal(rows.filter(isDeepseekRow).length, 1);
-  assert.deepEqual(deepseekBodies(row), { codex: `enabled = false\n${body}`, claude: body });
+  assert.deepEqual(deepseekBodies(row), { codex: `enabled = false\n${body}` });
   assert.deepEqual(deepseekBodies(undefined), {});
 });
 

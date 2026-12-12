@@ -1,9 +1,7 @@
-//! Agent 接入的只读诊断：磁盘上的当前配置、helper 状态，以及网关实际见到的流量。
+//! Codex 接入的只读诊断：配置、helper 状态与网关看到的流量。
 //!
-//! 没有流量只能说明尚未验证，不能据此断言 Agent 绕过了网关。配置值只输出脱敏后的地址，
-//! 凭据只返回「相符 / 不相符 / 已由宿主封存」的证据，错误只返回固定分类与 HTTP 状态码。
+//! 没有流量只表示尚未验证。配置值只输出脱敏后的地址，凭据只比较是否匹配。
 
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,19 +10,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::gateway::activity::{ActivitySnapshot, RouteRecord};
-use crate::gateway::agents::files::{self, AgentStash, FileFormat, FileSet};
-use crate::gateway::agents::{self, AgentSpec};
 use crate::gateway::apply::{ApplyContext, CODEX_GATEWAY_RELAY_ID, gateway_base_url};
 use crate::gateway::restore;
 use crate::gateway::store::{AgentBinding, GatewaySettings};
 use crate::tools::ToolId;
 
 const RECENT_TRAFFIC_MS: u64 = 5 * 60 * 1000;
-const MARKER_HOST: &str = "codex-plus-diagnostics.invalid";
-const MARKER_TOKEN: &str = "cpx-diagnostics-placeholder";
-/// Claude Desktop（3P 网关模式）启动时把明文网关凭据交给系统安全存储（Windows DPAPI 等）
-/// 封存，原地写回成这个前缀的密文（#2927）。
-const HOST_SEALED_PREFIX: &str = "__seal";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -105,16 +96,15 @@ impl<'a> Inspection<'a> {
         }
         if !matches!(
             code,
-            "endpoint_match"
-                | "credential_match"
-                | "credential_sealed"
-                | "selection_match"
-                | "managed_config_match"
+            "endpoint_match" | "credential_match" | "selection_match"
         ) {
             self.valid = false;
         }
         self.evidence.push(ConfigEvidence {
-            path: self.ctx.agent_env.display(path),
+            path: crate::user_dirs::BaseDirs::new()
+                .and_then(|dirs| path.strip_prefix(dirs.home_dir()).ok())
+                .map(|rest| format!("~/{}", rest.to_string_lossy().replace('\\', "/")))
+                .unwrap_or_else(|| path.to_string_lossy().into_owned()),
             field: safe_field(field),
             code: code.to_string(),
             endpoint,
@@ -198,12 +188,7 @@ pub fn inspect(
     if let Some(binding) = binding.filter(|_| enabled) {
         match agent {
             ToolId::Codex => codex(&mut config, binding),
-            ToolId::Claude => claude(&mut config, binding),
-            ToolId::Grok => grok(&mut config, binding),
-            _ => match agents::spec(agent.as_str()) {
-                Some(spec) => generic(&mut config, spec, gateway, binding),
-                None => config.add(Path::new(""), "", "unsupported_agent", None, None),
-            },
+            _ => config.add(Path::new(""), "", "unsupported_agent", None, None),
         }
     }
 
@@ -347,464 +332,16 @@ fn codex_expected_root(ctx: &ApplyContext, config: &str) -> String {
     crate::gateway::apply::gateway_base_url_on(&host, ctx.port, &ToolId::Codex)
 }
 
-fn claude(inspection: &mut Inspection<'_>, binding: &AgentBinding) {
-    let path = inspection.ctx.claude.claude_home.join("settings.json");
-    let Some(text) = inspection.read(&path) else {
-        return;
-    };
-    let Ok(value) = files::parse_jsonc(&text) else {
-        inspection.add(&path, "", "config_invalid", None, None);
-        return;
-    };
-    let expected = gateway_base_url(inspection.ctx.port, &ToolId::Claude);
-    inspection.endpoint(
-        &path,
-        "env.ANTHROPIC_BASE_URL",
-        value
-            .pointer("/env/ANTHROPIC_BASE_URL")
-            .and_then(Value::as_str),
-        &expected,
-    );
-    inspection.credential(
-        &path,
-        "env.ANTHROPIC_AUTH_TOKEN",
-        value
-            .pointer("/env/ANTHROPIC_AUTH_TOKEN")
-            .and_then(Value::as_str)
-            == Some(binding.token.as_str()),
-    );
-}
-
-fn grok(inspection: &mut Inspection<'_>, binding: &AgentBinding) {
-    let path = inspection.ctx.grok_home.join("config.toml");
-    let Some(text) = inspection.read(&path) else {
-        return;
-    };
-    let Ok(value) = restore::toml_value(Some(&text)) else {
-        inspection.add(&path, "", "config_invalid", None, None);
-        return;
-    };
-    let selected = value
-        .pointer("/models/default")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let table = value.get("model").and_then(|models| models.get(selected));
-    let expected = format!(
-        "{}/v1",
-        gateway_base_url(inspection.ctx.port, &ToolId::Grok)
-    );
-    inspection.expected_endpoint = expected.clone();
-    inspection.endpoint(
-        &path,
-        "model.<selected>.base_url",
-        table
-            .and_then(|table| table.get("base_url"))
-            .and_then(Value::as_str),
-        &expected,
-    );
-    inspection.credential(
-        &path,
-        "model.<selected>.api_key",
-        table
-            .and_then(|table| table.get("api_key"))
-            .and_then(Value::as_str)
-            == Some(binding.token.as_str()),
-    );
-}
-
-fn generic(
-    inspection: &mut Inspection<'_>,
-    spec: &AgentSpec,
-    gateway: &GatewaySettings,
-    binding: &AgentBinding,
-) {
-    let main = (spec.config_path)(&inspection.ctx.agent_env);
-    inspection.watch(&main);
-    if let Some(saved) =
-        restore::load_stash::<AgentStash>(&agents::connect::stash_path(inspection.ctx, spec.id))
-    {
-        for path in saved.files.keys() {
-            inspection.watch(path);
-        }
-    }
-    let mut wiring = agents::connect::wiring(gateway, binding, spec.id, inspection.ctx.port);
-    let expected_root = wiring.root.clone();
-    wiring.root = format!("http://{MARKER_HOST}/gw/{}", spec.id);
-    wiring.token = MARKER_TOKEN.to_string();
-    // OpenPencil 的写入规格禁止应用运行时修改配置；这里只读投影，不受这个写入保护限制。
-    let env = if spec.id == "openpencil" {
-        inspection.ctx.agent_env.clone().with_var("PATH", "")
-    } else {
-        inspection.ctx.agent_env.clone()
-    };
-    let mut projected = FileSet::new();
-    let projection = (spec.write)(&env, &wiring, &mut projected).and_then(|_| projected.changes());
-    let Ok(changes) = projection else {
-        inspection.add(&main, "", "config_invalid", None, None);
-        return;
-    };
-    let mut fallback = Vec::new();
-    for change in changes {
-        let Some(current) = inspection.read(&change.path) else {
-            continue;
-        };
-        let projected = change.after.as_deref().unwrap_or_default();
-        let values = match change.format {
-            FileFormat::Json => files::parse_jsonc(projected)
-                .ok()
-                .zip(files::parse_jsonc(&current).ok()),
-            FileFormat::Toml => restore::toml_value(Some(projected))
-                .ok()
-                .zip(restore::toml_value(Some(&current)).ok()),
-            FileFormat::Raw => files::parse_jsonc(projected)
-                .ok()
-                .zip(files::parse_jsonc(&current).ok()),
-            _ => None,
-        };
-        if let Some((projected, current)) = values {
-            inspect_values(
-                inspection,
-                &change.path,
-                &projected,
-                Some(&current),
-                &mut Vec::new(),
-                &wiring.root,
-                &expected_root,
-                &binding.token,
-            );
-        } else if change.format == FileFormat::Env {
-            let expected = files::content_value(FileFormat::Env, Some(projected)).ok();
-            let live = files::EnvDoc::parse(&current);
-            if let Some(Value::Object(expected)) = expected {
-                for (key, _) in expected {
-                    let projected = files::EnvDoc::parse(projected)
-                        .get(&key)
-                        .unwrap_or_default();
-                    let actual = live.get(&key);
-                    inspect_scalar(
-                        inspection,
-                        &change.path,
-                        &key,
-                        &projected,
-                        actual.as_deref(),
-                        &wiring.root,
-                        &expected_root,
-                        &binding.token,
-                    );
-                }
-            }
-        } else {
-            fallback.push(change.path);
-        }
-    }
-    // YAML / 自管文本沿用规格自己的结构化读写器作只读投影比较，不扫描注释里的 URL。
-    if !fallback.is_empty() {
-        let wiring = agents::connect::wiring(gateway, binding, spec.id, inspection.ctx.port);
-        let mut set = FileSet::new();
-        let changed = (spec.write)(&env, &wiring, &mut set)
-            .and_then(|_| set.changes())
-            .map(|changes| {
-                changes
-                    .into_iter()
-                    .map(|change| change.path)
-                    .collect::<BTreeSet<_>>()
-            });
-        for path in fallback {
-            let matches = changed
-                .as_ref()
-                .is_ok_and(|changed| !changed.contains(&path));
-            inspection.add(
-                &path,
-                "",
-                if matches {
-                    "managed_config_match"
-                } else {
-                    "managed_config_changed"
-                },
-                None,
-                Some(expected_root.clone()),
-            );
-        }
-    }
-    if inspection.evidence.is_empty() {
-        inspection.add(&main, "", "config_unverified", None, None);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn inspect_values(
-    inspection: &mut Inspection<'_>,
-    path: &Path,
-    projected: &Value,
-    current: Option<&Value>,
-    field: &mut Vec<String>,
-    marker_root: &str,
-    expected_root: &str,
-    token: &str,
-) {
-    match projected {
-        Value::Object(entries) => {
-            for (key, value) in entries {
-                field.push(key.clone());
-                inspect_values(
-                    inspection,
-                    path,
-                    value,
-                    current.and_then(|current| current.get(key)),
-                    field,
-                    marker_root,
-                    expected_root,
-                    token,
-                );
-                field.pop();
-            }
-        }
-        Value::Array(entries) => {
-            for (index, value) in entries.iter().enumerate() {
-                let current = current.and_then(Value::as_array).and_then(|current| {
-                    let identity = ["id", "name", "provider_source_id", "vendor", "providerId"]
-                        .iter()
-                        .find_map(|key| {
-                            value
-                                .get(*key)
-                                .and_then(Value::as_str)
-                                .map(|value| (*key, value))
-                        });
-                    match identity {
-                        Some((key, id)) => current
-                            .iter()
-                            .find(|item| item.get(key).and_then(Value::as_str) == Some(id)),
-                        None => current.get(index),
-                    }
-                });
-                field.push(index.to_string());
-                inspect_values(
-                    inspection,
-                    path,
-                    value,
-                    current,
-                    field,
-                    marker_root,
-                    expected_root,
-                    token,
-                );
-                field.pop();
-            }
-        }
-        Value::String(projected) => inspect_scalar(
-            inspection,
-            path,
-            &field.join("."),
-            projected,
-            current.and_then(Value::as_str),
-            marker_root,
-            expected_root,
-            token,
-        ),
-        _ => {}
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn inspect_scalar(
-    inspection: &mut Inspection<'_>,
-    path: &Path,
-    field: &str,
-    projected: &str,
-    current: Option<&str>,
-    marker_root: &str,
-    expected_root: &str,
-    token: &str,
-) {
-    if projected.starts_with(marker_root) {
-        let expected = projected.replacen(marker_root, expected_root, 1);
-        inspection.endpoint(path, field, current, &expected);
-    } else if projected.contains(MARKER_TOKEN) {
-        let expected = projected.replace(MARKER_TOKEN, token);
-        if current != Some(expected.as_str())
-            && projected == MARKER_TOKEN
-            && current.is_some_and(host_sealed)
-        {
-            // 整个字段就是凭据、又被宿主应用换成了系统安全存储的密文：无法也不该逐字节比较，
-            // 单列证据但不算改动；地址等其它字段照常校验。
-            inspection.add(path, field, "credential_sealed", None, None);
-        } else {
-            inspection.credential(path, field, current == Some(expected.as_str()));
-        }
-    } else if provider_reference(projected)
-        && (selection_field(field.rsplit('.').next().unwrap_or_default())
-            || field.contains("enabled_providers."))
-    {
-        inspection.add(
-            path,
-            field,
-            if current.is_some_and(|value| same_provider_reference(projected, value)) {
-                "selection_match"
-            } else {
-                "selection_changed"
-            },
-            None,
-            None,
-        );
-    } else if strict_selection_field(field.rsplit('.').next().unwrap_or_default()) {
-        inspection.add(
-            path,
-            field,
-            if current == Some(projected) {
-                "selection_match"
-            } else {
-                "selection_changed"
-            },
-            None,
-            None,
-        );
-    }
-}
-
-/// 宿主应用封存后的凭据：`__seal` 前缀后面还得有密文，只有前缀不算。
-fn host_sealed(value: &str) -> bool {
-    value
-        .strip_prefix(HOST_SEALED_PREFIX)
-        .is_some_and(|rest| !rest.is_empty())
-}
-
-fn provider_reference(value: &str) -> bool {
-    value == agents::PROVIDER_ID
-        || value.starts_with("codexplus/")
-        || value == "codexplus-openchamber"
-        || value.starts_with("codexplus-openchamber/")
-        || value.starts_with("custom_provider:codexplus/")
-}
-
-fn same_provider_reference(expected: &str, actual: &str) -> bool {
-    if let Some((provider, _)) = expected.split_once('/') {
-        actual
-            .strip_prefix(provider)
-            .is_some_and(|rest| rest.starts_with('/'))
-    } else {
-        actual == expected
-    }
-}
-
-fn strict_selection_field(field: &str) -> bool {
-    matches!(
-        field.to_ascii_lowercase().as_str(),
-        "selectedtype" | "authmode" | "authtype" | "apiprovider" | "lastusedprovider"
-    )
-}
-
-fn selection_field(field: &str) -> bool {
-    matches!(
-        field.to_ascii_lowercase().as_str(),
-        "model"
-            | "modelprovider"
-            | "defaultmodel"
-            | "defaultprovider"
-            | "default_model"
-            | "default_provider"
-            | "provider"
-            | "provider_id"
-            | "providerid"
-            | "activeprovider"
-            | "active_provider"
-            | "activeprofile"
-            | "default_provider_id"
-            | "lastusedprovider"
-            | "small_model"
-            | "primary"
-    )
-}
-
+/// 字段来自固定的 Codex 诊断项，选中供应商的实际名称不进入回执。
 fn safe_field(field: &str) -> String {
-    field
-        .split('.')
-        .map(|part| {
-            let known = matches!(
-                part.to_ascii_lowercase().as_str(),
-                "" | "env"
-                    | "model"
-                    | "models"
-                    | "model_providers"
-                    | "gateway"
-                    | "upstream"
-                    | "provider"
-                    | "providers"
-                    | "provider_sources"
-                    | "provider_settings"
-                    | "provider_accounts"
-                    | "options"
-                    | "access"
-                    | "api"
-                    | "requestheaders"
-                    | "http_headers"
-                    | "headers"
-                    | "authorization"
-                    | "x-api-key"
-                    | "name"
-                    | "value"
-                    | "settings"
-                    | "authentication"
-                    | "auth"
-                    | "selectedtype"
-                    | "authmode"
-                    | "authtype"
-                    | "apiprovider"
-                    | "security"
-                    | "root"
-                    | "codexplus"
-                    | "codex-plus-gateway"
-                    | "custom_provider"
-                    | "custommodels"
-                    | "custom_models"
-                    | "connections"
-                    | "accounts"
-                    | "config"
-                    | "base_url"
-                    | "baseurl"
-                    | "endpoint"
-                    | "url"
-                    | "api_url"
-                    | "api_base"
-                    | "modelsapi"
-                    | "inferencegatewaybaseurl"
-                    | "openaibaseurl"
-                    | "modelprovider"
-                    | "defaultmodel"
-                    | "defaultprovider"
-                    | "default_model"
-                    | "default_provider"
-                    | "provider_id"
-                    | "providerid"
-                    | "activeprovider"
-                    | "active_provider"
-                    | "activeprofile"
-                    | "default_provider_id"
-                    | "lastusedprovider"
-                    | "small_model"
-                    | "primary"
-                    | "api_key"
-                    | "apikey"
-                    | "experimental_bearer_token"
-                    | "anthropic_base_url"
-                    | "anthropic_auth_token"
-                    | "google_gemini_base_url"
-                    | "gemini_api_key"
-                    | "openai_base_url"
-                    | "openai_api_key"
-                    | "auth_token"
-                    | "inferencegatewayapikey"
-                    | "openaapikey"
-                    | "token"
-                    | "key"
-            );
-            if known || part.bytes().all(|byte| byte.is_ascii_digit()) {
-                part
-            } else {
-                "*"
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(".")
+    match field {
+        "" | "openai_base_url" | "model_provider" | "gateway.upstream" => field.to_string(),
+        "model_providers.<selected>.base_url" => "model_providers.*.base_url".into(),
+        "model_providers.<selected>.experimental_bearer_token" => {
+            "model_providers.*.experimental_bearer_token".into()
+        }
+        _ => "*".into(),
+    }
 }
 
 fn endpoint_code(actual: Option<&str>, expected: &str) -> &'static str {
@@ -865,9 +402,7 @@ pub fn safe_endpoint(value: &str) -> Option<String> {
                     | "completions"
                     | "models"
                     | "gw"
-            ) || gateway_id
-                && (matches!(segment, "codex" | "claude" | "grok")
-                    || agents::spec(segment).is_some());
+            ) || gateway_id && segment == "codex";
             gateway_id = segment == "gw";
             if allowed { segment } else { "[redacted]" }
         })

@@ -1,11 +1,10 @@
-/** 本地网关 · 用量：额度、余额、费用 / token / 缓存 / 调用 / 耗时、按天的柱状图与 Agent 占比，以及按供应商 / 模型 / Agent 的明细表。 */
+/** Codex 本地服务用量，按供应商和模型查看明细。 */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { appConfirm } from "./app-dialog";
 import { ChartColumn, ChartLine, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { getLanguage, t, tf } from "./i18n";
 import {
-  agentName,
   averageDuration,
   axisLabelIndexes,
   cacheHitRate,
@@ -26,9 +25,9 @@ import {
   type UsageSummary,
   maskAccountName,
 } from "./gateway-model";
-import { AGENT_ICONS, AgentIcon, Avatar, type Notify, type Run } from "./gateway-ui";
+import { Avatar, type Notify, type Run } from "./gateway-ui";
 import { successRate } from "./hub-overview-model";
-import { openRequestLog, requestLogAgent } from "./UsageTabs";
+import { openRequestLog } from "./UsageTabs";
 import { TopbarActions } from "./TopbarActions";
 import { cachedProviderBalances, loadProviderBalances, subscribeProviderBalances } from "./provider-balances";
 import { CxCard, CxEmpty, CxRow, CxSection, CxStats } from "./cx-layout";
@@ -51,7 +50,7 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
   const [loadingBalances, setLoadingBalances] = useState(false);
   // 读用量中：第一次进来（没有缓存）不先显示「0 次调用 / 还没有请求」，切换时间段时旧数字变淡。
   const [loading, setLoading] = useState(false);
-  const [split, setSplit] = useState<"provider" | "model" | "agent">("provider");
+  const [split, setSplit] = useState<"provider" | "model">("provider");
   const [chartStyle, setChartStyle] = useState<"bar" | "line">("bar");
 
   // 每次读取的序号：快速切换范围时，先发出的请求可能后回来，只认最后一次的结果。
@@ -117,7 +116,7 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
   const rate = totals ? successRate(totals) : null;
   const average = totals ? averageDuration(totals) : null;
   const cost = costText(summary?.costs);
-  const groups: UsageGroup[] = split === "provider" ? summary?.byProvider ?? [] : split === "model" ? summary?.byModel ?? [] : summary?.byAgent ?? [];
+  const groups: UsageGroup[] = split === "provider" ? summary?.byProvider ?? [] : summary?.byModel ?? [];
   const tokenTotal = Math.max(1, groups.reduce((sum, group) => sum + group.inputTokens + group.outputTokens, 0));
   const usageCost = (group: UsageGroup) => costText(group.costs);
   const anyCost = groups.some(group => usageCost(group));
@@ -189,7 +188,6 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
           </div>}
           distribution={<UsageVisuals summary={summary} range={range} failed={failedRange === range} payload={payload} />}>
           <UsageChart key={range} summary={summary} range={range} style={chartStyle} />
-          {summary && summary.byAgent.length > 0 ? <AgentShare groups={summary.byAgent} /> : null}
         </UsageChartPages>
       </CxCard>
 
@@ -197,7 +195,7 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
         aside={
           <>
             <nav aria-label={t("明细")} className="tp-tabs cx-pills gw-split-pills" onKeyDown={onTabListKeyDown} role="tablist">
-              {([["provider", t("按供应商")], ["model", t("按模型")], ["agent", t("按 Agent")]] as const).map(([id, label]) => (
+              {([["provider", t("按供应商")], ["model", t("按模型")]] as const).map(([id, label]) => (
                 <button aria-controls="gw-usage-detail" aria-selected={split === id} data-active={split === id} key={id} onClick={() => setSplit(id)} role="tab" tabIndex={split === id ? 0 : -1} type="button">{label}</button>
               ))}
             </nav>
@@ -222,7 +220,7 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
         <div aria-label={t("明细")} className="cx-card gw-usage-table" data-cost={anyCost} id="gw-usage-detail" role="tabpanel">
           {groups.length ? (
             <div className="gw-usage-row gw-usage-row-head">
-              <span>{split === "provider" ? t("供应商") : split === "model" ? t("模型") : t("Agent")}</span>
+              <span>{split === "provider" ? t("供应商") : t("模型")}</span>
               <span>{t("占比")}</span>
               <span>{t("调用")}</span>
               <span>{t("Tokens")}</span>
@@ -236,19 +234,16 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
             const share = total / tokenTotal;
             const groupHit = cacheHitRate(group);
             const providerEntry = payload?.pool.find((entry) => entry.id === group.key);
-            const name = split === "agent" ? agentName(group.key) : split === "model" ? groupDisplayName(payload, group.key) ?? prettyModelName(group.label) : maskAccountName(group.label);
+            const name = split === "model" ? groupDisplayName(payload, group.key) ?? prettyModelName(group.label) : maskAccountName(group.label);
             return (
               <div
                 className="gw-usage-row gw-usage-row-link"
                 key={group.key || "-"}
-                // 点一行看这一项的每条请求：按 Agent、供应商 id 或模型名筛，时间段跟着这里选的。
-                onClick={() => openRequestLog(split === "agent"
-                  ? { agent: requestLogAgent(group.key || "codex"), range }
-                  : split === "provider"
-                    ? group.key
-                      ? { relayId: group.key, relayLabel: maskAccountName(group.label), range }
-                      : { relayUnknown: true, relayLabel: t("未知"), range }
-                    : { model: group.key, range })}
+                onClick={() => openRequestLog(split === "provider"
+                  ? group.key
+                    ? { relayId: group.key, relayLabel: maskAccountName(group.label), range }
+                    : { relayUnknown: true, relayLabel: t("未知"), range }
+                  : { model: group.key, range })}
                 onKeyDown={(event) => {
                   // role="button"：Enter 和空格都能打开（空格不让页面滚动）。
                   if (event.key === "Enter" || event.key === " ") {
@@ -261,12 +256,8 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
                 title={t("查看这些请求")}
               >
                 <span className="gw-usage-name">
-                  {split === "agent" ? (
-                    AGENT_ICONS[group.key] ? <AgentIcon agent={group.key} className="gw-usage-agent" /> : <Avatar name={group.label} size="sm" />
-                  ) : (
-                    <Avatar baseUrl={providerEntry?.baseUrl} name={name || "?"} size="sm" />
-                  )}
-                  <strong title={split === "model" || split === "provider" ? name : group.label}>{name || t("未知")}</strong>
+                  <Avatar baseUrl={providerEntry?.baseUrl} name={name || "?"} size="sm" />
+                  <strong title={name}>{name || t("未知")}</strong>
                 </span>
                 <span className="gw-usage-share">
                   <span className="gw-usage-bar"><i style={{ width: `${Math.max(2, share * 100)}%` }} /></span>
@@ -310,25 +301,6 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
           </CxCard>
         </CxSection>
       ) : null}
-    </div>
-  );
-}
-
-/** 按 Agent 拆分的一条横向占比条（按 token），图表卡片的底部。 */
-function AgentShare({ groups }: { groups: UsageGroup[] }) {
-  const tokens = (group: UsageGroup) => group.inputTokens + group.outputTokens;
-  const total = groups.reduce((sum, group) => sum + tokens(group), 0);
-  if (total <= 0) return null;
-  return (
-    <div className="gw-usage-agents">
-      <div className="gw-usage-agents-bar" aria-label={t("按 Agent 拆分")}>
-        {groups.map((group) => <i data-agent={group.key} key={group.key} style={{ flex: tokens(group) }} title={`${agentName(group.key)} · ${formatTokens(tokens(group))}`} />)}
-      </div>
-      <div className="gw-usage-agents-legend">
-        {groups.map((group) => (
-          <span key={group.key}><i data-agent={group.key} />{agentName(group.key)}<b>{Math.round((tokens(group) / total) * 100)}%</b></span>
-        ))}
-      </div>
     </div>
   );
 }

@@ -1053,8 +1053,6 @@
   font-size: 13.5px;
   white-space: nowrap;
 }
-
-/* Claude 行的启动 / 停止键：和行内其它图标键同尺寸，运行中换成强调色。 */
 .gw-agent-run[data-running="true"] {
   color: hsl(var(--brand-accent));
 }
@@ -1468,8 +1466,6 @@
 span.gw-avatar[data-size] {
   flex: none;
 }
-
-/* Claude Code、Grok 的单色图标：用遮罩按当前文字颜色绘制，深浅主题都看得清（原来当 <img> 显示是黑的）。 */
 .gw-agent-mono {
   display: inline-block;
   flex: none;
@@ -2753,69 +2749,8 @@ body.gw-sorting * {
 }
 
 /* 按 Agent 的占比条 */
-.shell .gw-usage-agents {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--gw-line);
-}
-
-.shell .gw-usage-agents-bar {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  overflow: hidden;
-  border-radius: 99px;
-}
-
-.shell .gw-usage-agents-bar i,
-.shell .gw-usage-agents-legend i {
-  background: hsl(var(--muted-foreground) / 0.5);
-}
 
 /* 各 Agent 一个色相，深浅主题都分得清（主题的 primary / brand-accent 在深色下都是近白的灰，挨在一起看不出界）。 */
-.shell :is(.gw-usage-agents-bar, .gw-usage-agents-legend) i[data-agent="codex"] {
-  background: hsl(214 72% 56%);
-}
-
-.shell :is(.gw-usage-agents-bar, .gw-usage-agents-legend) i:is([data-agent="claude"], [data-agent="claude-desktop"]) {
-  background: hsl(18 66% 56%);
-}
-
-.shell :is(.gw-usage-agents-bar, .gw-usage-agents-legend) i[data-agent="claude-desktop"] {
-  background: hsl(32 70% 58%);
-}
-
-.shell :is(.gw-usage-agents-bar, .gw-usage-agents-legend) i[data-agent="grok"] {
-  background: hsl(262 42% 62%);
-}
-
-.shell .gw-usage-agents-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  color: var(--gw-mute);
-  font-size: 12px;
-}
-
-.shell .gw-usage-agents-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.shell .gw-usage-agents-legend i {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-}
-
-.shell .gw-usage-agents-legend b {
-  color: var(--gw-ink);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
 
 /* 明细表 */
 .shell .gw-usage-row {
@@ -2856,13 +2791,6 @@ body.gw-sorting * {
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.shell .gw-usage-agent {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  color: var(--gw-ink);
 }
 
 .shell .gw-usage-share {

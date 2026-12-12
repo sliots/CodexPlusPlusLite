@@ -101,6 +101,7 @@ fn statsig_gate_catalog_is_well_formed() {
     let mut seen = std::collections::HashSet::new();
     for entry in &catalog {
         let id = entry["id"].as_str().expect("id 是字符串");
+        assert_ne!(id, "3278809559", "Lite 不提供其他客户端的导入入口");
         assert!(
             !id.is_empty() && id.len() <= 12 && id.bytes().all(|byte| byte.is_ascii_digit()),
             "开关 ID 只能是数字：{id}"

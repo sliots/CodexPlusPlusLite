@@ -780,17 +780,17 @@ pub fn read_request_logs_at(path: &Path, limit: usize) -> std::io::Result<Vec<Re
 /// 实时请求流只读日志末尾这么多字节，够放几百条记录。
 const RECENT_TAIL_BYTES: u64 = 256 * 1024;
 
-/// 读取最近 `limit` 条请求日志（含正在进行的请求），按开始时间倒序返回。
-/// 给托盘、总览这种每秒轮询的实时请求流用：只读文件末尾，不每次解析整个日志。
+/// Lite 托盘、总览和只读拓展接口只展示 Codex 的请求。
+/// 正常轮询时只读文件末尾，筛选后再截取，其他客户端的历史请求不占名额。
 pub fn read_recent_request_logs(limit: usize) -> std::io::Result<Vec<RequestLogEntry>> {
     let mut entries = read_recent_request_logs_at(&request_log_path(), limit)?;
-    entries.extend(running_requests());
+    entries.extend(running_requests().into_iter().filter(|entry| entry.agent_id() == "codex"));
     entries.sort_by_key(|entry| std::cmp::Reverse(entry.started_at_ms));
     entries.truncate(limit);
     Ok(entries)
 }
 
-/// 只读日志文件末尾一段；末尾凑不够 `limit` 条时退回整文件读取。
+/// 从最近的日志中取 Codex 请求。末尾凑不够时沿用分页接口的客户端筛选。
 pub fn read_recent_request_logs_at(path: &Path, limit: usize) -> std::io::Result<Vec<RequestLogEntry>> {
     use std::io::{Read, Seek, SeekFrom};
     let guard = lock_request_log()?;
@@ -811,7 +811,9 @@ pub fn read_recent_request_logs_at(path: &Path, limit: usize) -> std::io::Result
     }
     let mut entries = VecDeque::with_capacity(limit.min(1024));
     for line in lines {
-        if let Ok(entry) = serde_json::from_slice::<RequestLogEntry>(line.trim_ascii()) {
+        if let Ok(entry) = serde_json::from_slice::<RequestLogEntry>(line.trim_ascii())
+            && entry.agent_id() == "codex"
+        {
             entries.push_back(entry);
             if entries.len() > limit {
                 entries.pop_front();
@@ -819,7 +821,11 @@ pub fn read_recent_request_logs_at(path: &Path, limit: usize) -> std::io::Result
         }
     }
     if start > 0 && entries.len() < limit {
-        return read_request_logs_at(path, limit);
+        let filter = RequestLogFilter {
+            agent: Some("codex".into()),
+            ..RequestLogFilter::default()
+        };
+        return Ok(read_request_log_page_at(path, limit, &filter)?.entries);
     }
     Ok(entries.into_iter().rev().collect())
 }
@@ -1572,6 +1578,28 @@ mod tests {
             full.iter().map(|item| &item.id).collect::<Vec<_>>()
         );
         assert_eq!(many.len(), 50);
+    }
+
+    #[test]
+    fn recent_logs_filter_old_clients_before_limiting_including_full_file_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(REQUEST_LOG_FILE);
+        append_request_log_at(&path, &entry("direct")).unwrap();
+        let mut codex = entry("gateway");
+        codex.agent = Some("codex".into());
+        append_request_log_at(&path, &codex).unwrap();
+        let mut other = entry("legacy");
+        other.agent = Some("claude".into());
+        other.relay_name = "x".repeat(8 * 1024);
+        for n in 0..40 {
+            append_request_log_at(&path, &other).unwrap();
+            if n == 0 || n == 39 {
+                let recent = read_recent_request_logs_at(&path, 2).unwrap();
+                let ids: Vec<_> = recent.iter().map(|row| row.id.as_str()).collect();
+                assert_eq!(ids, ["gateway", "direct"]);
+            }
+        }
+        assert_eq!(read_request_logs_at(&path, 100).unwrap().len(), 42);
     }
 
     #[test]

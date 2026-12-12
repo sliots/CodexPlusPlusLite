@@ -1,10 +1,5 @@
 //! 网关模式的开启 / 关闭，以及网关自己的共享供应商、路由组的增删改。
 //!
-//! - Claude Code：在 `claude-providers.json` 里放一个托管供应商（[`GATEWAY_PROVIDER_ID`]），
-//!   用现有的「关键字段」切换逻辑写进 `~/.claude/settings.json`，用户的 hooks 等键不动；
-//!   关闭时切回开启前的供应商。
-//! - Grok：合成一个指向网关的 Responses 供应商写进 `~/.grok/config.toml`；
-//!   关闭时重新应用 Grok 页里当前选中的供应商。
 //! - Codex：在直连模式的供应商列表里放一个托管供应商（[`CODEX_GATEWAY_RELAY_ID`]），
 //!   用直连模式自己的切换流程写进 `~/.codex`（回填、冲突检测、模型目录都照旧）；
 //!   关闭时切回开启前的供应商并删掉托管供应商。直连模式里切到别的供应商等于断开网关。
@@ -19,7 +14,6 @@ use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::gateway::agents;
 use crate::gateway::drift::{self, Drift};
 use crate::gateway::key_pool;
 use crate::gateway::restore::{self as stash, ChangedKey, FileStash, KeyPath};
@@ -33,21 +27,16 @@ use crate::settings::{
     BackendSettings, RelayApiKey, RelayMode, RelayProfile, RelayProtocol, SettingsStore,
 };
 use crate::tools::ToolId;
-use crate::tools::claude::{self, ClaudeContext, ClaudeProvider, GATEWAY_PROVIDER_ID};
 
 /// 开启/关闭时用到的全部路径，命令层用 [`ApplyContext::default_paths`]，测试指向临时目录。
 #[derive(Debug, Clone)]
 pub struct ApplyContext {
     pub gateway: GatewayStore,
-    pub claude: ClaudeContext,
-    pub grok_home: PathBuf,
     /// Codex 的配置目录与直连模式的设置（Codex 接入网关走直连模式的切换流程）。
     pub codex_home: PathBuf,
     pub settings: SettingsStore,
     pub backup_root: PathBuf,
     pub port: u16,
-    /// 通用 Agent（[`crate::gateway::agents`]）找配置文件用的用户目录与环境变量。
-    pub agent_env: crate::gateway::agents::AgentEnv,
 }
 
 /// Codex 直连模式供应商列表里托管的网关供应商 id。
@@ -67,13 +56,10 @@ impl ApplyContext {
     pub fn default_paths(port: u16) -> Self {
         Self {
             gateway: GatewayStore::default(),
-            claude: ClaudeContext::default_paths(),
-            grok_home: crate::grok_config::default_grok_home_dir(),
             codex_home: crate::relay_config::default_codex_home_dir(),
             settings: SettingsStore::default(),
             backup_root: crate::paths::default_app_state_dir().join("backups"),
             port,
-            agent_env: crate::gateway::agents::AgentEnv::current(),
         }
     }
 }
@@ -103,176 +89,17 @@ fn ensure_routable(gateway: &GatewaySettings, binding: &AgentBinding) -> anyhow:
     Ok(())
 }
 
-/// 判断上游是否指向 Anthropic 官方原生直通端点（`https://api.anthropic.com`）。
-fn is_official_anthropic_native_upstream(relay: &RelayProfile) -> bool {
-    if relay.protocol != RelayProtocol::AnthropicMessages {
-        return false;
-    }
-    let Ok(url) = reqwest::Url::parse(relay.base_url.trim()) else {
-        return false;
-    };
-    url.scheme().eq_ignore_ascii_case("https")
-        && url
-            .host_str()
-            .is_some_and(|host| host.eq_ignore_ascii_case("api.anthropic.com"))
-}
-
-/// 判断 Claude 当前绑定的实际目标模型集合（默认模型 + opus / sonnet / haiku / subagent）
-/// 是否需要禁用 auto mode 服务端分类器检查（#3467）：
-/// 仅当实际命中的全部候选供应商均为 `AnthropicMessages` 且指向官方原生直通端点
-/// `api.anthropic.com` 时，认为支持官方 `safeguards` 服务端分类器；否则注入
-/// `CLAUDE_CODE_AUTO_MODE_SERVER=0`，避免非官方或协议转换路径反复弹出兼容提示。
-fn claude_binding_needs_auto_mode_server_disabled(
-    gateway: &GatewaySettings,
-    binding: &AgentBinding,
-    target_models: &[&str],
-) -> bool {
-    let mut checked_any = false;
-    for model in target_models {
-        let model = model.trim();
-        if model.is_empty() {
-            continue;
-        }
-        checked_any = true;
-        let candidates = route::preview_binding_model_relays(gateway, binding, model);
-        if candidates.is_empty()
-            || candidates
-                .iter()
-                .any(|relay| !is_official_anthropic_native_upstream(relay))
-        {
-            return true;
-        }
-    }
-    !checked_any
-}
-
-/// 写给 Claude Code 的托管供应商。
-pub fn claude_gateway_provider(
-    gateway: &GatewaySettings,
-    binding: &AgentBinding,
-    port: u16,
-) -> ClaudeProvider {
-    let default_model = binding_default_model(gateway, binding);
-    let role = |value: &str| {
-        let (slug, _) = crate::model_suffix::parse_model_suffix(value.trim());
-        if slug.trim().is_empty() || route::is_disabled_group_model(gateway, &slug) {
-            default_model.clone()
-        } else {
-            slug.trim().to_string()
-        }
-    };
-    let mut env = Map::new();
-    env.insert(
-        "ANTHROPIC_BASE_URL".to_string(),
-        json!(gateway_base_url(port, &ToolId::Claude)),
-    );
-    env.insert("ANTHROPIC_AUTH_TOKEN".to_string(), json!(binding.token));
-    env.insert("ANTHROPIC_MODEL".to_string(), json!(default_model));
-    let opus = role(&binding.claude_roles.opus);
-    let sonnet = role(&binding.claude_roles.sonnet);
-    let haiku = role(&binding.claude_roles.haiku);
-    let subagent = (!binding.claude_roles.subagent.trim().is_empty())
-        .then(|| role(&binding.claude_roles.subagent));
-    env.insert("ANTHROPIC_DEFAULT_OPUS_MODEL".to_string(), json!(opus));
-    env.insert("ANTHROPIC_DEFAULT_FABLE_MODEL".to_string(), json!(opus));
-    env.insert("ANTHROPIC_DEFAULT_SONNET_MODEL".to_string(), json!(sonnet));
-    env.insert("ANTHROPIC_DEFAULT_HAIKU_MODEL".to_string(), json!(haiku));
-    if let Some(subagent_model) = subagent.as_deref() {
-        env.insert(
-            "CLAUDE_CODE_SUBAGENT_MODEL".to_string(),
-            json!(subagent_model),
-        );
-    }
-    // Claude Code 只有一个窗口设置：按默认模型的窗口（共享供应商里写的），没写用 Agent 的默认窗口。
-    let window = route::model_entry_window(gateway, binding, &default_model)
-        .or(binding.context_window)
-        .or_else(|| {
-            let (model, window) = crate::model_suffix::parse_model_suffix(binding.model.trim());
-            window.filter(|_| model.eq_ignore_ascii_case(&default_model))
-        });
-    if let Some(window) = window {
-        env.insert(
-            "CLAUDE_CODE_MAX_CONTEXT_TOKENS".to_string(),
-            json!(window.to_string()),
-        );
-    }
-    if binding.claude_enable_effort {
-        env.insert("CLAUDE_CODE_ALWAYS_ENABLE_EFFORT".to_string(), json!("1"));
-    }
-    let mut target_models: Vec<&str> = vec![&default_model, &opus, &sonnet, &haiku];
-    if let Some(subagent_model) = subagent.as_deref() {
-        target_models.push(subagent_model);
-    }
-    if claude_binding_needs_auto_mode_server_disabled(gateway, binding, &target_models) {
-        env.insert("CLAUDE_CODE_AUTO_MODE_SERVER".to_string(), json!("0"));
-    }
-    ClaudeProvider {
-        id: GATEWAY_PROVIDER_ID.to_string(),
-        name: "Codex++ 本地服务".to_string(),
-        website_url: String::new(),
-        notes: "由 Codex++ 本地服务模式管理，请在本地服务模式里修改或关闭。".to_string(),
-        settings_config: json!({ "env": Value::Object(env) }),
-        created_at: 0,
-        ccs_source_id: String::new(),
-    }
-}
-
-/// 写给 Grok 的合成供应商：Responses 协议，地址是网关，Key 是网关 token。
-pub fn grok_gateway_profile(
-    gateway: &GatewaySettings,
-    binding: &AgentBinding,
-    port: u16,
-) -> RelayProfile {
-    agent_gateway_profile(
-        gateway,
-        binding,
-        crate::wsl_network::LOOPBACK_HOST,
-        port,
-        &ToolId::Grok,
-    )
-}
-
-/// Responses 类 Agent（Grok、Codex）的合成供应商：地址是该 Agent 的网关入口，模型列表是整个池。
-fn agent_gateway_profile(
-    gateway: &GatewaySettings,
-    binding: &AgentBinding,
-    host: &str,
-    port: u16,
-    agent: &ToolId,
-) -> RelayProfile {
-    let model_list = agent_gateway_model_list(gateway, binding, agent);
-    let base = format!("{}/v1", gateway_base_url_on(host, port, agent));
-    RelayProfile {
-        id: "codex-plus-gateway".to_string(),
-        name: "Codex++ 本地服务".to_string(),
-        protocol: RelayProtocol::Responses,
-        relay_mode: RelayMode::PureApi,
-        base_url: base.clone(),
-        upstream_base_url: base,
-        api_key: binding.token.clone(),
-        model_list,
-        ..RelayProfile::default()
-    }
-}
-
 fn agent_gateway_model_list(
     gateway: &GatewaySettings,
     binding: &AgentBinding,
-    agent: &ToolId,
 ) -> String {
-    // 池里所有能用的模型和模型组都进 Agent 的模型列表；Codex 按供应商分组显示，多家都有的模型每家各列一份。
-    let models = if *agent == ToolId::Codex {
-        let mut models = route::codex_binding_models(gateway, binding);
-        // 固定默认模型的裸名别名（#3179）：只进 Codex 目录（元数据里标成隐藏），spawn_agent 指定裸名才认得。
-        if let Some(alias) = route::codex_pinned_default_alias(gateway, binding)
-            && !models.iter().any(|model| model.eq_ignore_ascii_case(&alias))
-        {
-            models.push(alias);
-        }
-        models
-    } else {
-        route::binding_exposed_models(gateway, binding)
-    };
+    let mut models = route::codex_binding_models(gateway, binding);
+    // 固定默认模型的裸名别名（#3179）：只进 Codex 目录（元数据里标成隐藏），spawn_agent 指定裸名才认得。
+    if let Some(alias) = route::codex_pinned_default_alias(gateway, binding)
+        && !models.iter().any(|model| model.eq_ignore_ascii_case(&alias))
+    {
+        models.push(alias);
+    }
     models
         .iter()
         .filter(|model| !model.is_empty())
@@ -281,12 +108,6 @@ fn agent_gateway_model_list(
         // 再没有就不带，交给 Agent 自带的模型资料。
         .map(|model| {
             let declared_window = std::iter::once(&binding.model)
-                .chain([
-                    &binding.claude_roles.opus,
-                    &binding.claude_roles.sonnet,
-                    &binding.claude_roles.haiku,
-                    &binding.claude_roles.subagent,
-                ])
                 .chain(binding.extra_models.iter())
                 .find_map(|raw| {
                     let (slug, window) = crate::model_suffix::parse_model_suffix(raw);
@@ -295,11 +116,7 @@ fn agent_gateway_model_list(
             match route::model_entry_window(gateway, binding, model)
                 .or(declared_window)
                 .or(binding.context_window)
-                .or_else(|| {
-                    (*agent == ToolId::Codex)
-                        .then(|| route::official_native_window(gateway, binding, model))
-                        .flatten()
-                })
+                .or_else(|| route::official_native_window(gateway, binding, model))
             {
                 Some(window) => format!("{model}[{window}]"),
                 None => model.clone(),
@@ -309,15 +126,15 @@ fn agent_gateway_model_list(
         .join("\n")
 }
 
-/// 写 Agent 配置。Claude 首次切换时若把 live 配置存成了「切换前的配置」，返回它的 id。
+/// 先验证客户端，再加载目录并写入 Codex 配置。
 fn write_agent_config(
     ctx: &ApplyContext,
     agent: &ToolId,
     binding: &mut AgentBinding,
     reapply: bool,
-) -> anyhow::Result<(Option<String>, bool)> {
-    // 拓展声明的供应商也写进 Agent 的模型资料（只读，不落盘）。
-    // 路由组按 Agent 各自一份（#2972）：模型列表、模型目录只列这个 Agent 的路由组。
+) -> anyhow::Result<bool> {
+    ctx.gateway.check_agent(agent)?;
+    // 拓展声明的供应商只用于生成目录。
     let gateway = ctx
         .gateway
         .load()?
@@ -335,104 +152,14 @@ fn write_agent_config(
     {
         bail!("默认模型组已停用，且没有其他可用模型");
     }
-    match agent {
-        ToolId::Claude => {
-            // 还没指向网关：先把 settings.json 原样存一份，断开时据此还原（见 [`restore_claude`]）。
-            let live_path = ctx.claude.claude_home.join("settings.json");
-            let fresh = claude::current_provider_id(&ctx.claude)? != GATEWAY_PROVIDER_ID;
-            let live_before = stash::read_optional(&live_path)?;
-            let mut file_stash = begin_stash(&claude_stash_path(ctx), fresh, &live_before)?;
-            claude::save_provider(
-                &ctx.claude,
-                claude_gateway_provider(&gateway, binding, ctx.port),
-            )?;
-            let before = claude::load(&ctx.claude)?
-                .providers
-                .into_iter()
-                .map(|provider| provider.id)
-                .collect::<Vec<_>>();
-            let payload = claude::switch_provider(&ctx.claude, GATEWAY_PROVIDER_ID)?;
-            let snapshot = payload
-                .providers
-                .iter()
-                .find(|provider| !before.contains(&provider.id))
-                .map(|provider| provider.id.clone());
-            if let Some(file_stash) = &mut file_stash {
-                let live_after = stash::read_optional(&live_path)?;
-                file_stash.record_write(
-                    &stash::json_value(live_before.as_deref())?,
-                    &stash::json_value(live_after.as_deref())?,
-                );
-                stash::save_stash(&claude_stash_path(ctx), file_stash)?;
-            }
-            return Ok((snapshot, false));
-        }
-        ToolId::Grok => {
-            // 同上：Grok 的 config.toml 接入前原样存一份。
-            let live_path = ctx.grok_home.join("config.toml");
-            let live_before = stash::read_optional(&live_path)?;
-            let fresh = !live_before.as_deref().is_some_and(grok_points_at_gateway);
-            let mut file_stash = begin_stash(&grok_stash_path(ctx), fresh, &live_before)?;
-            let profile = grok_gateway_profile(&gateway, binding, ctx.port);
-            crate::tools::grok::apply_profile_to_grok_at(
-                &ctx.grok_home,
-                &profile,
-                &ctx.backup_root,
-            )?;
-            if let Some(file_stash) = &mut file_stash {
-                let live_after = stash::read_optional(&live_path)?;
-                file_stash.record_write(
-                    &stash::toml_value(live_before.as_deref())?,
-                    &stash::toml_value(live_after.as_deref())?,
-                );
-                stash::save_stash(&grok_stash_path(ctx), file_stash)?;
-            }
-        }
-        ToolId::Codex => {
-            let changed = write_codex(ctx, &gateway, binding, reapply)?;
-            let models = route::codex_binding_models(&gateway, binding)
-                .into_iter()
-                .filter(|model| route::codex_model_available(&gateway, binding, model))
-                .map(|model| model.to_ascii_lowercase())
-                .collect::<Vec<_>>();
-            binding.known_models.extend(models);
-            return Ok((None, changed));
-        }
-        other => match agents::spec(other.as_str()) {
-            Some(spec) => agents::connect::write(ctx, spec, &gateway, binding)?,
-            None => bail!("{} 不支持本地服务模式", other.as_str()),
-        },
-    }
-    Ok((None, false))
-}
-
-/// 开始改写一个 Agent 的配置文件前准备存档：
-/// - `fresh`（还没指向网关）：新建存档，记下接入前的原文；先落盘再改配置，存不下就不改；
-/// - 已经指向网关：沿用已有的存档（之后把这次改到的键追加进去）；没有存档（旧版接入的）就不记。
-fn begin_stash(
-    path: &std::path::Path,
-    fresh: bool,
-    live_before: &Option<String>,
-) -> anyhow::Result<Option<FileStash>> {
-    if fresh {
-        let file_stash = FileStash::new(live_before.clone());
-        stash::save_stash(path, &file_stash)?;
-        return Ok(Some(file_stash));
-    }
-    Ok(stash::load_stash(path))
-}
-
-pub(crate) fn claude_stash_path(ctx: &ApplyContext) -> PathBuf {
-    ctx.backup_root.join("claude-before-gateway.json")
-}
-
-fn grok_stash_path(ctx: &ApplyContext) -> PathBuf {
-    ctx.backup_root.join("grok-before-gateway.json")
-}
-
-/// Grok 的配置还指向网关（与 [`crate::gateway::drift`] 的判断一致）。
-fn grok_points_at_gateway(text: &str) -> bool {
-    text.contains("/gw/grok")
+    let changed = write_codex(ctx, &gateway, binding, reapply)?;
+    let models = route::codex_binding_models(&gateway, binding)
+        .into_iter()
+        .filter(|model| route::codex_model_available(&gateway, binding, model))
+        .map(|model| model.to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    binding.known_models.extend(models);
+    Ok(changed)
 }
 
 /// Codex 的托管网关供应商：与直连模式里手加的 Responses 供应商一样存储（配置快照里带地址和 token）。
@@ -506,7 +233,7 @@ pub fn codex_gateway_model_catalog(
     gateway: &GatewaySettings,
     binding: &AgentBinding,
 ) -> CodexGatewayModelCatalog {
-    let model_list = agent_gateway_model_list(gateway, binding, &ToolId::Codex);
+    let model_list = agent_gateway_model_list(gateway, binding);
     let model_metadata = codex_model_metadata(gateway, binding, &model_list);
     let model_auto_compact = codex_model_auto_compact(gateway, binding, &model_list);
     CodexGatewayModelCatalog {
@@ -607,7 +334,7 @@ fn codex_model_metadata(
     let mut seen_visible_provider_models: std::collections::HashSet<(usize, String)> =
         std::collections::HashSet::new();
     let mut metadata = Map::new();
-    for (model, _) in crate::tools::grok::parse_grok_model_list(model_list) {
+    for (model, _) in route::parse_model_list(model_list) {
         if let Some(id) = model
             .get(..GROUP_MODEL_PREFIX.len())
             .filter(|prefix| prefix.eq_ignore_ascii_case(GROUP_MODEL_PREFIX))
@@ -2301,6 +2028,7 @@ fn enable_binding_inner(
     agent: &ToolId,
     mut binding: AgentBinding,
 ) -> anyhow::Result<(GatewaySettings, bool)> {
+    ctx.gateway.check_agent(agent)?;
     let gateway = ctx.gateway.load()?;
     // 路由组按 Agent 各自一份（#2972）：检查默认模型能不能路由时只看这个 Agent 的。
     ensure_routable(&gateway.for_agent(agent), &binding)?;
@@ -2364,12 +2092,6 @@ fn enable_binding_inner(
         Some(previous) => previous.restore,
         None => {
             let mut restore = crate::gateway::store::GatewayRestoreState::default();
-            if *agent == ToolId::Claude {
-                let current = claude::current_provider_id(&ctx.claude)?;
-                if current != GATEWAY_PROVIDER_ID {
-                    restore.claude_previous_provider_id = current;
-                }
-            }
             if *agent == ToolId::Codex {
                 restore.codex_previous_relay_id = codex_active_relay_id(ctx)?;
             }
@@ -2393,12 +2115,7 @@ fn enable_binding_inner(
             Ok(previous.clone())
         }
     })?;
-    let (snapshot, changed) = write_agent_config(ctx, agent, &mut binding, false)?;
-    if let Some(snapshot) = snapshot
-        && binding.restore.claude_previous_provider_id.is_empty()
-    {
-        binding.restore.claude_previous_provider_id = snapshot;
-    }
+    let changed = write_agent_config(ctx, agent, &mut binding, false)?;
     // 写配置时可能改过 gateway.json（借出账号等），以最新的为准再写绑定（带锁，不盖掉同时刷新的 token）。
     let (gateway, ()) = ctx.gateway.update(|gateway| {
         if gateway.binding(agent) != staged.as_ref() {
@@ -2412,6 +2129,7 @@ fn enable_binding_inner(
 
 /// 令牌轮换与配置重写必须串行，避免覆盖正在保存的绑定。
 pub fn rotate_binding_token(ctx: &ApplyContext, agent: &ToolId) -> anyhow::Result<(GatewaySettings, bool)> {
+    ctx.gateway.check_agent(agent)?;
     let _guard = AGENT_CONFIG_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let (gateway, binding) = ctx.gateway.update(|gateway| {
         let Some(binding) = gateway.bindings.get_mut(agent.as_str()) else {
@@ -2485,6 +2203,7 @@ pub fn disable_binding(
     settings: &BackendSettings,
     agent: &ToolId,
 ) -> anyhow::Result<GatewaySettings> {
+    ctx.gateway.check_agent(agent)?;
     let _guard = AGENT_CONFIG_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     let gateway = match ctx.gateway.load() {
         Ok(gateway) => gateway,
@@ -2534,35 +2253,22 @@ enum RestoreOutcome {
 /// 会盖掉用户的新选择：这时不写 Agent 的文件，只丢掉存档和网关自己的记录。
 fn restore_agent(
     ctx: &ApplyContext,
-    settings: &BackendSettings,
+    _settings: &BackendSettings,
     agent: &ToolId,
     binding: &AgentBinding,
 ) -> anyhow::Result<RestoreOutcome> {
+    ctx.gateway.check_agent(agent)?;
     if let Some(found) = taken_over(ctx, agent) {
         forget_gateway(ctx, agent, binding)?;
         log_taken_over("gateway.restore_skipped_taken_over", agent, &found);
         return Ok(RestoreOutcome::TakenOver);
     }
-    match agent {
-        ToolId::Claude => restore_claude(ctx, binding),
-        ToolId::Grok => restore_grok(ctx, settings),
-        ToolId::Codex => restore_codex(ctx, binding),
-        other => match agents::spec(other.as_str()) {
-            Some(spec) => agents::connect::restore(ctx, spec),
-            None => Ok(()),
-        },
-    }?;
+    restore_codex(ctx, binding)?;
     Ok(RestoreOutcome::Restored)
 }
 
-/// Codex++ 的记录里这个 Agent 还接在网关上（Codex：直连模式当前是托管供应商；Claude：当前是
-/// 网关供应商；Grok：接入时的存档还在，没还原过）。旧版接入、没有存档的 Grok 认不出，按没接算。
 fn recorded_on_gateway(ctx: &ApplyContext, agent: &ToolId) -> bool {
-    match agent {
-        ToolId::Grok => grok_stash_path(ctx).exists(),
-        ToolId::Codex | ToolId::Claude => agent_points_at_gateway(ctx, agent),
-        other => agents::spec(other.as_str()).is_some_and(|spec| agents::connect::recorded(ctx, spec)),
-    }
+    agent_points_at_gateway(ctx, agent)
 }
 
 /// 记录上接在网关、配置却已经指向别处：被别的工具接管了。
@@ -2599,154 +2305,49 @@ fn forget_gateway(
     agent: &ToolId,
     binding: &AgentBinding,
 ) -> anyhow::Result<()> {
-    match agent {
-        ToolId::Claude => {
-            if claude::current_provider_id(&ctx.claude)? == GATEWAY_PROVIDER_ID {
-                claude::forget_current(&ctx.claude)?;
-            }
-            if claude::load(&ctx.claude)?
-                .providers
-                .iter()
-                .any(|provider| provider.id == GATEWAY_PROVIDER_ID)
-            {
-                claude::delete_provider(&ctx.claude, GATEWAY_PROVIDER_ID)?;
-            }
-            stash::remove_stash(&claude_stash_path(ctx));
-        }
-        ToolId::Codex => {
-            // 借给 Codex 的账号照样收回：那是网关的登录，留在 Codex 里两边会抢着刷新 token。
-            if ctx.gateway.load().is_ok() {
-                return_lent_login(&ctx.gateway, &ctx.codex_home)?;
-            }
-            // 直连模式的记录改回开启前的供应商（不切换、不写 ~/.codex），删掉托管供应商。
-            let mut settings = ctx.settings.load()?;
-            if settings.active_relay_id == CODEX_GATEWAY_RELAY_ID {
-                let previous = binding.restore.codex_previous_relay_id.trim();
-                let known = |id: &str| {
-                    !id.is_empty()
-                        && id != CODEX_GATEWAY_RELAY_ID
-                        && (settings.relay_profiles.iter().any(|item| item.id == id)
-                            || settings
-                                .aggregate_relay_profiles
-                                .iter()
-                                .any(|item| item.id == id))
-                };
-                settings.active_relay_id = if known(previous) {
-                    previous.to_string()
-                } else {
-                    settings
-                        .relay_profiles
+    ctx.gateway.check_agent(agent)?;
+    // 借给 Codex 的账号照样收回：那是网关的登录，留在 Codex 里两边会抢着刷新 token。
+    if ctx.gateway.load().is_ok() {
+        return_lent_login(&ctx.gateway, &ctx.codex_home)?;
+    }
+    // 直连模式的记录改回开启前的供应商（不切换、不写 ~/.codex），删掉托管供应商。
+    let mut settings = ctx.settings.load()?;
+    if settings.active_relay_id == CODEX_GATEWAY_RELAY_ID {
+        let previous = binding.restore.codex_previous_relay_id.trim();
+        let known = |id: &str| {
+            !id.is_empty()
+                && id != CODEX_GATEWAY_RELAY_ID
+                && (settings.relay_profiles.iter().any(|item| item.id == id)
+                    || settings
+                        .aggregate_relay_profiles
                         .iter()
-                        .find(|profile| profile.id != CODEX_GATEWAY_RELAY_ID)
-                        .map(|profile| profile.id.clone())
-                        .unwrap_or_else(crate::settings::default_active_relay_id)
-                };
-            }
+                        .any(|item| item.id == id))
+        };
+        settings.active_relay_id = if known(previous) {
+            previous.to_string()
+        } else {
             settings
                 .relay_profiles
-                .retain(|profile| profile.id != CODEX_GATEWAY_RELAY_ID);
-            ctx.settings.save(&settings)?;
-            stash::remove_stash(&codex_stash_path(ctx));
-        }
-        ToolId::Grok => stash::remove_stash(&grok_stash_path(ctx)),
-        other => {
-            if let Some(spec) = agents::spec(other.as_str()) {
-                agents::connect::forget(ctx, spec);
-            }
-        }
+                .iter()
+                .find(|profile| profile.id != CODEX_GATEWAY_RELAY_ID)
+                .map(|profile| profile.id.clone())
+                .unwrap_or_else(crate::settings::default_active_relay_id)
+        };
     }
+    settings
+        .relay_profiles
+        .retain(|profile| profile.id != CODEX_GATEWAY_RELAY_ID);
+    ctx.settings.save(&settings)?;
+    stash::remove_stash(&codex_stash_path(ctx));
     Ok(())
 }
 
 /// Agent 的配置现在还指向网关（不看 gateway.json 里的绑定）。
 pub(crate) fn agent_points_at_gateway(ctx: &ApplyContext, agent: &ToolId) -> bool {
-    match agent {
-        ToolId::Codex => ctx
-            .settings
-            .load()
-            .is_ok_and(|settings| settings.active_relay_id == CODEX_GATEWAY_RELAY_ID),
-        ToolId::Claude => claude::current_provider_id(&ctx.claude)
-            .is_ok_and(|current| current == GATEWAY_PROVIDER_ID),
-        ToolId::Grok => stash::read_optional(&ctx.grok_home.join("config.toml"))
-            .ok()
-            .flatten()
-            .is_some_and(|text| grok_points_at_gateway(&text)),
-        other => agents::spec(other.as_str())
-            .is_some_and(|spec| agents::connect::points_at_gateway(ctx, spec)),
-    }
-}
-
-/// 切回开启前的供应商（不在了就清掉当前供应商），删掉托管供应商；
-/// 接入时存过 settings.json 的话，再把网关改过的键改回接入前的值（接入前的配置如果没存成供应商，
-/// 只靠切换会丢）。用户已经在 Claude 页切走了的，只删托管供应商。
-fn restore_claude(ctx: &ApplyContext, binding: &AgentBinding) -> anyhow::Result<()> {
-    let payload = claude::load(&ctx.claude)?;
-    let stash_path = claude_stash_path(ctx);
-    if payload.current_id == GATEWAY_PROVIDER_ID {
-        let live_path = ctx.claude.claude_home.join("settings.json");
-        // 切回之前的样子（还指向网关）：存档没记改了哪些键时据此兜底。
-        let on_gateway = stash::read_optional(&live_path)?;
-        let previous = binding.restore.claude_previous_provider_id.trim();
-        let can_switch_back = !previous.is_empty()
-            && payload
-                .providers
-                .iter()
-                .any(|provider| provider.id == previous);
-        if can_switch_back {
-            claude::switch_provider(&ctx.claude, previous)?;
-        } else {
-            claude::clear_current(&ctx.claude)?;
-        }
-        if let Some(saved) = stash::load_stash::<FileStash>(&stash_path) {
-            let live = stash::read_optional(&live_path)?;
-            let changed = if saved.changed.is_empty() {
-                claude_fallback_changes(saved.before.as_deref(), on_gateway.as_deref())?
-            } else {
-                saved.changed.clone()
-            };
-            let restored = stash::restore_json(
-                saved.before.as_deref(),
-                live.as_deref(),
-                &changed,
-                |_, _, _| false,
-            )
-            .context("还原 Claude Code 的 settings.json 失败")?;
-            stash::write_or_remove(&live_path, restored.as_deref())
-                .context("写回 Claude Code 接入本地服务前的 settings.json 失败")?;
-        }
-    }
-    stash::remove_stash(&stash_path);
-    if payload
-        .providers
-        .iter()
-        .any(|provider| provider.id == GATEWAY_PROVIDER_ID)
-    {
-        claude::delete_provider(&ctx.claude, GATEWAY_PROVIDER_ID)?;
-    }
-    Ok(())
-}
-
-/// 存档里没记改了哪些键（接入时存下原文后、记下改动前进程就退出了，或第二次写存档失败），
-/// 配置却指向网关：按切换供应商会动的关键字段兜底，与接入前不同的改回去。
-fn claude_fallback_changes(
-    before: Option<&str>,
-    on_gateway: Option<&str>,
-) -> anyhow::Result<Vec<ChangedKey>> {
-    let paths = stash::changed_paths(&stash::json_value(before)?, &stash::json_value(on_gateway)?);
-    Ok(paths
-        .into_iter()
-        .filter(|path| match path.as_slice() {
-            [env, key] if env == "env" => {
-                claude::is_floor_env(key) || claude::is_exclusive_env(key)
-            }
-            [key] => claude::is_floor_top(key),
-            _ => false,
-        })
-        .map(|path| ChangedKey {
-            path,
-            written: None,
-        })
-        .collect())
+    *agent == ToolId::Codex && ctx
+        .settings
+        .load()
+        .is_ok_and(|settings| settings.active_relay_id == CODEX_GATEWAY_RELAY_ID)
 }
 
 /// Codex 当前在用的直连供应商（不是托管的网关供应商时）。
@@ -2864,97 +2465,6 @@ fn restore_codex(ctx: &ApplyContext, binding: &AgentBinding) -> anyhow::Result<(
         .relay_profiles
         .retain(|profile| !is_managed(profile));
     ctx.settings.save(&settings)?;
-    Ok(())
-}
-
-/// 还原 Grok 的 config.toml：接入时存过原文的，把网关改过的键（地址、api_backend、Key、默认模型、
-/// 模型别名）改回接入前的值；没有存档（旧版接入的）时重新应用 Grok 页当前选中的供应商。
-/// 配置已经不指向网关（用户在 Grok 页换过）时不动。写不回去时报错，不假装成功。
-fn restore_grok(ctx: &ApplyContext, settings: &BackendSettings) -> anyhow::Result<()> {
-    let live_path = ctx.grok_home.join("config.toml");
-    let live = stash::read_optional(&live_path)?;
-    let on_gateway = live.as_deref().is_some_and(grok_points_at_gateway);
-    let stash_path = grok_stash_path(ctx);
-    if let Some(saved) = stash::load_stash::<FileStash>(&stash_path) {
-        if on_gateway {
-            let paths = if saved.changed.is_empty() {
-                grok_fallback_paths(saved.before.as_deref(), live.as_deref())
-                    .context("还原 Grok 的 config.toml 失败")?
-            } else {
-                saved.paths()
-            };
-            let restored = stash::restore_toml(saved.before.as_deref(), live.as_deref(), &paths)
-                .context("还原 Grok 的 config.toml 失败")?;
-            stash::write_or_remove(&live_path, restored.as_deref())
-                .context("写回 Grok 接入本地服务前的 config.toml 失败")?;
-        }
-        stash::remove_stash(&stash_path);
-        return Ok(());
-    }
-    if !on_gateway {
-        return Ok(());
-    }
-    let profile = settings
-        .tools
-        .get(&ToolId::Grok)
-        .and_then(crate::tools::grok::active_grok_profile)
-        .filter(|profile| {
-            !crate::tools::grok::parse_grok_model_list(&profile.model_list).is_empty()
-        })
-        .context(
-            "Grok 的配置还指向网关，但没有接入前的存档，也没有可应用的 Grok 供应商：\
-             请在 Grok 页添加并应用一个供应商",
-        )?;
-    crate::tools::grok::apply_profile_to_grok_at(&ctx.grok_home, &profile, &ctx.backup_root)?;
-    Ok(())
-}
-
-/// Grok 应用供应商时会写的顶层键：默认模型、模型列表地址、各模型的配置。
-const GROK_GATEWAY_KEYS: &[&str] = &["models", "endpoints", "model"];
-
-/// 存档里没记改了哪些键、配置却指向网关（同 [`claude_fallback_changes`]）：
-/// 按网关会写的键兜底，与接入前不同的改回去。
-fn grok_fallback_paths(before: Option<&str>, live: Option<&str>) -> anyhow::Result<Vec<KeyPath>> {
-    let paths = stash::changed_paths(&stash::toml_value(before)?, &stash::toml_value(live)?);
-    Ok(paths
-        .into_iter()
-        .filter(|path| {
-            path.first()
-                .is_some_and(|key| GROK_GATEWAY_KEYS.contains(&key.as_str()))
-        })
-        .collect())
-}
-
-/// 用户在 Claude 供应商列表里直接切到别的供应商：网关绑定随之失效，不再尝试恢复。
-pub fn note_claude_switched(store: &GatewayStore, target_id: &str) -> anyhow::Result<()> {
-    if target_id == GATEWAY_PROVIDER_ID {
-        return Ok(());
-    }
-    let _guard = AGENT_CONFIG_LOCK.lock().unwrap_or_else(|error| error.into_inner());
-    store.update(|gateway| {
-        if let Some(binding) = gateway.bindings.get_mut(ToolId::Claude.as_str())
-            && binding.enabled
-        {
-            binding.enabled = false;
-            binding.restore = Default::default();
-        }
-        Ok(())
-    })?;
-    Ok(())
-}
-
-/// 用户在 Grok 页直接应用了别的供应商：网关绑定随之失效。
-pub fn note_grok_switched(store: &GatewayStore) -> anyhow::Result<()> {
-    let _guard = AGENT_CONFIG_LOCK.lock().unwrap_or_else(|error| error.into_inner());
-    store.update(|gateway| {
-        if let Some(binding) = gateway.bindings.get_mut(ToolId::Grok.as_str())
-            && binding.enabled
-        {
-            binding.enabled = false;
-            binding.restore = Default::default();
-        }
-        Ok(())
-    })?;
     Ok(())
 }
 
@@ -3153,7 +2663,9 @@ pub fn reapply_if_port_changed(ctx: &ApplyContext) -> anyhow::Result<usize> {
     let agents = gateway
         .bindings
         .iter()
-        .filter(|(_, binding)| binding.enabled && binding.restore.applied_port != Some(ctx.port))
+        .filter(|(agent, binding)| {
+            agent.as_str() == ToolId::Codex.as_str() && binding.enabled && binding.restore.applied_port != Some(ctx.port)
+        })
         .map(|(agent, _)| ToolId::parse(agent))
         .collect::<Vec<_>>();
     for agent in agents {
@@ -3166,7 +2678,7 @@ pub fn reapply_if_port_changed(ctx: &ApplyContext) -> anyhow::Result<usize> {
         };
         let mut binding = binding.clone();
         binding.restore.applied_port = Some(ctx.port);
-        let result = write_agent_config(ctx, &agent, &mut binding, false).and_then(|(_, changed)| {
+        let result = write_agent_config(ctx, &agent, &mut binding, false).and_then(|changed| {
             // 写配置时可能改过 gateway.json：只更新本次成功项，不回写旧快照。
             ctx.gateway.update(|latest| {
                 if let Some(target) = latest.bindings.get_mut(agent.as_str()) {
@@ -3210,7 +2722,7 @@ pub fn restore_all_for_exit(
     let mut outcomes = Vec::new();
     let mut first_error = None;
     for (agent, binding) in &gateway.bindings {
-        if !binding.enabled {
+        if agent != ToolId::Codex.as_str() || !binding.enabled {
             continue;
         }
         let tool = ToolId::parse(agent);
@@ -3259,7 +2771,7 @@ pub fn refresh_enabled(ctx: &ApplyContext) -> anyhow::Result<usize> {
     let mut count = 0;
     let mut first_error = None;
     for (agent, binding) in &gateway.bindings {
-        if !binding.enabled {
+        if agent != ToolId::Codex.as_str() || !binding.enabled {
             continue;
         }
         let agent = ToolId::parse(agent);
@@ -3267,7 +2779,7 @@ pub fn refresh_enabled(ctx: &ApplyContext) -> anyhow::Result<usize> {
             continue;
         }
         let mut published = binding.clone();
-        let result = write_agent_config(ctx, &agent, &mut published, false).and_then(|(_, changed)| {
+        let result = write_agent_config(ctx, &agent, &mut published, false).and_then(|changed| {
             if published.known_models != binding.known_models {
                 ctx.gateway.update(|latest| {
                     if let Some(current) = latest.bindings.get_mut(agent.as_str())
@@ -3518,7 +3030,7 @@ pub fn reapply_enabled(ctx: &ApplyContext) -> anyhow::Result<usize> {
     let mut count = 0;
     let mut first_error = None;
     for (agent, binding) in &gateway.bindings {
-        if !binding.enabled {
+        if agent != ToolId::Codex.as_str() || !binding.enabled {
             continue;
         }
         let agent = ToolId::parse(agent);
@@ -3571,25 +3083,13 @@ fn reapply_binding(
     let mut binding = binding.clone();
     binding.restore.applied_port = Some(ctx.port);
     binding.restore.restored_endpoint = None;
-    // Claude 恢复过直连时，重新开启前的「上一个供应商」要重新记录。
-    if *agent == ToolId::Claude {
-        let current = claude::current_provider_id(&ctx.claude)?;
-        if current != GATEWAY_PROVIDER_ID && !current.is_empty() {
-            binding.restore.claude_previous_provider_id = current;
-        }
-    }
     if *agent == ToolId::Codex {
         let current = codex_active_relay_id(ctx)?;
         if !current.is_empty() {
             binding.restore.codex_previous_relay_id = current;
         }
     }
-    let (snapshot, changed) = write_agent_config(ctx, agent, &mut binding, true)?;
-    if let Some(snapshot) = snapshot
-        && binding.restore.claude_previous_provider_id.is_empty()
-    {
-        binding.restore.claude_previous_provider_id = snapshot;
-    }
+    let changed = write_agent_config(ctx, agent, &mut binding, true)?;
     ctx.gateway.update(|latest| {
         if latest.binding(agent) != Some(binding_before) {
             bail!("Agent 接入设置已变化，请重新刷新");
@@ -3601,140 +3101,6 @@ fn reapply_binding(
         crate::gateway::connection_generation::publish(&ctx.codex_home)?;
     }
     Ok(true)
-}
-
-/// 把一个 Claude 供应商复制成网关供应商（Anthropic 协议）。只读 Claude 的数据，不改它。
-pub fn copy_claude_provider(provider: &ClaudeProvider) -> anyhow::Result<RelayProfile> {
-    let env = provider
-        .settings_config
-        .get("env")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    let text = |key: &str| {
-        env.get(key)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default()
-            .to_string()
-    };
-    let base_url = text("ANTHROPIC_BASE_URL");
-    if base_url.is_empty() {
-        bail!(
-            "Claude 供应商「{}」没有 ANTHROPIC_BASE_URL，无法导入",
-            provider.name
-        );
-    }
-    if base_url.contains("/gw/claude") {
-        bail!("「{}」是本地服务托管的供应商，不能导入", provider.name);
-    }
-    let (api_key, bearer) = match (text("ANTHROPIC_AUTH_TOKEN"), text("ANTHROPIC_API_KEY")) {
-        (token, _) if !token.is_empty() => (token, true),
-        (_, key) if !key.is_empty() => (key, false),
-        _ => bail!("Claude 供应商「{}」没有 Key，无法导入", provider.name),
-    };
-    let mut models = Vec::new();
-    for key in [
-        "ANTHROPIC_MODEL",
-        "ANTHROPIC_DEFAULT_OPUS_MODEL",
-        "ANTHROPIC_DEFAULT_SONNET_MODEL",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-        "ANTHROPIC_DEFAULT_FABLE_MODEL",
-    ] {
-        let model = text(key);
-        if !model.is_empty() && !models.contains(&model) {
-            models.push(model);
-        }
-    }
-    let mut profile = build_relay(&ProviderInput {
-        name: provider.name.clone(),
-        base_url,
-        protocol: RelayProtocol::AnthropicMessages,
-        keys: vec![api_key],
-        model: models.first().cloned().unwrap_or_default(),
-        model_list: models.join("\n"),
-        price: None,
-        model_prices: None,
-        proxy: None,
-        strip_image_generation_tool: None,
-        subscription_policy: None,
-        strip_responses_image_detail: None,
-        strip_responses_output_encrypted_content: None,
-        image_compress: None,
-        zstd_request_compression: None,
-        compaction_model: None,
-        disable_tool_search: None,
-        multi_agent: None,
-        custom_headers: None,
-    }, Vec::new())?;
-    if bearer {
-        profile.anthropic_auth_header =
-            crate::anthropic_bridge::ANTHROPIC_AUTH_HEADER_BEARER.to_string();
-    }
-    // 直连时给 Claude Code 设的窗口当作这家的默认窗口（模型名里的 `[1m]` 已按模型收进窗口表）。
-    let window = text("CLAUDE_CODE_MAX_CONTEXT_TOKENS");
-    if crate::model_suffix::parse_window_token(&window).is_some() {
-        profile.context_window = window;
-    }
-    Ok(profile)
-}
-
-/// 把 Grok 页的一个供应商复制成网关供应商。只读 Grok 的数据，不改它。
-pub fn copy_grok_profile(
-    settings: &BackendSettings,
-    profile_id: &str,
-) -> anyhow::Result<RelayProfile> {
-    let source = settings
-        .tools
-        .get(&ToolId::Grok)
-        .and_then(|config| {
-            config
-                .relay_profiles
-                .iter()
-                .find(|profile| profile.id == profile_id)
-                .cloned()
-        })
-        .with_context(|| format!("Grok 供应商不存在：{profile_id}"))?;
-    let base_url = crate::tools::grok::profile_base_url(&source);
-    if base_url.contains("/gw/grok") {
-        bail!("「{}」指向本地服务本身，不能导入", source.name);
-    }
-    let parsed = crate::tools::grok::parse_grok_model_list(&source.model_list);
-    let models = parsed
-        .iter()
-        .map(|(slug, _)| slug.clone())
-        .collect::<Vec<_>>();
-    // 模型带的 `[1M]` 窗口放进上游配置的窗口表，加进池时收进网关自己的按模型窗口。
-    let windows: BTreeMap<String, String> = parsed
-        .into_iter()
-        .filter_map(|(slug, window)| window.map(|window| (slug, window.to_string())))
-        .collect();
-    let mut relay = build_relay(&ProviderInput {
-        name: source.name.clone(),
-        base_url,
-        protocol: source.protocol,
-        keys: vec![source.api_key.clone()],
-        model: models.first().cloned().unwrap_or_default(),
-        model_list: models.join("\n"),
-        price: None,
-        model_prices: None,
-        proxy: None,
-        strip_image_generation_tool: None,
-        subscription_policy: None,
-        strip_responses_image_detail: None,
-        strip_responses_output_encrypted_content: None,
-        image_compress: None,
-        zstd_request_compression: None,
-        compaction_model: None,
-        disable_tool_search: None,
-        multi_agent: None,
-        custom_headers: None,
-    }, Vec::new())?;
-    if !windows.is_empty() {
-        relay.model_windows = serde_json::to_string(&windows)?;
-    }
-    relay.context_window = source.context_window.clone();
-    Ok(relay)
 }
 
 /// 能共享的 Codex 直连供应商（默认就以引用的方式在共享供应商里，见 [`crate::gateway::codex_link`]）：
@@ -4176,8 +3542,7 @@ pub fn add_provider(
     add_provider_with(store, relay, source, skip_agents, |_| Ok(()))
 }
 
-/// 同 [`add_provider`]，再记下是从哪个 Agent 的页面加的（目前只记 `claude`，见
-/// [`crate::gateway::codex_link::clean_owner`]），界面的「显示其他 Agent 的供应商」按它筛。
+/// 沿用上游的供应商来源字段，历史数据可以继续用于 Codex。
 pub fn add_provider_owned(
     store: &GatewayStore,
     relay: RelayProfile,
@@ -4217,23 +3582,17 @@ fn add_provider_with(
     })
 }
 
-/// 新供应商不给哪些 Agent 用：勾选优先，没勾选时看 Agent 的 `auto_join_providers`。
+/// 只有 Codex 可以加入供应商池。显式选择优先于以前保存的自动加入设置。
 pub(crate) fn exclude_new_provider(gateway: &mut GatewaySettings, id: &str, skip_agents: Option<&[String]>) {
-    match skip_agents {
-        Some(agents) => {
-            for agent in agents {
-                let binding = gateway.bindings.entry(agent.clone()).or_default();
-                if !binding.pool_exclude.iter().any(|excluded| excluded == id) {
-                    binding.pool_exclude.push(id.to_string());
-                }
-            }
-        }
-        None => {
-            for binding in gateway.bindings.values_mut() {
-                if !binding.auto_join_providers {
-                    binding.pool_exclude.push(id.to_string());
-                }
-            }
+    let agent = ToolId::Codex.as_str();
+    let skip = match skip_agents {
+        Some(agents) => agents.iter().any(|name| name == agent),
+        None => gateway.bindings.get(agent).is_some_and(|binding| !binding.auto_join_providers),
+    };
+    if skip {
+        let binding = gateway.bindings.entry(agent.to_string()).or_default();
+        if !binding.pool_exclude.iter().any(|excluded| excluded == id) {
+            binding.pool_exclude.push(id.to_string());
         }
     }
 }
@@ -4248,7 +3607,7 @@ pub fn create_provider(
     create_provider_owned(store, input, source, None, skip_agents)
 }
 
-/// 同 [`create_provider`]，再记下是从哪个 Agent 的页面加的（Claude 页传 `claude`）。
+/// 同 [`create_provider`]，保留上游的来源参数。
 pub fn create_provider_owned(
     store: &GatewayStore,
     input: &ProviderInput,
@@ -5061,15 +4420,10 @@ pub(crate) fn forget_provider_in(gateway: &mut GatewaySettings, id: &str) -> boo
             if selected_removed || !outlives(&binding.model) {
                 binding.model.clear();
             }
-            let roles = &mut binding.claude_roles;
             for field in [
                 &mut binding.auto_review_model,
                 &mut binding.title_model,
                 &mut binding.compaction_model,
-                &mut roles.opus,
-                &mut roles.sonnet,
-                &mut roles.haiku,
-                &mut roles.subagent,
             ] {
                 if !outlives(field) {
                     field.clear();
@@ -5100,14 +4454,16 @@ pub fn set_provider_enabled(
     Ok(gateway)
 }
 
-/// 给哪几个 Agent 用池里的某个供应商：只改这些 Agent 绑定的 `pool_exclude`，不接入、不断开。
-/// Claude 的「供应商」页用它一次管 Claude Desktop 和 Claude Code；还没接入的 Agent 也记下，接入后照这份名单用。
+/// 修改 Codex 绑定的供应商名单，不接入、不断开。
 pub fn set_pool_member(
     store: &GatewayStore,
     agents: &[ToolId],
     id: &str,
     used: bool,
 ) -> anyhow::Result<GatewaySettings> {
+    for agent in agents {
+        store.check_agent(agent)?;
+    }
     let (gateway, ()) = store.update(|gateway| {
         if !gateway.providers.iter().any(|provider| provider.relay.id == id) {
             bail!("供应商不存在：{id}");
@@ -5748,17 +5104,10 @@ mod tests {
         std::fs::write(home.join("config.toml"), config).unwrap();
         let ctx = ApplyContext {
             gateway: GatewayStore::at(state.join("gateway.json")),
-            claude: ClaudeContext {
-                store_path: state.join("claude-providers.json"),
-                claude_home: temp.path().join("claude"),
-                backup_root: state.join("backups"),
-            },
-            grok_home: temp.path().join("grok"),
             codex_home: home.clone(),
             settings: SettingsStore::new(state.join("settings.json")),
             backup_root: state.join("backups"),
             port: 57394,
-            agent_env: crate::gateway::agents::AgentEnv::at(temp.path().join("home")),
         };
         let error = write_codex(&ctx, &gateway, &binding, false).unwrap_err();
         assert!(
@@ -5980,27 +5329,9 @@ mod tests {
             );
         }
 
-        let models = crate::gateway::agents::connect::wiring(&gateway, &binding, "pi", 57321).models;
-        let by_id = |id: &str| models.iter().find(|entry| entry.id == id).unwrap();
-        assert_eq!(by_id("gpt-6.2-sol").input_modalities, vec!["text", "image"]);
-        assert!(by_id("gpt-6.2-sol").supports_reasoning);
-        assert_eq!(by_id("deepseek-v4-flash").input_modalities, vec!["text", "image"]);
-        assert!(by_id("deepseek-v4-flash").supports_reasoning);
-        assert_eq!(by_id("deepseek-v4-pro").input_modalities, vec!["text"]);
-        assert!(by_id("deepseek-v4-pro").supports_reasoning);
-
         gateway.providers[0].relay.model_metadata =
             r#"{"gpt-6.2-sol":{"input_modalities":["text"]}}"#.into();
         assert_eq!(modalities(&gateway, "gpt-6.2-sol"), vec!["text"]);
-        let models = crate::gateway::agents::connect::wiring(&gateway, &binding, "pi", 57321).models;
-        assert_eq!(
-            models
-                .iter()
-                .find(|entry| entry.id == "gpt-6.2-sol")
-                .unwrap()
-                .input_modalities,
-            vec!["text"]
-        );
     }
 
     /// #2746：没登录时的托管供应商要被原生 Fast 认成本机 API 配置；登录后是 openai 身份，
