@@ -43460,7 +43460,8 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
 
   /**
    * 26.1201 实测确认的高价值客户端隐藏设置（persisted-atom，写 electron-persisted-atom-state）。
-   * 通过原生 persisted-atom-update 消息热写入，即时同步到所有窗口并落盘 .codex-global-state.json。
+   * 优先通过宿主服务 applicationState.updatePersistedAtom 热写入，即时同步到所有窗口并落盘；
+   * 旧版回退 persisted-atom-update 桥接消息，兜底读改写 electron-persisted-atom-state。
    */
   const codexPlusFeatureLabHiddenSettingSpecs = [
     // —— 模型与推理 ——
@@ -44019,11 +44020,48 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     return await bridge.sendMessageFromView(message);
   }
 
+  /** 释放宿主服务 RPC 操作对象（Cap'n Web stub 返回值带 Symbol.dispose）。 */
+  async function codexPlusFeatureLabSettleRpc(operation) {
+    try {
+      return await operation;
+    } finally {
+      try {
+        const disposeKey = typeof Symbol === "function" ? Symbol.dispose : undefined;
+        if (disposeKey && typeof operation?.[disposeKey] === "function") {
+          operation[disposeKey]();
+        }
+      } catch {}
+    }
+  }
+
+  /** 获取 Codex 宿主服务 applicationState（26.1201+ Electron 原生 RPC）。 */
+  async function codexPlusFeatureLabApplicationStateService() {
+    if (typeof codexHostServices !== "function") return null;
+    try {
+      const host = await codexHostServices();
+      return host?.applicationState || null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * 读取 Codex 客户端持久化原子状态（electron-persisted-atom-state）。
-   * 优先走原生 persisted-atom-sync-request，超时后回退到 getCodexGlobalState。
+   * 优先走 26.1201+ 宿主服务 applicationState.read（避免触发已废弃的 persisted-atom-sync-request），
+   * 不可用时再回退旧版 persisted-atom-sync-request 桥接消息与 getCodexGlobalState。
    */
   async function codexPlusFeatureLabReadPersistedAtoms() {
+    const appState = await codexPlusFeatureLabApplicationStateService();
+    if (appState && typeof appState.read === "function") {
+      try {
+        const result = await codexPlusFeatureLabSettleRpc(appState.read("electron-persisted-atom-state"));
+        const raw = result && Object.prototype.hasOwnProperty.call(result, "value") ? result.value : result;
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) return { ...raw };
+        if (raw == null) return {};
+      } catch {
+        // 宿主服务读取异常时继续走旧桥接与全局状态回退。
+      }
+    }
     const bridge = window.electronBridge;
     if (bridge && typeof bridge.sendMessageFromView === "function" && typeof window.addEventListener === "function") {
       const fromSync = await new Promise((resolve) => {
@@ -44054,13 +44092,70 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     return {};
   }
 
-  /** 热写入单个 persisted-atom；deleted=true 时重置为默认值。 */
+  /**
+   * 热写入单个 persisted-atom；deleted=true 时重置为默认值。
+   * 26.1201+ Electron 已移除 message-from-view 的 persisted-atom-update，优先走宿主服务
+   * applicationState.updatePersistedAtom(key, deleted ? undefined : value)，
+   * 不可用时再依次回退旧版桥接消息与全局状态读改写。
+   */
   async function codexPlusFeatureLabWritePersistedAtom(key, value, { deleted = false } = {}) {
     if (!key || typeof key !== "string") throw new Error("配置键不合法");
-    const payload = deleted
-      ? { type: "persisted-atom-update", key, deleted: true }
-      : { type: "persisted-atom-update", key, value };
-    await codexPlusFeatureLabSendHostMessage(payload);
+    const nextValue = deleted
+      ? undefined
+      : (typeof structuredClone === "function" ? structuredClone(value) : value);
+    const errors = [];
+
+    const appState = await codexPlusFeatureLabApplicationStateService();
+    if (appState && typeof appState.updatePersistedAtom === "function") {
+      try {
+        await codexPlusFeatureLabSettleRpc(appState.updatePersistedAtom(key, nextValue));
+        return;
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+
+    const bridge = window.electronBridge;
+    if (bridge && typeof bridge.sendMessageFromView === "function") {
+      const payload = deleted
+        ? { type: "persisted-atom-update", key, deleted: true }
+        : { type: "persisted-atom-update", key, value };
+      try {
+        await bridge.sendMessageFromView(payload);
+        return;
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+
+    const canWriteViaAppState = appState && typeof appState.read === "function" && typeof appState.write === "function";
+    const canWriteViaGlobalState = typeof setCodexGlobalState === "function";
+    if (canWriteViaAppState || canWriteViaGlobalState) {
+      try {
+        let current = null;
+        if (canWriteViaAppState) {
+          const readRes = await codexPlusFeatureLabSettleRpc(appState.read("electron-persisted-atom-state"));
+          current = readRes && Object.prototype.hasOwnProperty.call(readRes, "value") ? readRes.value : readRes;
+        } else if (typeof getCodexGlobalState === "function") {
+          current = await getCodexGlobalState("electron-persisted-atom-state");
+        }
+        const nextAtoms = current && typeof current === "object" && !Array.isArray(current) ? { ...current } : {};
+        if (deleted) delete nextAtoms[key];
+        else nextAtoms[key] = nextValue;
+        const writeRes = canWriteViaAppState
+          ? await codexPlusFeatureLabSettleRpc(appState.write("electron-persisted-atom-state", nextAtoms))
+          : await setCodexGlobalState("electron-persisted-atom-state", nextAtoms);
+        if (writeRes && writeRes.success === false) {
+          throw new Error("Codex 全局状态拒绝写入 electron-persisted-atom-state");
+        }
+        return;
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+
+    if (errors.length) throw errors[0];
+    throw new Error("当前页面未连接到 Codex 桌面桥接（applicationState / electronBridge 均不可用）");
   }
 
   /** 查询 Mini / 刘海浮窗当前是否打开。 */
@@ -48378,8 +48473,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     }
   }
   /**
-   * 内置拓展「粘贴修复」：在 document 捕获阶段拦截 paste，text/plain 非空时阻止默认行为并用
-   * execCommand('insertText') 插入纯文本，避免 Codex 把 Word 复制的内容识别为附件。
+   * 内置拓展「粘贴修复」：在 document 捕获阶段提取纯文本，避免 Codex 把 Word 复制的内容识别为附件。
    *
    * 监听经 ctx.listen 挂上，拓展停用 / 被顶替时随卸载摘掉；热重注入时旧实例先卸载，不会重复挂。
    * 开关：读到后端设置前按启动时注入的 window.__CODEX_PLUS_PASTE_FIX__（settings.codexAppPasteFix），
@@ -48395,6 +48489,25 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       : window.__CODEX_PLUS_PASTE_FIX__?.enabled === true;
   }
 
+  function codexPlusPasteController(editor) {
+    // ProseMirror 节点由编辑器挂载，从最近的 React 宿主向上找当前输入框的控制器。
+    let host = editor;
+    while (host) {
+      const key = Object.keys(host).find(name => name.startsWith("__reactFiber$"));
+      if (key) {
+        for (let fiber = host[key]; fiber; fiber = fiber.return) {
+          const props = fiber.memoizedProps;
+          const controller = props?.composerController ?? props?.editor;
+          if (controller?.view?.dom === editor && !controller.view.isDestroyed &&
+              typeof controller.insertTextAtSelection === "function") return controller;
+        }
+        break;
+      }
+      host = host.parentElement;
+    }
+    return null;
+  }
+
   function codexPlusPasteFixHandler(event) {
     if (!codexPlusPasteFixEnabled()) return;
     const text = event.clipboardData?.getData("text/plain");
@@ -48402,6 +48515,16 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     // 长文本放行：让 Codex 自己决定是否转成附件
     if (text.length > codexPlusPasteFixMaxInlineLength) {
       console.log("[PasteFix]", `text too long (${text.length} chars); letting Codex handle it`);
+      return;
+    }
+    const editor = event.target?.closest?.('.ProseMirror[contenteditable="true"]');
+    if (editor) {
+      const controller = codexPlusPasteController(editor);
+      // Chromium 的 insertText 会逐行拆分 DOM。新版输入框用一次事务替换选区。
+      if (!controller || !controller.view.editable || controller.view.composing) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      controller.insertTextAtSelection(text.replace(/\r\n?/g, "\n"));
       return;
     }
     event.preventDefault();
