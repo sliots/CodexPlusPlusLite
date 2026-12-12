@@ -77,7 +77,8 @@ function workspaceLockBlocks(text) {
 }
 
 export function readText(file) {
-  return readFileSync(path.join(root, file), "utf8");
+  // Windows 检出时锁文件可能是 CRLF，统一后再按行解析和更新。
+  return readFileSync(path.join(root, file), "utf8").replaceAll("\r\n", "\n");
 }
 
 // 返回 [{ file, version }]，version 为 undefined 表示读不出来（格式变了或内部不一致）。

@@ -51,9 +51,13 @@ if (!VERSION_PATTERN.test(version)) {
   fail("用法：node scripts/release.mjs <版本号，如 2.2.2> [--dry-run]");
 }
 
-// 1. 工作区：必须在 main 上，除 CHANGELOG.md 外不能有未提交的改动（未跟踪文件不管）。
+// Lite 的发布目标始终是独立分支，避免版本提交进入存放上游基线的 main。
 const branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
-if (branch !== "main") fail(`当前在 ${branch} 分支，发版只从 main 发`);
+if (branch !== "codex/lite") fail(`当前在 ${branch} 分支，Lite 只从 codex/lite 发版`);
+const remote = run("git", ["remote", "get-url", "--push", "--all", "origin"]);
+const repo = /^(?:https:\/\/github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(remote)?.[1];
+if (!repo) fail("无法从 origin 确定 GitHub 发布仓库");
+step(`发布目标 ${repo} · ${branch}`);
 // -z 输出不能 trim：行首的状态列是空格，trim 掉会把文件名切掉一个字符。
 const dirty = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-files=no"], { cwd: root, encoding: "utf8" })
   .split("\0")
@@ -63,12 +67,12 @@ const dirty = execFileSync("git", ["status", "--porcelain", "-z", "--untracked-f
 if (dirty.length) fail(`有未提交的改动，先提交或还原：\n  ${dirty.join("\n  ")}`);
 step("工作区干净（CHANGELOG.md 除外）");
 
-// 2. 与远端同步：本地不能落后 origin/main，否则推送会被拒或发出旧代码。
-run("git", ["fetch", "origin", "main", "--tags", "--quiet"]);
-if (!tryRun("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"]).ok) {
-  fail("本地 main 落后于 origin/main，先 git pull --rebase");
+// 上游版本标签与 Lite 分开维护，只取发布分支。推送前另行检查目标标签。
+run("git", ["fetch", "--no-tags", "origin", branch, "--quiet"]);
+if (!tryRun("git", ["merge-base", "--is-ancestor", `origin/${branch}`, "HEAD"]).ok) {
+  fail(`本地 ${branch} 落后于 origin/${branch}，先同步分支`);
 }
-step("本地 main 不落后 origin/main");
+step(`本地 ${branch} 不落后 origin/${branch}`);
 
 // 3. tag 不能已存在。
 if (tryRun("git", ["rev-parse", "-q", "--verify", `refs/tags/${tag}`]).ok) fail(`本地已有 tag ${tag}`);
@@ -76,7 +80,7 @@ if (run("git", ["ls-remote", "--tags", "origin", `refs/tags/${tag}`])) fail(`远
 step(`tag ${tag} 尚未使用`);
 
 // 4. 别的版本还有没发的草稿时先停下：多半是上次发版没走完，再升一版会跳号。
-const releases = tryRun("gh", ["release", "list", "--limit", "30", "--json", "tagName,isDraft"]);
+const releases = tryRun("gh", ["release", "list", "--repo", repo, "--limit", "30", "--json", "tagName,isDraft"]);
 if (releases.ok) {
   const otherDrafts = JSON.parse(releases.out || "[]")
     .filter((release) => release.isDraft && release.tagName !== tag)
@@ -129,17 +133,15 @@ if (dryRun) {
   process.exit(0);
 }
 
-// 7. 提交、打 tag、原子推送（main 和 tag 要么都上去，要么都不上去）。
+// 7. 只原子推送 Lite 分支和本次版本标签。
 if (toCommit.length) {
   run("git", ["add", "--", ...toCommit]);
   run("git", ["commit", "-m", `release: ${tag}`], { stdio: ["ignore", "pipe", "inherit"] });
   step(`已提交 release: ${tag}`);
 }
-run("git", ["tag", "-a", tag, "-m", `Codex++ ${tag}`]);
+run("git", ["tag", "-a", tag, "-m", `CodexPlusPlus Lite ${tag}`]);
 step(`已打 tag ${tag} → ${run("git", ["rev-parse", "--short", "HEAD"])}`);
-execFileSync("git", ["push", "--atomic", "origin", "HEAD:refs/heads/main", `refs/tags/${tag}`], { cwd: root, stdio: "inherit" });
+execFileSync("git", ["-c", "push.followTags=false", "push", "--atomic", "origin", `HEAD:refs/heads/${branch}`, `refs/tags/${tag}`], { cwd: root, stdio: "inherit" });
 
-const repo = tryRun("gh", ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]);
-const slug = repo.ok ? repo.out : "BigPizzaV3/CodexPlusPlus";
-console.log(`\n✓ 已推送 ${tag}。CI 会建草稿 Release → 构建附件 → 附件齐了自动发布（约 10 分钟）：`);
-console.log(`  https://github.com/${slug}/actions/workflows/release-assets.yml`);
+console.log(`\n✓ 已推送 ${tag}。CI 会创建草稿、构建附件并校验后发布。`);
+console.log(`  https://github.com/${repo}/actions/workflows/release-assets.yml`);

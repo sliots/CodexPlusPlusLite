@@ -1,6 +1,6 @@
 # Lite 分支维护
 
-`codex/lite` 保留 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的提交历史。`origin` 指向本仓库，`upstream` 指向原项目。上游的版本号仍是构建基线。升级 Lite 时合并源码并重新构建，应用自身不检查、下载或安装新版本。
+`codex/lite` 保留 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的提交历史。`origin` 指向本仓库，`upstream` 指向原项目。Lite 独立维护发布版本号。维护者合并上游源码并重新构建，应用自身不检查、下载或安装新版本。
 
 ## Windows 本地构建
 
@@ -28,6 +28,24 @@ Tauri 编译时需要前端 `dist` 目录。Rust 测试使用串行模式，避�
 `node scripts/check-lite-build.mjs` 会检查 Cargo 生成的模块清单、前端文件名和程序内嵌的注入脚本，并查找已下线的命令和入口。合并上游后，用它检查实际构建出的程序。使用自定义目标平台时，可在命令末尾传入含 `codex-plus-plus.d` 和可执行文件的目录。
 
 `./scripts/relaunch-lite.ps1` 把程序放在 `dist/local-build/codex-plus-plus.exe`，把管理器设置和 WebView 数据分别保存在同级 `state`、`webview` 目录，管理器与启动器的单实例端口分别为 63122、63123。直接双击 exe 会使用系统默认环境。若要同时隔离 Codex 的配置，启动脚本前还可以在当前终端设置 `CODEX_HOME`，指向单独的测试目录。
+
+## 发布 Lite
+
+在 `codex/lite` 上准备新版本，确认 `origin` 指向 Lite 仓库。先提交功能改动，再在 `CHANGELOG.md` 顶部写入 `## X.Y.Z - YYYY-MM-DD` 和发布说明。使用高于当前版本且未被占用的补丁号，先预览，再执行正式命令。
+
+```powershell
+node --test scripts/tests/release-lite.test.cjs
+node scripts/release.mjs X.Y.Z --dry-run
+node scripts/release.mjs X.Y.Z
+```
+
+脚本同步 6 处版本，原子推送 `codex/lite` 和 `vX.Y.Z`，不更新 `main`。Release assets 按标签构建，校验 Windows x64 安装包与 ZIP 后发布，Windows ARM64 和 Linux 包允许单独补跑。保留上游的包文件名，Release 标题标明 Lite。
+
+macOS 默认关闭。配齐工作流引用的 Developer ID 和 Apple 公证凭据后，在仓库 Actions 变量中将 `LITE_RELEASE_MACOS` 设为 `true`。启用后须通过签名和公证校验才能发布。补跑时选择 `codex/lite` 上的工作流，并填写已有 Lite 标签，示例命令如下。
+
+```powershell
+gh workflow run release-assets.yml --repo sliots/CodexPlusPlusLite --ref codex/lite -f tag=vX.Y.Z -f platform=windows
+```
 
 ## 跟进上游
 

@@ -4,7 +4,7 @@
 
 The independent `codex/lite` branch connects **Codex only**. It removes ads and sponsored recommendations, skins, agent collaboration, application updates, multiple Codex instances, remote control, WeChat integration, configuration checks and other client integrations.
 
-Build Lite from this branch. The upstream release packages contain the full application. To update Lite, merge upstream changes and rebuild.
+Download builds and updates from [Lite Releases](https://github.com/sliots/CodexPlusPlusLite/releases) or [build from source](docs/LITE.md). Lite does not check for updates. Before switching, disconnect any other clients managed by the full edition and back up your settings.
 
 Codex extensions can add controls, commands and model tools. Use the manager to switch between a direct connection and the local gateway. Providers can use OpenAI Responses, Chat Completions, Anthropic Messages or Gemini.
 

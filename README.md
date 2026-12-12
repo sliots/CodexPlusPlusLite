@@ -4,7 +4,7 @@
 
 `codex/lite` 是只接入 **Codex** 的独立分支。Lite 移除了广告与赞助推荐、皮肤、Agent 协作、应用版本更新、Codex 多开、远程控制、微信连接、配置体检和其他客户端接入。
 
-首次使用请按[本地构建说明](docs/LITE.md)生成 Lite 程序。上游 Release 提供的是完整版。应用运行时不会检查或安装 Codex++ 新版本，后续升级通过 Git 合并上游代码完成。
+从 [Lite Releases](https://github.com/sliots/CodexPlusPlusLite/releases) 下载和更新，或按[本地构建说明](docs/LITE.md)自行编译。Lite 不会自动检查或安装新版本。切换前请先在原版中断开由它接管的其他客户端，并备份配置。
 
 在 Codex 里，拓展可以添加按钮、命令和模型工具，也可以处理模型请求与回复。在管理器里，你可以管理多个供应商，设置每个模型的上下文窗口，并在直连和本地网关之间切换。
 

@@ -2,8 +2,8 @@ name: Release assets
 
 # 发版入口是推送 v* tag（本地用 `node scripts/release.mjs <版本号>`）：
 #   prepare  校验版本号文件与 tag 一致，从 CHANGELOG.md 截取说明，建草稿 Release
-#   构建     Windows / macOS 并行构建，附件传到草稿
-#   收尾     生成 SHA256SUMS.txt 与 latest.json，附件齐了才公开发布
+#   构建     Lite 默认构建 Windows 和 Linux。配齐 Apple 凭据并启用 LITE_RELEASE_MACOS 才构建 macOS。
+#   收尾     校验 Windows x64 与已启用的 macOS 附件，生成 SHA256SUMS.txt 和 latest.json 后发布。
 # 草稿期间用户看不到这一版，某个平台失败也不会让「检查更新」读到缺附件的 Latest。
 # 手动在网页上发布 Release 不再触发构建；补跑某个平台用 workflow_dispatch。
 
@@ -36,8 +36,6 @@ env:
 
 permissions:
   contents: write
-  # 发布后触发官网重新部署（gh workflow run pages.yml）。
-  actions: write
 
 # 同一个 tag 的两轮不要并发上传附件。
 concurrency:
@@ -50,10 +48,24 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       is_draft: ${{ steps.release.outputs.is_draft }}
+      macos: ${{ steps.platforms.outputs.macos }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - name: Resolve Lite release platforms
+        id: platforms
+        shell: bash
+        env:
+          MACOS: ${{ vars.LITE_RELEASE_MACOS == 'true' && 'true' || 'false' }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          if [[ "$PLATFORM" == macos && "$MACOS" != true ]]; then
+            echo "::error::请先配置 Apple 签名与公证凭据并启用 LITE_RELEASE_MACOS"
+            exit 1
+          fi
+          echo "macos=$MACOS" >> "$GITHUB_OUTPUT"
+
       - name: Checkout release tag
         uses: actions/checkout@v4
         with:
@@ -62,7 +74,9 @@ jobs:
       - name: Verify version files match tag
         # 只拦推 tag 的新发版；补跑旧 tag 时那一版可能还没有这些文件或校验脚本。
         if: github.event_name == 'push'
-        run: node scripts/release-meta.mjs check "$RELEASE_TAG"
+        run: |
+          node --test scripts/tests/release-lite.test.cjs
+          node scripts/release-meta.mjs check "$RELEASE_TAG"
 
       - name: Prepare release notes
         shell: bash
@@ -82,13 +96,13 @@ jobs:
           state=$(gh release view "$RELEASE_TAG" --json isDraft -q .isDraft 2>/dev/null || echo missing)
           case "$state" in
             missing)
-              gh release create "$RELEASE_TAG" --draft --verify-tag --title "Codex++ $RELEASE_TAG" --notes-file notes.md
+              gh release create "$RELEASE_TAG" --draft --verify-tag --title "CodexPlusPlus Lite $RELEASE_TAG" --notes-file notes.md
               echo "is_draft=true" >> "$GITHUB_OUTPUT"
               ;;
             true)
               # 事先手动建好的草稿：推 tag 时以 CHANGELOG 为准刷新说明；补跑时保留手改过的说明。
               if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-                gh release edit "$RELEASE_TAG" --tag "$RELEASE_TAG" --verify-tag --title "Codex++ $RELEASE_TAG" --notes-file notes.md
+                gh release edit "$RELEASE_TAG" --tag "$RELEASE_TAG" --verify-tag --title "CodexPlusPlus Lite $RELEASE_TAG" --notes-file notes.md
               fi
               echo "is_draft=true" >> "$GITHUB_OUTPUT"
               ;;
@@ -179,7 +193,10 @@ jobs:
           cargo clean --release --package sherpa-onnx-sys
 
       - name: Build application
-        run: cargo build --release
+        run: cargo build --locked --release
+
+      - name: Check Lite build
+        run: node scripts/check-lite-build.mjs
 
       - name: Stage Windows app files
         shell: pwsh
@@ -193,7 +210,7 @@ jobs:
         run: |
           $version = ($env:RELEASE_TAG).TrimStart("v", "V")
           New-Item -ItemType Directory -Force dist/windows | Out-Null
-          Compress-Archive -Path dist/windows/app/* -DestinationPath "dist/windows/CodexPlusPlus-$version-windows-${{ matrix.windows_arch }}.zip" -Force
+          Compress-Archive -Path dist/windows/app/*,LICENSE,THIRD_PARTY_NOTICES.md -DestinationPath "dist/windows/CodexPlusPlus-$version-windows-${{ matrix.windows_arch }}.zip" -Force
 
       - name: Build Windows installer
         shell: pwsh
@@ -233,7 +250,7 @@ jobs:
   # 现在各占一台 runner 并行编，产物交给 macos-dmg 合并、签名、公证。
   macos-build:
     needs: prepare
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos'
+    if: needs.prepare.outputs.macos == 'true' && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos')
     name: macOS build (${{ matrix.target }})
     runs-on: macos-15
     strategy:
@@ -297,7 +314,7 @@ jobs:
 
   macos-dmg:
     needs: [prepare, macos-build]
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos'
+    if: needs.prepare.outputs.macos == 'true' && (github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos')
     # 单个通用包（universal）同时支持 Intel 与 Apple Silicon，
     # 用户不必再自己判断架构，Release 也只多一个而不是两个产物。
     name: macOS DMG (universal)
@@ -782,8 +799,7 @@ jobs:
 
   latest-json:
     name: Upload checksums, latest.json and publish
-    # 单平台补跑时另一个 job 会跳过；成功或跳过才允许更新元数据。
-    # macos-build 也要单独判：它失败时 macos-dmg 只会显示 skipped，光看 macos-dmg 会被当成「没跑这个平台」放行。
+    # 补跑单平台时允许其他任务跳过。macOS 启用后，构建或签名失败仍会阻止发布。
     if: always() && needs.prepare.result == 'success' && (needs.windows-installer.result == 'success' || needs.windows-installer.result == 'skipped') && (needs.macos-build.result == 'success' || needs.macos-build.result == 'skipped') && (needs.macos-dmg.result == 'success' || needs.macos-dmg.result == 'skipped')
     runs-on: ubuntu-latest
     needs:
@@ -815,6 +831,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           TAG: ${{ env.RELEASE_TAG }}
+          REQUIRE_MACOS: ${{ needs.prepare.outputs.macos }}
         shell: bash
         run: |
           set -euo pipefail
@@ -827,9 +844,11 @@ jobs:
           const version = tag.replace(/^v/i, "");
           const required = [
             "CodexPlusPlus-" + version + "-windows-x64-setup.exe",
-            "CodexPlusPlus-" + version + "-windows-x64.zip",
-            "CodexPlusPlus-" + version + "-macos-universal.dmg"
+            "CodexPlusPlus-" + version + "-windows-x64.zip"
           ];
+          if (process.env.REQUIRE_MACOS === "true") {
+            required.push("CodexPlusPlus-" + version + "-macos-universal.dmg");
+          }
           for (const name of required) {
             if (!(release.assets || []).some((asset) => asset.name === name && asset.size > 0)) {
               throw new Error("发布附件缺失或为空：" + name);
@@ -877,8 +896,13 @@ jobs:
         run: gh release upload "$TAG" latest.json --clobber --repo "$REPO"
 
       - name: Publish Release
-        # 推 tag 的发版自动发布；补跑只在勾了 publish 时发布。两个平台都得在这一轮成功。
-        if: needs.prepare.outputs.is_draft == 'true' && (github.event_name == 'push' || inputs.publish) && needs.windows-installer.result == 'success' && needs.macos-dmg.result == 'success'
+        # Lite 发布要求 Windows 成功。启用 macOS 后仍须签名和公证，禁用时不上传未签名包。
+        if: >-
+          needs.prepare.outputs.is_draft == 'true' &&
+          (github.event_name == 'push' || inputs.publish) &&
+          needs.windows-installer.result == 'success' &&
+          ((needs.prepare.outputs.macos == 'false' && needs.macos-dmg.result == 'skipped') ||
+           (needs.prepare.outputs.macos == 'true' && needs.macos-dmg.result == 'success'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ env.RELEASE_TAG }}
@@ -905,12 +929,3 @@ jobs:
             fi
             gh release edit "$TAG" --draft=false --prerelease=false --latest="$latest" --verify-tag --repo "$REPO"
           fi
-
-      - name: Refresh site
-        # 官网只列已发布的版本，发布后重跑一次官网部署把新版本放上去。
-        # GITHUB_TOKEN 做的发布不会触发其他工作流，workflow_dispatch 是例外。
-        if: needs.prepare.outputs.is_draft == 'true' && (github.event_name == 'push' || inputs.publish) && needs.windows-installer.result == 'success' && needs.macos-dmg.result == 'success'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-        run: gh workflow run pages.yml --ref main --repo "$REPO"
