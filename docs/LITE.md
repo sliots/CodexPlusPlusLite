@@ -59,6 +59,14 @@ macOS 签名发版默认关闭。配齐工作流引用的 Developer ID 和 Apple
 gh workflow run release-assets.yml --repo sliots/CodexPlusPlusLite --ref codex/lite -f tag=vX.Y.Z -f platform=windows
 ```
 
+### Scoop
+
+[安装清单](../bucket/codexplusplus-lite.json)使用正式版 Windows x64 ZIP。README 中的安装地址跟随仓库默认分支，Scoop 会记住这个地址。升级时保留网关配置，明确执行 `scoop uninstall codexplusplus-lite` 时才调用与 Windows 安装包相同的卸载清理程序。
+
+Release assets 在正式版发布或补包后核对 GitHub Latest，通过 `scripts/update-scoop.mjs` 从本次 `latest.json` 读取 ZIP 的地址和 SHA-256。清单有变化时，GitHub Actions 仅将该文件提交到默认分支。草稿、预发布和旧版本补跑都不会使清单回退。清单跟踪已发布的文件，不参与打标签前的改号。
+
+发版后在干净的 Lite 分支运行 `git pull --ff-only origin codex/lite` 取回清单提交。若推送清单时恰好有新提交，重新运行失败的收尾任务即可。
+
 ## 跟进上游
 
 先确认工作区干净。新克隆只有 `origin` 时，用 `git remote add upstream https://github.com/BigPizzaV3/CodexPlusPlus.git` 添加上游一次。

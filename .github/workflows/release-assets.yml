@@ -536,6 +536,7 @@ jobs:
         run: gh release upload "$TAG" latest.json --clobber --repo "$REPO"
 
       - name: Publish Release
+        id: publish
         # Lite 发布要求 Windows 成功。启用 macOS 后仍须签名和公证，禁用时不上传未签名包。
         if: >-
           needs.prepare.outputs.is_draft == 'true' &&
@@ -569,3 +570,36 @@ jobs:
             fi
             gh release edit "$TAG" --draft=false --prerelease=false --latest="$latest" --verify-tag --repo "$REPO"
           fi
+
+      # 只在公开稳定版发布或补包后更新。使用默认分支的清单，保留标签检出的版本文件。
+      - name: Checkout Scoop bucket
+        id: bucket
+        if: >-
+          !contains(env.RELEASE_TAG, '-') &&
+          (steps.publish.outcome == 'success' || needs.prepare.outputs.is_draft == 'false')
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: scoop-source
+          sparse-checkout: |
+            bucket
+            scripts
+
+      - name: Update Scoop manifest for the latest stable release
+        if: steps.bucket.outcome == 'success'
+        working-directory: scoop-source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          node scripts/update-scoop.mjs ../latest.json "$latest"
+          file=bucket/codexplusplus-lite.json
+          if git diff --quiet -- "$file"; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$file"
+          git commit -m "scoop: $latest" -- "$file"
+          git push origin "HEAD:refs/heads/$DEFAULT_BRANCH"
