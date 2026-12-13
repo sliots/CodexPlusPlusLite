@@ -1,4 +1,6 @@
-# Linux packaging and support
+# Upstream Linux packaging reference
+
+Lite ships Windows x64 and optional macOS arm64 releases. This reference covers the upstream packaging scripts retained for source compatibility. Lite workflows do not build Linux packages.
 
 ## Supported Linux distributions
 
@@ -50,10 +52,6 @@ ldd /usr/bin/codex-plus-plus
 ```
 
 The package contains exactly one executable, `/usr/bin/codex-plus-plus`.
-The PR build workflow verifies Linux release compilation and `.deb` package generation via the `linux-deb` job in `.github/workflows/pr-build.yml`; the `linux-pacman` job there verifies the Arch package when the workflow is dispatched manually.
-
-The CI build and package installation check is not a substitute for a manual GUI launch
-test in a real desktop session.
 
 ## Arch Linux / pacman packages
 
@@ -100,12 +98,3 @@ The script verifies the package name/version/architecture, the file list (exactl
 one executable, plus the desktop entry, icon and frontend entry point) and runs
 `ldd` on the unpacked binary, failing if any library is `not found`. It does not
 install the package itself; installation stays an explicit `pacman -U` step.
-
-The `linux-pacman` jobs build the package in an official `archlinux:latest` container
-(the same `build-pacman.sh` as local builds, run as a non-root user because `makepkg`
-refuses root, with Rust dependency caching and a 45-minute timeout) and publish
-`CodexPlusPlus-<version>-linux-x86_64.pkg.tar.zst` to the Release in `release-assets.yml`.
-Only manual runs of `pr-build.yml` build the pacman package and upload it as an
-artifact. Like the `.deb`, a failed pacman build does not
-block a Release: rerun the missing platform with
-`gh workflow run "Release assets" -f tag=vX.Y.Z -f platform=linux`.

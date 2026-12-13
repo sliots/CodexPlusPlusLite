@@ -9,6 +9,38 @@ const read = (file) => readFileSync(join(directory, file), "utf8").replaceAll("\
 const builds = read("pr-build.yml");
 const cache = read("release-cache.yml");
 
+test("Lite 构建、打包与预热仅包含 Windows x64 和 macOS arm64", () => {
+  const release = read("release-assets.yml");
+  for (const source of [builds, cache, release]) {
+    assert.match(source, /runs-on: windows-latest/);
+    assert.match(source, /runs-on: macos-(?:\d+|latest)\n/);
+    assert.match(source, /aarch64-apple-darwin/);
+    assert.doesNotMatch(source, /windows-11-arm|windows-arm64|x86_64-apple|macos-universal|\blinux\b/i);
+  }
+  for (const source of [builds, release]) {
+    assert.match(source, /\/DARCH=x64/);
+    assert.match(source, /package-dmg\.sh "\$VERSION" arm64/);
+    assert.match(source, /lipo -archs "\$binary"/);
+  }
+  assert.match(builds.split("  macos-dmg:")[0], /node --test .*default-branch\.test\.cjs/);
+  assert.match(release, /--pattern "\$base-macos-arm64\.dmg"/);
+  assert.match(release, /xcrun stapler validate/);
+});
+
+test("官方 Actions 不回退到 Node.js 20 运行时", () => {
+  const minimum = {
+    checkout: 5, "setup-node": 5, "setup-python": 6, "upload-artifact": 5,
+    "download-artifact": 6, "configure-pages": 6, "upload-pages-artifact": 5, "deploy-pages": 5,
+  };
+  for (const file of readdirSync(directory).filter((file) => /\.ya?ml$/.test(file))) {
+    const source = read(file);
+    for (const [, action, major] of source.matchAll(/uses: actions\/([\w-]+)@v(\d+)/g)) {
+      if (action in minimum) assert.ok(Number(major) >= minimum[action], file + " " + action);
+    }
+    assert.doesNotMatch(source, /FORCE_JAVASCRIPT_ACTIONS_TO_NODE24|ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION/);
+  }
+});
+
 // 这些条件只用到布尔运算、相等比较和单参数 format，可直接传入模拟事件验证。
 function matches(expression, ref, { event = "push", branch = "codex/lite", pages = true, deleted = false } = {}) {
   return runInNewContext(expression, {
@@ -25,11 +57,10 @@ test("工作流不固定本仓库分支，发版仍只监听版本标签", () =>
   const release = read("release-assets.yml").split("  workflow_dispatch:")[0];
   assert.match(release, /  push:\n    tags:\n      - "v\*"/);
   assert.doesNotMatch(release, /branches:/);
-  assert.match(builds, /  linux-pacman:\n    if: github.event_name == 'workflow_dispatch'/);
 });
 
 for (const [file, jobs] of [
-  ["pr-build.yml", ["windows-artifacts", "macos-dmg", "linux-deb"]],
+  ["pr-build.yml", ["windows-artifacts", "macos-dmg"]],
   ["release-cache.yml", ["windows", "macos"]],
   ["image-overlay-regressions.yml", ["image-overlay-regressions"]],
   ["pages.yml", ["deploy"]],
@@ -61,7 +92,7 @@ for (const [file, jobs] of [
 }
 
 test("缓存写入和手动包版本号使用完整分支引用，同名标签和 PR 不算默认分支", () => {
-  for (const [source, count] of [[builds, 3], [cache, 2]]) {
+  for (const [source, count] of [[builds, 2], [cache, 2]]) {
     const condition = source.match(/IS_DEFAULT_BRANCH: \$\{\{ (.+) \}\}/)?.[1];
     assert.ok(condition);
     assert.equal(matches(condition, "refs/heads/codex/lite"), true);

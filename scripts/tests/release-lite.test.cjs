@@ -50,13 +50,25 @@ function generate(names, macos) {
 test("Windows x64 两个附件均必需，启用 macOS 时还要求 DMG", () => {
   const setup = "CodexPlusPlus-1.2.3-windows-x64-setup.exe";
   const zip = "CodexPlusPlus-1.2.3-windows-x64.zip";
-  const dmg = "CodexPlusPlus-1.2.3-macos-universal.dmg";
+  const dmg = "CodexPlusPlus-1.2.3-macos-arm64.dmg";
   assert.throws(() => generate([zip], false), /windows-x64-setup/);
   assert.throws(() => generate([setup], false), /windows-x64.zip/);
-  assert.throws(() => generate([setup, zip], true), /macos-universal.dmg/);
+  assert.throws(() => generate([setup, zip], true), /macos-arm64.dmg/);
   assert.equal(generate([setup, zip, dmg], true).assets.length, 3);
   const release = generate([setup, zip], false);
   assert.equal(release.url, "https://github.com/test/lite/releases/tag/v1.2.3");
   assert.equal(release.assets.length, 2);
   assert.ok(release.assets.every((asset) => asset.sha256 === "a".repeat(64)));
+});
+
+test("补跑只列出 Windows x64 与启用的 Apple Silicon 附件", () => {
+  const setup = "CodexPlusPlus-1.2.3-windows-x64-setup.exe";
+  const zip = "CodexPlusPlus-1.2.3-windows-x64.zip";
+  const mac = "CodexPlusPlus-1.2.3-macos-arm64.dmg";
+  const old = ["windows-arm64.zip", "windows-arm64-setup.exe", "linux-amd64.deb", "macos-universal.dmg", "macos-x64.dmg"]
+    .map((suffix) => "CodexPlusPlus-1.2.3-" + suffix);
+  assert.throws(() => generate([setup, zip, ...old], true), /macos-arm64/);
+  const names = [setup, zip, mac, "SHA256SUMS.txt", ...old];
+  assert.deepEqual(generate(names, false).assets.map((asset) => asset.name), [setup, zip, "SHA256SUMS.txt"]);
+  assert.deepEqual(generate(names, true).assets.map((asset) => asset.name), [setup, zip, mac, "SHA256SUMS.txt"]);
 });

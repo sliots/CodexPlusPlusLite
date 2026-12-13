@@ -33,29 +33,17 @@ concurrency:
 jobs:
   windows-artifacts:
     if: github.event_name != 'push' || (!github.event.deleted && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-    name: Windows artifacts (${{ matrix.windows_arch }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: windows-latest
-            windows_arch: x64
-            artifact_suffix: ""
-            run_tests: true
-          # arm64 只验证能编译；测试与架构无关，x64 跑一遍即可，免得 Windows CI 时间翻倍。
-          - runner: windows-11-arm
-            windows_arch: arm64
-            artifact_suffix: "-arm64"
-            run_tests: false
+    name: Windows artifacts (x64)
+    runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
+          package-manager-cache: false
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -107,13 +95,14 @@ jobs:
         working-directory: apps/codex-plus-manager
         run: npm ci
 
+      - name: Test Lite workflows and retired enhancements
+        run: node --test assets/inject/retired-features.test.cjs scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs
+
       - name: Frontend tests
-        if: matrix.run_tests
         working-directory: apps/codex-plus-manager
         run: npm test
 
       - name: Native Fast regression tests
-        if: matrix.run_tests
         run: >-
           node --test
           assets/inject/native-fast-unlock.test.cjs
@@ -124,11 +113,9 @@ jobs:
           scripts/tests/check-native-fast.test.cjs
 
       - name: Check native browser inspector bundle
-        if: matrix.run_tests
         run: node scripts/assemble-native-browser-inspector.mjs --check
 
       - name: TypeScript check
-        if: matrix.run_tests
         working-directory: apps/codex-plus-manager
         run: npm run check
 
@@ -137,7 +124,6 @@ jobs:
         run: npm run vite:build
 
       - name: Rust tests
-        if: matrix.run_tests
         # 有用例卡死时到点失败，不要一直占着 runner 到作业 6 小时上限（编译加测试平时 20 分钟左右）。
         timeout-minutes: 60
         env:
@@ -151,15 +137,10 @@ jobs:
           }
 
       - name: Data tests (shared memory budget)
-        if: ${{ matrix.run_tests && !inputs.rust_test_filter }}
+        if: ${{ !inputs.rust_test_filter }}
         timeout-minutes: 60
         # 大行索引用例共享进程级缓冲预算，避免不同夹具并发耗尽预算而提前返回 partial。
         run: cargo test -p codex-plus-data -- --test-threads=1
-
-      - name: Build application (no tests)
-        # 不跑测试的架构（arm64）只做编译链接检查；手动触发时下面会编 release，这里跳过。
-        if: ${{ !matrix.run_tests && github.event_name != 'workflow_dispatch' }}
-        run: cargo build --workspace
 
       - name: Build release application
         # PR 和推送默认分支只跑测试：release 是第二套完整编译，Windows 上要多 10 分钟左右。
@@ -202,7 +183,7 @@ jobs:
           try {
             # 版本资源只收 X.X.X.X：去掉预发布后缀；手动在分支上跑（版本是分支名）时用 0.0.0.0。
             $viVersion = if ($version -match '^(\d+)\.(\d+)\.(\d+)') { "$($Matches[1]).$($Matches[2]).$($Matches[3]).0" } else { "0.0.0.0" }
-            & $makensis "/INPUTCHARSET" "UTF8" "/DVERSION=$version" "/DVI_VERSION=$viVersion" "/DARCH=${{ matrix.windows_arch }}" CodexPlusPlus.nsi
+            & $makensis "/INPUTCHARSET" "UTF8" "/DVERSION=$version" "/DVI_VERSION=$viVersion" "/DARCH=x64" CodexPlusPlus.nsi
             if ($LASTEXITCODE -ne 0) { throw "NSIS 打包失败，退出码 $LASTEXITCODE" }
           } finally {
             Pop-Location
@@ -210,43 +191,42 @@ jobs:
 
       - name: Upload Windows binaries
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: codex-plus-plus-windows-binaries${{ matrix.artifact_suffix }}
+          name: codex-plus-plus-windows-binaries
           path: dist/windows/app/*
           if-no-files-found: error
 
       - name: Upload Windows installer
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: codex-plus-plus-windows-installer${{ matrix.artifact_suffix }}
+          name: codex-plus-plus-windows-installer
           path: dist/windows/*.exe
           if-no-files-found: error
 
   macos-dmg:
     if: github.event_name != 'push' || (!github.event.deleted && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-    # PR / 推送默认分支只做 cargo check：Windows、Linux 编不到 macOS 专属代码（录屏、objc 等），
-    # 这里是唯一的编译检查。双架构通用包（ad-hoc 签名）只在手动触发时打，发版走 release-assets.yml。
-    name: macOS DMG (universal)
-    # macos-14 镜像 2026-11-02 退役，期间还有计划性停机（任务分配 runner 前就被取消）。
+    # 推送和 PR 检查 Apple Silicon 编译，手动构建另打临时签名包。
+    name: macOS DMG (arm64)
     runs-on: macos-15
     env:
       # 与 Info.plist 的 LSMinimumSystemVersion 一致，不随 runner 的 SDK 抬高 C 依赖的最低系统版本。
       MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
+          package-manager-cache: false
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-apple-darwin,aarch64-apple-darwin
+          targets: aarch64-apple-darwin
 
       # 只在默认分支保存第三方依赖缓存，PR 共享读取，避免重复占用缓存配额。
       - name: Cache Rust dependencies
@@ -279,11 +259,13 @@ jobs:
 
       - name: Check macOS build
         if: github.event_name != 'workflow_dispatch'
-        run: cargo check --workspace --all-targets
+        run: cargo check --workspace --all-targets --target aarch64-apple-darwin
 
-      - name: Build universal macOS DMG
+      - name: Build Apple Silicon DMG
         if: github.event_name == 'workflow_dispatch'
         run: |
+          set -euo pipefail
+          cargo build --locked --release --target aarch64-apple-darwin
           VERSION="${GITHUB_REF_NAME#v}"
           VERSION="${VERSION#V}"
           VERSION="${VERSION//\//-}"
@@ -291,7 +273,7 @@ jobs:
             VERSION="0.0.0-${GITHUB_RUN_NUMBER}"
           fi
           # 未设置 MACOS_SIGNING_IDENTITY，脚本自动退回 ad-hoc 签名。
-          bash scripts/installer/macos/build-universal.sh "$VERSION"
+          BINARY_DIR="$GITHUB_WORKSPACE/target/aarch64-apple-darwin/release" bash scripts/installer/macos/package-dmg.sh "$VERSION" arm64
 
       - name: Verify macOS bundle structure
         if: github.event_name == 'workflow_dispatch'
@@ -306,7 +288,9 @@ jobs:
           for app in "dist/macos/stage/Codex++.app" "dist/macos/stage/Codex++ 管理工具.app"; do
             test -f "$app/Contents/Info.plist"
             test -f "$app/Contents/PkgInfo"
-            test -x "$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+            binary="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+            test -x "$binary"
+            test "$(lipo -archs "$binary")" = "arm64"
             if [[ "$app" == *"管理工具.app" ]]; then
               test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "com.bigpizzav3.codexplusplus.manager"
               test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = "CodexPlusPlusManager"
@@ -322,221 +306,8 @@ jobs:
 
       - name: Upload macOS DMG
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: codex-plus-plus-macos-universal-dmg
+          name: codex-plus-plus-macos-arm64-dmg
           path: dist/macos/*.dmg
-          if-no-files-found: error
-
-  linux-deb:
-    if: github.event_name != 'push' || (!github.event.deleted && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-    name: Linux DEB (Ubuntu 24.04, amd64)
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      # 只在默认分支保存第三方依赖缓存，PR 共享读取，避免重复占用缓存配额。
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: linux
-          save-if: ${{ env.IS_DEFAULT_BRANCH }}
-
-      - name: Check sherpa-onnx prebuilt cache
-        shell: bash
-        run: |
-          node --test scripts/tests/prepare-sherpa-cache.test.cjs
-          node scripts/prepare-sherpa-cache.mjs
-          cargo clean --package sherpa-onnx-sys
-
-      # runner 默认的 azure.archive.ubuntu.com 偶尔整段连不上（2026-11-11 所有 Linux 作业在这里卡了一个多小时）：
-      # 单次尝试限时，失败后换官方源再装一次，整步到点失败，不再一直占着 runner。
-      - name: Install Linux build dependencies
-        timeout-minutes: 20
-        run: |
-          set -euo pipefail
-          pkgs="build-essential curl git pkg-config libssl-dev libsqlite3-dev \
-            libdbus-1-dev libglib2.0-dev libgtk-3-dev \
-            libayatana-appindicator3-dev libjavascriptcoregtk-4.1-dev \
-            libwebkit2gtk-4.1-dev libsoup-3.0-dev libz3-dev"
-          apt="sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15"
-          try_install() {
-            timeout 480 bash -c "$apt update -qq && $apt install -y --no-install-recommends $pkgs"
-          }
-          # 新版 runner 的源写成 mirror+file:/etc/apt/apt-mirrors.txt（里面是 azure 镜像），旧版直接写 azure 地址，两种都换。
-          use_official_mirror() {
-            echo "::warning::默认 Ubuntu 镜像不可用，改用 archive.ubuntu.com"
-            for f in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
-              if [ -f "$f" ]; then
-                sudo sed -i -e 's#mirror+file:/etc/apt/apt-mirrors.txt#http://archive.ubuntu.com/ubuntu#g' \
-                  -e 's#http://azure.archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' "$f"
-              fi
-            done
-          }
-          # 域名都解析不了时 apt 要白等好几分钟才放弃（2026-11-11 实测），先探一下，不通直接换。
-          if ! getent hosts azure.archive.ubuntu.com >/dev/null; then
-            use_official_mirror
-          fi
-          if ! try_install; then
-            use_official_mirror
-            try_install
-          fi
-      - name: Install frontend dependencies
-        working-directory: apps/codex-plus-manager
-        run: npm ci
-
-      - name: Frontend tests
-        working-directory: apps/codex-plus-manager
-        run: npm test
-
-      - name: Native Fast regression tests
-        run: >-
-          node --test
-          assets/inject/native-fast-unlock.test.cjs
-          assets/inject/native-fast-module.test.cjs
-          assets/inject/native-fast-settings.test.cjs
-          assets/inject/native-fast-rspack.test.cjs
-          assets/inject/native-predictions.test.cjs
-          scripts/tests/check-native-fast.test.cjs
-
-      - name: Test Lite workflows
-        run: node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs
-
-      - name: Check native browser inspector bundle
-        run: node scripts/assemble-native-browser-inspector.mjs --check
-
-      - name: TypeScript check
-        working-directory: apps/codex-plus-manager
-        run: npm run check
-
-      - name: Build frontend
-        working-directory: apps/codex-plus-manager
-        run: npm run vite:build
-
-      - name: Rust tests
-        # 与 Windows 一致，避免并行用例写入其他用例的临时诊断日志。
-        timeout-minutes: 60
-        run: cargo test --workspace --exclude codex-plus-data -- --test-threads=1
-
-      - name: Data tests (shared memory budget)
-        timeout-minutes: 60
-        # data 用例另设超时，共享全局缓冲预算。
-        run: cargo test -p codex-plus-data -- --test-threads=1
-
-      # 以下打 DEB 的步骤只在手动触发时跑；PR 和推送默认分支只跑测试。
-      - name: Build Linux application
-        if: github.event_name == 'workflow_dispatch'
-        run: cargo build --release -p codex-plus-manager
-      - name: Check default version outside repository
-        if: github.event_name == 'workflow_dispatch'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd /tmp
-          "$GITHUB_WORKSPACE/scripts/installer/linux/build-deb.sh" --help
-          test -f "$GITHUB_WORKSPACE/apps/codex-plus-manager/package.json"
-      - name: Build DEB from outside repository
-        if: github.event_name == 'workflow_dispatch'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd /tmp
-          bash "$GITHUB_WORKSPACE/scripts/installer/linux/build-deb.sh" --package-only
-      - name: Verify package and install
-        if: github.event_name == 'workflow_dispatch'
-        shell: bash
-        run: |
-          set -euo pipefail
-          deb_file="$(find dist/linux -maxdepth 1 -name "*.deb" -print -quit)"
-          test -n "$deb_file"
-          test "$(dpkg-deb -f "$deb_file" Package)" = "codex-plus-plus"
-          test "$(dpkg-deb -f "$deb_file" Version)" = "$(node -p 'require("./apps/codex-plus-manager/package.json").version')"
-          dpkg-deb -c "$deb_file" | grep -F "./usr/bin/codex-plus-plus"
-          if dpkg-deb -c "$deb_file" | grep -Fq "./usr/bin/codex-plus-plus-manager"; then exit 1; fi
-          sudo apt-get install -y "./$deb_file"
-          test -x /usr/bin/codex-plus-plus
-          dpkg -V codex-plus-plus
-          ldd /usr/bin/codex-plus-plus | tee /tmp/codex-plus-plus-ldd.log
-          ! grep -q "not found" /tmp/codex-plus-plus-ldd.log
-      - name: Upload DEB
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
-        with:
-          name: codex-plus-plus-linux-amd64-deb
-          path: dist/linux/*.deb
-          if-no-files-found: error
-
-  # Arch Linux pacman 包：仅在手动触发（workflow_dispatch）时运行，用于验证打包脚本与依赖。
-  linux-pacman:
-    if: github.event_name == 'workflow_dispatch'
-    name: Linux pacman (Arch Linux, x86_64)
-    timeout-minutes: 45
-    runs-on: ubuntu-24.04
-    container:
-      image: archlinux:latest
-    env:
-      CARGO_HOME: /home/builder/.cargo
-    steps:
-      - name: Install container prerequisites
-        shell: bash
-        run: |
-          set -euo pipefail
-          pacman -Syu --noconfirm --needed git sudo rust nodejs npm
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: linux-pacman
-
-      - name: Prepare non-root build user
-        shell: bash
-        run: |
-          set -euo pipefail
-          useradd --create-home --shell /bin/bash builder
-          echo 'builder ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/builder
-          chmod 440 /etc/sudoers.d/builder
-          mkdir -p /home/builder/.cargo
-          chown -R builder:builder /home/builder "$GITHUB_WORKSPACE"
-
-      - name: Build pacman package
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo -u builder -H bash -c "cd \"$GITHUB_WORKSPACE\" && bash scripts/installer/linux/build-pacman.sh"
-
-      - name: Verify package metadata
-        shell: bash
-        run: |
-          set -euo pipefail
-          pkg_file="$(find dist/linux -maxdepth 1 -name '*.pkg.tar.zst' -print -quit)"
-          test -n "$pkg_file"
-          pacman -Qip "$pkg_file"
-          test "$(pacman -Qip "$pkg_file" | awk -F': ' '/^Name/ {print $2}')" = "codex-plus-plus"
-          test "$(pacman -Qip "$pkg_file" | awk -F': ' '/^Architecture/ {print $2}')" = "x86_64"
-          # 真装一次：依赖名写错（例如 Arch 仓库里没有某个包）会在这里直接失败。
-          pacman -U --noconfirm "$pkg_file"
-          test -x /usr/bin/codex-plus-plus
-          ldd /usr/bin/codex-plus-plus | tee /tmp/codex-plus-plus-ldd.log
-          ! grep -q "not found" /tmp/codex-plus-plus-ldd.log
-          # epoch=1 时 makepkg 产物文件名含冒号（1:x.y.z-1），upload-artifact@v4 禁止路径中出现 ':'；
-          # 与 release-assets.yml 保持一致，复制到不含冒号的统一文件名后再上传。
-          version="$(node -p 'require("./apps/codex-plus-manager/package.json").version')"
-          mkdir -p dist/release
-          cp "$pkg_file" "dist/release/CodexPlusPlus-${version}-linux-x86_64.pkg.tar.zst"
-
-      - name: Upload pacman package
-        uses: actions/upload-artifact@v4
-        with:
-          name: codex-plus-plus-linux-x86_64-pacman
-          path: dist/release/*.pkg.tar.zst
           if-no-files-found: error

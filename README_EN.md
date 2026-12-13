@@ -2,7 +2,7 @@
 
 [中文](README.md) · [Build and sync instructions](docs/LITE.md) · [Upstream project](https://github.com/BigPizzaV3/CodexPlusPlus) · [License](LICENSE)
 
-The independent `codex/lite` branch connects **Codex only**. It removes ads and sponsored recommendations, skins, agent collaboration, application updates, multiple Codex instances, remote control, WeChat integration, configuration checks and other client integrations.
+The independent `codex/lite` branch connects **Codex only**. It removes ads and sponsored recommendations, skins, native pet tracking and activity bar overrides, agent collaboration, application updates, multiple Codex instances, remote control, WeChat integration, configuration checks and other client integrations.
 
 Download builds and updates from [Lite Releases](https://github.com/sliots/CodexPlusPlusLite/releases) or [build from source](docs/LITE.md). Lite does not check for updates. Before switching, disconnect any other clients managed by the full edition and back up your settings.
 
@@ -193,9 +193,9 @@ Yes. Turning off the **Enable built-in extensions** master switch and keeping on
 
 If Codex feels slow, try disabling the agent pet or any installed user scripts and compare performance.
 
-### Does it support Intel Macs?
+### Which platforms does Lite build for?
 
-Yes. The `macos-universal.dmg` package runs on both Intel and Apple Silicon Macs.
+Lite builds for Windows x64 and Apple Silicon Macs. Signed macOS releases require Developer ID signing and notarization. Look for the `macos-arm64.dmg` file when available.
 
 ## Development
 

@@ -2,7 +2,9 @@
 
 [English](README_EN.md) · [构建与同步上游](docs/LITE.md) · [上游项目](https://github.com/BigPizzaV3/CodexPlusPlus) · [许可证](LICENSE)
 
-`codex/lite` 是只接入 **Codex** 的独立分支。Lite 移除了广告与赞助推荐、皮肤、Agent 协作、应用版本更新、Codex 多开、远程控制、微信连接、配置体检和其他客户端接入。
+`codex/lite` 是只接入 **Codex** 的独立分支。Lite 移除了广告与赞助推荐、皮肤、原生桌宠跟随鼠标与活动条布局增强、Agent 协作、应用版本更新、Codex 多开、远程控制、微信连接、配置体检和其他客户端接入。
+
+Lite 构建面向 Windows x64 和 Apple Silicon Mac。macOS 正式包需要配置签名和公证。
 
 从 [Lite Releases](https://github.com/sliots/CodexPlusPlusLite/releases) 下载和更新，或按[本地构建说明](docs/LITE.md)自行编译。Lite 不会自动检查或安装新版本。切换前请先在原版中断开由它接管的其他客户端，并备份配置。
 

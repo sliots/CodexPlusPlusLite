@@ -31,6 +31,8 @@ Tauri 编译时需要前端 `dist` 目录。Rust 测试使用串行模式，避�
 
 ## GitHub Actions
 
+Lite 只构建 Windows x64 和 macOS ARM64。Windows 负责完整测试、安装包和 ZIP。macOS 在推送和 PR 时检查 Apple Silicon 编译，手动运行 `PR build artifacts` 时生成临时签名的 ARM64 DMG。Ubuntu 只处理版本元数据、校验和等辅助任务。
+
 推送时，构建测试、图片浮层回归测试和发布缓存预热按各自的文件过滤规则运行，只在仓库当前默认分支执行。其他分支可能显示为跳过。只有默认分支写入共享缓存。站点自动部署还要求仓库已启用 GitHub Pages。
 
 更换默认分支无需编辑工作流。PR、定时任务和手动构建保留各自的触发规则。默认分支手动打包时，Windows 和 macOS 使用 `0.0.0-<运行编号>`。正式发版仍由 `v*` 标签触发。
@@ -49,9 +51,9 @@ node scripts/release.mjs X.Y.Z --dry-run
 node scripts/release.mjs X.Y.Z
 ```
 
-脚本同步 6 处版本，原子推送 `codex/lite` 和 `vX.Y.Z`，不更新 `main`。Release assets 按标签构建，校验 Windows x64 安装包与 ZIP 后发布，Windows ARM64 和 Linux 包允许单独补跑。保留上游的包文件名，Release 标题标明 Lite。
+脚本同步 6 处版本，原子推送 `codex/lite` 和 `vX.Y.Z`，不更新 `main`。Release assets 按标签构建，校验 Windows x64 安装包与 ZIP 后发布，发布清单与校验和只收录本次支持的安装包。
 
-macOS 默认关闭。配齐工作流引用的 Developer ID 和 Apple 公证凭据后，在仓库 Actions 变量中将 `LITE_RELEASE_MACOS` 设为 `true`。启用后须通过签名和公证校验才能发布。补跑时选择 `codex/lite` 上的工作流，并填写已有 Lite 标签，示例命令如下。
+macOS 签名发版默认关闭。配齐工作流引用的 Developer ID 和 Apple 公证凭据后，在仓库 Actions 变量中将 `LITE_RELEASE_MACOS` 设为 `true`。启用后还要求 `CodexPlusPlus-<版本>-macos-arm64.dmg` 通过签名和公证校验。补跑时选择 `codex/lite` 上的工作流，并填写已有 Lite 标签，示例命令如下。
 
 ```powershell
 gh workflow run release-assets.yml --repo sliots/CodexPlusPlusLite --ref codex/lite -f tag=vX.Y.Z -f platform=windows
@@ -95,6 +97,7 @@ node --test apps/codex-plus-manager/src/lite.test.ts
 ## 运行范围
 
 - Lite 仅接入 Codex。客户端列表、会话、MCP、Skills、缓存和网关请求均以 Codex 为范围。已移除配置体检、Claude Code、Claude Desktop、Grok CLI 和「更多 Agent（实验）」等接入入口。上游的独立模块和历史文档保留在源码树中，未注册的模块不参与桌面构建。无需 ClaudeMom 的 Rust 依赖。
+- 注入后的 Codex 设置已移除「桌宠与活动」。旧配置无法再启用桌宠跟随真实鼠标或活动进度条右侧布局。Codex 原生行为、独立的 Agent 桌宠和第三方拓展接口保持不变。
 - 广告与赞助推荐、Dream Skin、Agent 协作、应用自更新、Codex 多开、远程控制和微信连接同样不参与构建。
 - 模型供应商独立于客户端接入。Codex 仍可使用兼容上游、第三方模型、供应商测试与订阅账号。Lite 不扫描其他客户端的本机登录信息。旧版已经配置的其他客户端不会自动断开或改写，如要恢复它们的原始配置，请在切换版本前用原版断开。
 - 加载网关配置时，只读取 Codex 的活动绑定。保存时会保留其他客户端已有的绑定和路由组。历史用量按 Codex 过滤。某天若有多个客户端共用一份小时汇总，Lite 会跳过无法区分的小时数据。
