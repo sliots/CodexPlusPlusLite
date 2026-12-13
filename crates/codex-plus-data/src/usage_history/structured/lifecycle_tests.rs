@@ -36,6 +36,28 @@ fn settled(home: &Path, settings: &Path, options: &Query) -> Value {
 }
 
 #[test]
+fn first_run_without_settings_does_not_start_capture_or_report_a_read_error() {
+    let _serial = SERIAL.lock().unwrap();
+    let (root, home, _, options) = fixture();
+    let settings = root.path().join("first-run.json");
+    sync_provider_capture(&home, &settings).unwrap();
+    assert!(!collectors().lock().unwrap().contains_key(&home));
+    assert_eq!(
+        query_with_settings(&home, &options, &json!({}), settings.clone())["enabled"],
+        false
+    );
+    assert_eq!(
+        query_execution_detail_with_settings(&home, &json!({}), &settings)["permission"],
+        "history"
+    );
+    assert!(!settings.exists());
+    assert!(!root.path().join("usage-history").exists());
+
+    fs::write(&settings, "{").unwrap();
+    assert!(sync_provider_capture(&home, &settings).is_err());
+}
+
+#[test]
 fn disabled_or_legacy_consent_creates_no_index_or_cache() {
     let _serial = SERIAL.lock().unwrap();
     let (root, home, settings, options) = fixture();

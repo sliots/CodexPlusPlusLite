@@ -2833,16 +2833,19 @@ fn read_history_settings(settings: &Path) -> anyhow::Result<HistorySettings> {
 }
 
 fn read_history_enabled(settings: &Path) -> anyhow::Result<bool> {
-    let grants = read_history_settings(settings)?;
-    Ok(grants.usage_history_enabled && grants.execution_detail_enabled)
+    match read_history_settings(settings) {
+        Ok(grants) => Ok(grants.usage_history_enabled && grants.execution_detail_enabled),
+        // 首次启动还没有设置文件。采集器和查询都按未授权处理，其他读取错误照常报告。
+        Err(error) if error.downcast_ref::<io::Error>()
+            .is_some_and(|e| e.kind() == io::ErrorKind::NotFound) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 fn require_history_enabled(settings: &Path) -> Result<(), Value> {
     match read_history_enabled(settings) {
         Ok(true) => return Ok(()),
         Ok(false) => {}
-        Err(error) if error.downcast_ref::<io::Error>()
-            .is_some_and(|e| e.kind() == io::ErrorKind::NotFound) => {}
         Err(error) => {
             return Err(json!({"status":"unavailable","complete":false,"message":error.to_string()}));
         }
