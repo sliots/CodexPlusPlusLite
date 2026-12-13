@@ -138,6 +138,17 @@ test("记住的分组还在就打开它；不在了（清单变了）落回第�
   assert.match(gone.renderNav(), /data-codex-plus-settings-nav="core" data-active="true"/);
 });
 
+test("旧版停在桌宠与活动时，按 Lite 清单回到常规页", () => {
+  const catalog = JSON.parse(fs.readFileSync(require.resolve("../../crates/codex-plus-core/assets/enhancement-settings.json"), "utf8"));
+  const h = harness({ stored: "pet" });
+  h.panel.replaceChildren(...catalog.groups.map(({ id, title }) => group(id, title)));
+  const nav = h.renderNav();
+  h.context.syncCodexPlusSettingsGroups();
+  assert.deepEqual(h.activeGroups(), ["core"]);
+  assert.doesNotMatch(nav, /桌宠与活动|data-codex-plus-settings-nav="pet"/);
+  assert.match(nav, /data-codex-plus-settings-nav="stepwise"/);
+});
+
 test("有拓展菜单项时左栏多出「拓展设置」，可以切过去", () => {
   const h = harness({ extMenu: true, stored: "ext-menu" });
   const html = h.renderNav();
