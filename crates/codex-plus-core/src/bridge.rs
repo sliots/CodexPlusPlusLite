@@ -2496,13 +2496,15 @@ mod app_server_capture_tests {
                 .await
                 .unwrap();
         let mut session = CdpSession::new(socket);
+        // 只缩短观察窗口。回环 WebSocket 的命令和清理沿用实际时限，
+        // 避免繁忙机器上的调度延迟被误判为清理失败。InstallTimeout 仍由服务端不回包触发。
         let result = capture_app_server_client_at_location(
             &mut session,
             &generation,
             ("app-bundle".to_string(), 1, 24),
-            Duration::from_millis(200),
+            APP_SERVER_CLIENT_CAPTURE_COMMAND_TIMEOUT,
             Duration::from_millis(250),
-            Duration::from_millis(1000),
+            APP_SERVER_CLIENT_CAPTURE_CLEANUP_TIMEOUT,
         )
         .await;
         let (commands, owned_pause) = server.await.unwrap();

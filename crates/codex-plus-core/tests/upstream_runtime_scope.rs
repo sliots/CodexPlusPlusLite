@@ -76,12 +76,17 @@ fn reused_clients_are_scoped_to_their_runtime() {
     };
     let fetch = |runtime: &tokio::runtime::Runtime| {
         let (relay, url) = (relay.clone(), url.clone());
-        runtime.block_on(async move {
+        // block_on 的调用线程可以和连接驱动并行。把请求放到同一个工作线程上，
+        // 读完响应后让 hyper 的连接归还任务先运行，避免下一次请求抢在归还之前。
+        let request = runtime.spawn(async move {
             let client =
                 codex_plus_core::http_client::proxied_client_for_relay(user_agent, &relay)
                     .unwrap();
-            client.get(url).send().await.unwrap().text().await.unwrap()
-        })
+            let body = client.get(url).send().await.unwrap().text().await.unwrap();
+            tokio::task::yield_now().await;
+            body
+        });
+        runtime.block_on(request).unwrap()
     };
     let (first, second) = (runtime(), runtime());
     assert_eq!(fetch(&first), "ok");
@@ -95,6 +100,8 @@ fn reused_clients_are_scoped_to_their_runtime() {
     );
     assert_eq!(fetch(&second), "ok");
     assert_eq!(accepts.load(Ordering::SeqCst), 2);
+    assert_eq!(fetch(&first), "ok");
+    assert_eq!(accepts.load(Ordering::SeqCst), 2, "切回首个运行时仍复用原连接");
 }
 
 /// 测试不许碰用户的真实目录：main 之前进家目录沙箱（见 `codex_plus_core::test_sandbox`）。

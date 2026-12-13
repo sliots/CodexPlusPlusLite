@@ -193,7 +193,8 @@ async fn a_worker_frozen_by_a_synchronous_loop_is_killed_and_replaced() {
     let _state = crate::common::global_state_lock();
     let temp = tempfile::tempdir().unwrap();
     let manager = manager(&temp);
-    write_package(&temp, "frozen", json!({"response": [{"script": "gateway/f.mjs", "timeout": 1}]}), &[("gateway/f.mjs", r#"
+    // 同一时限也用于两次 Node 冷启动，给繁忙的构建机留出启动时间。卡死后的放行仍须在 8 秒内完成。
+    write_package(&temp, "frozen", json!({"response": [{"script": "gateway/f.mjs", "timeout": 3}]}), &[("gateway/f.mjs", r#"
 export default async function* (context, next) {
   for await (const event of next()) {
     for (;;) {}
