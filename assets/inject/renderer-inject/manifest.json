@@ -3,6 +3,8 @@
     "45-remote-control-page.js",
     "45-weixin-connect-page.js",
     "85-weixin-desktop-sync.js",
+    "91-remote-events.js",
+    "91-remote-sessions.js",
     "96-dream-skin-page.js",
     "98-avatar-overlay-layout.js"
   ],

@@ -83,11 +83,12 @@ git merge-tree --write-tree --name-only --no-messages HEAD upstream/main
 
 | 位置 | 合并时的检查 |
 | --- | --- |
+| `crates/codex-plus-core/Cargo.toml`、`Cargo.lock` | 排除仅供远程控制使用的依赖，如手机跨网连接的 `iroh`。远控示例保留在 `examples/upstream/`，避免 Cargo 自动编译。 |
 | `crates/codex-plus-core/src/lib.rs`、`routes.rs`、`settings.rs` | 下线模块不注册。旧字段不映射到运行时，保存其他设置时保留原有未知字段。 |
 | `crates/codex-plus-core/src/gateway/` | 检查 HTTP 与 WebSocket 路由、配置写入和旧绑定。客户端入口只允许 `/gw/codex`，供应商协议转换继续保留。 |
 | `apps/codex-plus-manager/src-tauri/src/` | 检查命令表、启动参数、后台进程和深链。dsh 和拓展创作共用的 MCP 操作在 `managed_mcp_commands.rs`。 |
 | `apps/codex-plus-manager/src/` | 检查首页、侧栏、路由、设置、托盘和启动请求。`tsconfig.json` 的精确排除清单由类型检查和前端测试共用。新测试默认参加。 |
-| `assets/inject/renderer-inject/manifest.json` | 保留上游新增的有效分片和相对顺序。停用的独立分片放在 `excluded`，同一文件只能出现一次。 |
+| `assets/inject/renderer-inject/manifest.json` | 保留有效分片和相对顺序。停用分片逐个放在 `excluded`，同一文件只能出现一次。远控的会话和事件分片可独立于设置页运行，需一并排除。 |
 | `scripts/installer/`、`src-tauri/Info.plist` | 保留 `codexplusplus://` 导入协议，避免重新注册换肤协议。 |
 
 先解决源码、清单和依赖锁文件冲突。重新安装锁文件依赖后，按以下顺序从源码重建生成文件，避免手工拼接产物。

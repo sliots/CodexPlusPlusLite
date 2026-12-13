@@ -54,6 +54,7 @@ test("Lite 管理器的静态依赖、懒加载页面和样式都不包含下线
     excludes(file.text, /\[data-agent-icon\s*=\s*["']?(?:kimi-code|qoder(?:-cn)?)["']?\s*\]/i, file.path);
     excludes(file.text, referrals, file.path);
     excludes(file.text, retiredLabels, file.path);
+    excludes(file.text, /手机跨网访问|Web 外出连接|cloudflared/i, file.path);
     excludes(file.text, /weixinConnect|agentCollaboration|dream[-_]?skin|multiLaunch|updatePrompt|remoteControlPage|\.update-dialog/i, file.path);
     excludes(file.text, /赞助商|推荐内容|微信连接|远程控制|Codex 多开|Agent 协作|梦幻皮肤|版本与更新/, file.path);
   }
@@ -93,6 +94,8 @@ test("Lite 注入产物不包含隐藏入口、推荐请求或旧版同步任务
   excludes(renderer, retiredClients, "renderer");
   excludes(renderer, referrals, "renderer");
   excludes(renderer, retiredLabels, "renderer");
+  // 远控分片直接操作桌面会话，不一定经过 /remote-control 路由。
+  excludes(renderer, /codexPlusRemoteOperation|codexPlusRemoteSession|codexPlusReleaseRemoteIndex/, "renderer");
   excludes(renderer, /codexMultiInstance|weixinConnect|weixinDesktopSync|dream[-_]?skin|codexPlusRail(?:Sponsor|Remote|Weixin)Id|\/remote-control|\/weixin-connect/i, "renderer");
   for (const entry of ["codexPlusRailTasksId", "codexPlusRailExtensionsId", "openCodexPlusProviderPage", "installCodexExtensionEventBridge"]) {
     assert.ok(renderer.includes(entry), "丢失了 " + entry);
@@ -109,7 +112,7 @@ test("Lite 后端不编译下线模块，也不注册相关命令和安装协议
   excludes(gateway, /^\s*(?:pub )?mod (?:agents|claude_direct|sessions|chat_inbound|gemini_inbound|anthropic_outbound)\s*;/m, "gateway");
   excludes(read("../../crates/codex-plus-core/src/tools/mod.rs"), /^\s*(?:pub )?mod (?:claude|grok)\s*;/m, "tools");
   excludes(read("../../crates/codex-plus-core/src/gateway/route.rs"), /claude_desktop_alias|claude_alias_target/, "model routing");
-  excludes(read("../../crates/codex-plus-core/Cargo.toml"), /claude-local|ClaudeMom/, "Cargo");
+  excludes(read("../../crates/codex-plus-core/Cargo.toml"), /claude-local|ClaudeMom|^\s*iroh\s*=/m, "Cargo");
   const preview = read("web-preview/tauri-web-shim.ts");
   excludes(preview, retiredClients, "web-preview");
   excludes(preview, removedCommands, "web-preview");

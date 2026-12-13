@@ -71,6 +71,8 @@
     "src/multi-launch-model.test.ts",
     "src/multi-launch-model.ts",
     "src/remote-control-page.test.ts",
+    "src/remote-native-sessions.test.ts",
+    "src/remote-web-actions.test.ts",
     "src/sidebar-agents.test.ts",
     "src/sidebar-agents.ts",
     "src/sponsor-conversion.test.ts",
