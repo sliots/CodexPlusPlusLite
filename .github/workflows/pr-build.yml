@@ -146,7 +146,8 @@ jobs:
           if ($env:RUST_TEST_FILTER) {
             cargo test --workspace -- $env:RUST_TEST_FILTER --test-threads=1
           } else {
-            cargo test --workspace --exclude codex-plus-data
+            # core 用例会更改进程级 CODEX_HOME 和诊断日志路径，按 Lite 的本地测试方式串行执行。
+            cargo test --workspace --exclude codex-plus-data -- --test-threads=1
           }
 
       - name: Data tests (shared memory budget)
@@ -420,13 +421,13 @@ jobs:
         run: npm run vite:build
 
       - name: Rust tests
-        # 有用例卡死时到点失败，不要一直占着 runner 到作业 6 小时上限（编译加测试平时 20 分钟左右）。
+        # 与 Windows 一致，避免并行用例写入其他用例的临时诊断日志。
         timeout-minutes: 60
-        run: cargo test --workspace --exclude codex-plus-data
+        run: cargo test --workspace --exclude codex-plus-data -- --test-threads=1
 
       - name: Data tests (shared memory budget)
         timeout-minutes: 60
-        # 与 Windows 一致，只串行化共用全局缓冲预算的 data 测试。
+        # data 用例另设超时，共享全局缓冲预算。
         run: cargo test -p codex-plus-data -- --test-threads=1
 
       # 以下打 DEB 的步骤只在手动触发时跑；PR 和推送默认分支只跑测试。
