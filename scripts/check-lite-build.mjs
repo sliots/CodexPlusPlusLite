@@ -51,6 +51,8 @@ const markers = [
   "scan_gateway_local_logins", "load_agent_mcp", "claude-gw-", "mythos-gw-",
   "桌宠与活动", "codexAppPetRealMouseLook", "codexAppActivityOverlayRight", "__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__",
   "配置体检", "更多 Agent", "Claude Code", "Claude Desktop", "Grok CLI",
+  // 已下线页面的词条也可能由管理器词典或注入脚本单独带入。
+  "正在找合适的供应商？", "还没有体检结果", "请先保存子 Agent 设置", "codex-plus-cu 设置", "安装更新失败：",
 ];
 const ui = Buffer.concat(files.map((file) => readFileSync(join(dist, file))));
 for (const [name, data] of [["Vite", ui], [exe, binary]]) {

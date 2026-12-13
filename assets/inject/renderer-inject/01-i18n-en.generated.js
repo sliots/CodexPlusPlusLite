@@ -2621,7 +2621,6 @@
     [/^用户脚本热重载失败：(.+)$/, "Failed to hot-reload extensions: $1"],
     [/^拓展删除失败：(.+)$/, "Failed to delete extension: $1"],
     [/^打开链接失败：(.+)$/, "Failed to open link: $1"],
-    [/^安装更新失败：(.+)$/, "Failed to install update: $1"],
     [/^开启开机启动失败：(.+)$/, "Failed to enable login startup: $1"],
     [/^关闭开机启动失败：(.+)$/, "Failed to disable login startup: $1"],
     [/^读取日志失败：(.+)$/, "Failed to read logs: $1"],

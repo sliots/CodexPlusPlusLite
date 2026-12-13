@@ -23,6 +23,8 @@ const ads = /ads\.codexpp\.cc|BigPizzaV3\/Ad-List|codexPlusAds|load_ads\b|sponso
 const removedCommands = /\b(?:config_doctor\w*|save_gateway_local_login_discovery|scan_gateway_local_logins|\w*claude_(?:local|localization|page|provider|hooks|extension)\w*|computer_use_\w+|(?:load|save)_agent_mcp|(?:list|resume|delete)_agent_sessions?|switch_tool|check_update|skip_update_version|perform_update|download_update|startup_options|remote_control_request|agent_collaboration_request|weixin_connect_\w+|\w*codex_multi_instance\w*|\w*dream_skin\w*)\b/;
 const retiredClients = /Claude Code|Claude Desktop|claudecode-color|配置体检|更多\s*Agent|显示其他 Agent 的供应商|隐藏其他 Agent 的供应商|toggle-others|anthropicImpersonateClaudeCode|claudeDesktopLocal|\.claude-local-|\.cx-cu-page|\.gw-routing-agents|\.ext-host-switch/i;
 const referrals = /bigmodel\.cn\/claude-code\?ic=|siliconflow\.cn\/i\//i;
+// 下线页面即使未被引用，管理器词典和注入页共用的后端消息仍可能单独进入产物。
+const retiredLabels = /普通推荐|正在找合适的供应商？|还没有体检结果|协作任务|请先保存子 Agent 设置|完整功能模式|3p 模式|codex-plus-cu 设置|安装更新失败：/;
 
 test("Lite 管理器的静态依赖、懒加载页面和样式都不包含下线模块", () => {
   const { metafile, outputFiles } = buildSync({
@@ -49,6 +51,7 @@ test("Lite 管理器的静态依赖、懒加载页面和样式都不包含下线
     excludes(file.text, removedCommands, file.path);
     excludes(file.text, retiredClients, file.path);
     excludes(file.text, referrals, file.path);
+    excludes(file.text, retiredLabels, file.path);
     excludes(file.text, /weixinConnect|agentCollaboration|dream[-_]?skin|multiLaunch|updatePrompt|remoteControlPage|\.update-dialog/i, file.path);
     excludes(file.text, /赞助商|推荐内容|微信连接|远程控制|Codex 多开|Agent 协作|梦幻皮肤|版本与更新/, file.path);
   }
@@ -87,6 +90,7 @@ test("Lite 注入产物不包含隐藏入口、推荐请求或旧版同步任务
   excludes(renderer, ads, "renderer");
   excludes(renderer, retiredClients, "renderer");
   excludes(renderer, referrals, "renderer");
+  excludes(renderer, retiredLabels, "renderer");
   excludes(renderer, /codexMultiInstance|weixinConnect|weixinDesktopSync|dream[-_]?skin|codexPlusRail(?:Sponsor|Remote|Weixin)Id|\/remote-control|\/weixin-connect/i, "renderer");
   for (const entry of ["codexPlusRailTasksId", "codexPlusRailExtensionsId", "openCodexPlusProviderPage", "installCodexExtensionEventBridge"]) {
     assert.ok(renderer.includes(entry), "丢失了 " + entry);
