@@ -338,7 +338,7 @@ fn macos_packager_builds_one_visible_native_gui_with_legacy_update_shim() {
 }
 
 #[test]
-fn github_release_workflow_builds_one_universal_macos_dmg() {
+fn github_release_workflow_builds_only_apple_silicon_dmg() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let workflow = manifest_dir
         .parent()
@@ -348,18 +348,16 @@ fn github_release_workflow_builds_one_universal_macos_dmg() {
         .join(".github/workflows/release-assets.yml");
     let workflow = std::fs::read_to_string(&workflow).expect("read release assets workflow");
 
-    // 两个 target 分别编译并上传，再由通用包 job 合并。
-    assert!(workflow.contains("target: [x86_64-apple-darwin, aarch64-apple-darwin]"));
-    assert!(workflow.contains("name: macos-bin-${{ matrix.target }}"));
+    // 签名任务只能下载构建任务上传的同一份 Apple Silicon 二进制。
+    assert!(workflow.contains("cargo build --release --target aarch64-apple-darwin"));
     assert!(workflow.contains("needs: [prepare, macos-build]"));
-    assert!(workflow.contains("name: macos-bin-x86_64-apple-darwin"));
-    assert!(workflow.contains("name: macos-bin-aarch64-apple-darwin"));
-    assert!(workflow.contains("UNIVERSAL_SKIP_BUILD: \"1\""));
-    assert!(workflow.contains("build-universal.sh \"$VERSION\""));
-
-    // 发布产物仍是单个通用包，不应恢复分架构安装包。
-    assert!(!workflow.contains("matrix.arch"));
-    assert!(!workflow.contains("macos-15-intel"));
+    assert_eq!(workflow.matches("name: macos-bin-aarch64-apple-darwin").count(), 2);
+    assert!(workflow.contains("package-dmg.sh \"$VERSION\" arm64"));
+    assert!(workflow.contains("test \"$(lipo -archs \"$binary\")\" = \"arm64\""));
+    assert!(workflow.contains("-macos-arm64.dmg"));
+    assert!(!workflow.contains("x86_64-apple-darwin"));
+    assert!(!workflow.contains("build-universal.sh"));
+    assert!(!workflow.contains("macos-universal.dmg"));
 }
 
 #[test]
