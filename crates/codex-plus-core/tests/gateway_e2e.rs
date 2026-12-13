@@ -1312,7 +1312,62 @@ async fn gateway_end_to_end() {
     assert_eq!(post(port, path, token, &request("unrecognized-model")).await.0, 200);
     assert_eq!(generic_seen.lock().unwrap().last().unwrap().1["model"], "deepseek-v4-pro");
 
+    codex_title_routing(port, path, token).await;
     codex_plus_core::resident_helper::stop_resident_helper();
+}
+
+/// #3696：Codex 的起名请求可转到 Messages 供应商，客户端入口仍只接受 Codex Responses。
+async fn codex_title_routing(port: u16, path: &str, token: &str) {
+    let responses = ["title-model", "chat-model"].map(|model| {
+        let message = json!({
+            "id": "msg_title", "type": "message", "role": "assistant", "model": model,
+            "content": [{"type": "text", "text": r#"{"description":"修复登录"}"#}],
+            "stop_reason": "end_turn", "usage": {"input_tokens": 20, "output_tokens": 5}
+        });
+        (200, "application/json", message.to_string())
+    });
+    let (base, seen) = mock_upstream(responses.into()).await;
+    let mut gateway = GatewaySettings::default();
+    gateway.providers = providers(vec![relay(
+        "messages", &base, "synthetic-key", RelayProtocol::AnthropicMessages, "chat-model\ntitle-model",
+    )]);
+    let mut codex = binding("chat-model", token);
+    codex.title_model = "messages/title-model".into();
+    gateway.bindings.insert("codex".into(), codex);
+    save(&gateway);
+
+    let schema = json!({
+        "type": "object", "properties": {"description": {"type": "string"}},
+        "required": ["description"], "additionalProperties": false
+    });
+    let mut turn = json!({
+        "model": "chat-model", "stream": false,
+        "input": [{"role": "user", "content": "请概括这段对话"}],
+        "client_metadata": {"x-codex-turn-metadata": {"thread_source": "thread_description"}},
+        "text": {"format": {"type": "json_schema", "name": "metadata", "schema": schema}}
+    });
+    for route in ["/gw/claude/v1/messages", "/gw/codex/v1/messages"] {
+        assert_eq!(post(port, route, token, &turn).await.0, 404, "{route}");
+    }
+    let (status, text) = post(port, path, token, &turn).await;
+    assert_eq!(status, 200, "{text}");
+    assert!(text.contains("修复登录"), "{text}");
+
+    // 只改元数据，普通对话使用同一格式时仍应走原模型。
+    turn["client_metadata"] = json!({"x-codex-turn-metadata": {"turn_trigger": "composer"}});
+    let (status, text) = post(port, path, token, &turn).await;
+    assert_eq!(status, 200, "{text}");
+
+    let requests = seen.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].1["model"], "title-model");
+    assert_eq!(requests[1].1["model"], "chat-model");
+    for (head, body) in requests.iter() {
+        assert!(head.starts_with("POST /v1/messages "), "{head}");
+        // 默认开启提示缓存，system 以内容块传送。
+        let system = body["system"][0]["text"].as_str().unwrap();
+        assert_eq!(system.matches(&schema.to_string()).count(), 1, "{system}");
+    }
 }
 
 /// 测试不许碰用户的真实目录：main 之前进家目录沙箱（见 `codex_plus_core::test_sandbox`）。

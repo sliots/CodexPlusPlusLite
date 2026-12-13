@@ -854,3 +854,19 @@ test("首页卡片保留 Codex 启动急救和接管状态", () => {
   assert.doesNotMatch(home, /拓展与增强|桌面增强/);
   assert.doesNotMatch(home, /claudeDesktopConnected|desktopStatus|ClaudeAutoTakeoverRow/);
 });
+
+test("首页自动接管问号图标悬停不带 help 问号光标，诊断日志文件入口归位到「日志与诊断」（#3693）", () => {
+  const settingsCss = readSource("./cx-pages-settings.css");
+  const helpTipRule = settingsCss.match(/:root \.shell \.home-help-tip \{[^}]*\}/)?.[0] ?? "";
+  assert.ok(helpTipRule, ".home-help-tip rule should exist");
+  assert.match(helpTipRule, /cursor: default;/);
+  assert.doesNotMatch(helpTipRule, /cursor: help;/);
+
+  const requestLog = readSource("./RequestLogScreen.tsx");
+  assert.match(requestLog, /revealLog\("request"\)\}>\{t\("显示请求日志文件"\)\}/);
+  assert.doesNotMatch(requestLog, /显示诊断日志文件|revealLog\("diagnostic"\)/);
+
+  const logsPanel = functionSource("LogsPanel");
+  assert.match(logsPanel, /actions\.revealDiagnosticLog\(\)\}>\{t\("显示诊断日志文件"\)\}/);
+  assert.match(functionSource("App"), /const revealDiagnosticLog = async \(\) => \{[\s\S]{0,200}call<CommandResult<unknown>>\("reveal_log_file", \{ kind: "diagnostic" \}\)/);
+});
