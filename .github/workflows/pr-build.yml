@@ -96,7 +96,12 @@ jobs:
         run: npm ci
 
       - name: Test Lite workflows and retired enhancements
-        run: node --test assets/inject/retired-features.test.cjs scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs
+        run: >-
+          node --test
+          assets/inject/retired-features.test.cjs
+          assets/inject/settings-groups.test.cjs
+          scripts/tests/default-branch.test.cjs
+          scripts/tests/release-lite.test.cjs
 
       - name: Frontend tests
         working-directory: apps/codex-plus-manager
@@ -233,8 +238,16 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           # 推送时只有 check 产物；发版用的 release 依赖缓存由 release-cache.yml 单独维护。
-          shared-key: macos
+          # 手动打包要链接静态库，复用 ARM64 发版依赖。日常 cargo check 使用独立缓存。
+          shared-key: ${{ github.event_name == 'workflow_dispatch' && 'macos-release-aarch64-apple-darwin' || 'macos' }}
           save-if: ${{ env.IS_DEFAULT_BRANCH }}
+
+      - name: Check sherpa-onnx prebuilt cache
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          node scripts/prepare-sherpa-cache.mjs
+          cargo clean --release --package sherpa-onnx-sys --target aarch64-apple-darwin
 
       - name: Install frontend dependencies
         working-directory: apps/codex-plus-manager

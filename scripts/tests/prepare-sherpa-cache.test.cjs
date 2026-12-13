@@ -22,7 +22,7 @@ async function fixture(t) {
   return { root, target, cache, temporary, run: () => prepareSherpaCache(target, temporary) };
 }
 
-for (const platform of ["win-x64-static-MT-Release", "linux-x64-static"]) {
+for (const platform of ["win-x64-static-MT-Release", "osx-arm64-static", "linux-x64-static"]) {
   for (const missing of [null, "sherpa-onnx-c-api", "onnxruntime"]) {
     test(`${platform}: ${missing ? `quarantines missing ${missing}` : "keeps a complete package"}`, async t => {
       const f = await fixture(t);
@@ -122,4 +122,16 @@ test("Windows CI repairs caches and invalidates build scripts before Rust tests"
   assert.match(step, /node scripts\/prepare-sherpa-cache\.mjs/);
   assert.match(step, /cargo clean --package sherpa-onnx-sys/);
   assert.doesNotMatch(step, /\n        if:/, "cache recovery also runs when only build-script outputs were restored");
+});
+
+test("Apple Silicon packaging validates the release cache before linking", () => {
+  for (const [file, job] of [["pr-build", "macos-dmg"], ["release-assets", "macos-build"], ["release-cache", "macos"]]) {
+    const workflow = fs.readFileSync(path.join(__dirname, "../../.github/workflows", file + ".yml"), "utf8");
+    const body = workflow.split("  " + job + ":")[1].split(/\n  [a-z][\w-]*:/)[0];
+    const cache = body.indexOf("macos-release-aarch64-apple-darwin");
+    const prepare = body.indexOf("node scripts/prepare-sherpa-cache.mjs");
+    const clean = body.indexOf("cargo clean --release --package sherpa-onnx-sys --target aarch64-apple-darwin");
+    const build = body.search(/cargo build (?:--locked )?--release --target aarch64-apple-darwin/);
+    assert.ok(cache >= 0 && prepare > cache && clean > prepare && build > clean, file);
+  }
 });
