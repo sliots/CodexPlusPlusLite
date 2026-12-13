@@ -152,7 +152,11 @@ jobs:
         # 要安装包时手动触发本 workflow；release profile 才有的问题由 release-cache.yml（Cargo.lock 变化时）
         # 和发版的 release-assets.yml 兜住。
         if: github.event_name == 'workflow_dispatch'
-        run: cargo build --release
+        run: cargo build --locked --release
+
+      - name: Check Lite build
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/check-lite-build.mjs
 
       - name: Stage Windows app files
         if: github.event_name == 'workflow_dispatch'
@@ -279,6 +283,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --locked --release --target aarch64-apple-darwin
+          node scripts/check-lite-build.mjs target/aarch64-apple-darwin/release
           VERSION="${GITHUB_REF_NAME#v}"
           VERSION="${VERSION#V}"
           VERSION="${VERSION//\//-}"

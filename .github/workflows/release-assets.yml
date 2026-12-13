@@ -285,7 +285,10 @@ jobs:
           cargo clean --release --package sherpa-onnx-sys --target aarch64-apple-darwin
 
       - name: Build aarch64-apple-darwin
-        run: cargo build --release --target aarch64-apple-darwin
+        run: cargo build --locked --release --target aarch64-apple-darwin
+
+      - name: Check Lite build
+        run: node scripts/check-lite-build.mjs target/aarch64-apple-darwin/release
 
       - name: Upload binaries
         uses: actions/upload-artifact@v7

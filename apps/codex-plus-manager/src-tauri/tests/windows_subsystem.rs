@@ -349,7 +349,7 @@ fn github_release_workflow_builds_only_apple_silicon_dmg() {
     let workflow = std::fs::read_to_string(&workflow).expect("read release assets workflow");
 
     // 签名任务只能下载构建任务上传的同一份 Apple Silicon 二进制。
-    assert!(workflow.contains("cargo build --release --target aarch64-apple-darwin"));
+    assert!(workflow.contains("cargo build --locked --release --target aarch64-apple-darwin"));
     assert!(workflow.contains("needs: [prepare, macos-build]"));
     assert_eq!(workflow.matches("name: macos-bin-aarch64-apple-darwin").count(), 2);
     assert!(workflow.contains("package-dmg.sh \"$VERSION\" arm64"));

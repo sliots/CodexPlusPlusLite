@@ -30,6 +30,24 @@ test("Lite 构建、打包与预热仅包含 Windows x64 和 macOS arm64", () =>
   assert.match(release, /xcrun stapler validate/);
 });
 
+test("手动打包和正式发版都在交付前检查各自的 Lite 二进制", () => {
+  for (const [file, windows, macos, macosStage] of [
+    ["pr-build.yml", "windows-artifacts", "macos-dmg", "bash scripts/installer/macos/package-dmg.sh"],
+    ["release-assets.yml", "windows-installer", "macos-build", "uses: actions/upload-artifact@"],
+  ]) {
+    const source = read(file);
+    for (const [job, target, stage] of [
+      [windows, "", "Copy-Item target/release/codex-plus-plus.exe"],
+      [macos, "aarch64-apple-darwin", macosStage],
+    ]) {
+      const body = source.split("\n  " + job + ":\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
+      const build = body.indexOf("cargo build --locked --release" + (target ? " --target " + target : "") + "\n");
+      const check = body.indexOf("node scripts/check-lite-build.mjs" + (target ? " target/" + target + "/release" : "") + "\n");
+      assert.ok(build >= 0 && build < check && check < body.indexOf(stage), file + " " + job);
+    }
+  }
+});
+
 test("官方 Actions 不回退到 Node.js 20 运行时", () => {
   const minimum = {
     checkout: 5, "setup-node": 5, "setup-python": 6, "upload-artifact": 5,

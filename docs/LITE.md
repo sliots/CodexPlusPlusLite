@@ -31,7 +31,7 @@ Tauri 编译时需要前端 `dist` 目录。Rust 测试使用串行模式，避�
 
 ## GitHub Actions
 
-Lite 只构建 Windows x64 和 macOS ARM64。Windows 负责完整测试、安装包和 ZIP。macOS 在推送和 PR 时检查 Apple Silicon 编译，手动运行 `PR build artifacts` 时生成临时签名的 ARM64 DMG。Ubuntu 只处理版本元数据、校验和等辅助任务。
+Lite 只构建 Windows x64 和 macOS ARM64。Windows 负责完整测试、安装包和 ZIP。macOS 在推送和 PR 时检查 Apple Silicon 编译，手动运行 `PR build artifacts` 时生成临时签名的 ARM64 DMG。手动打包和正式发版时，各平台都在打包或上传前对本次构建的程序运行 `scripts/check-lite-build.mjs`。Ubuntu 只处理版本元数据、校验和等辅助任务。
 
 推送时，构建测试、图片浮层回归测试和发布缓存预热按各自的文件过滤规则运行，只在仓库当前默认分支执行。其他分支可能显示为跳过。只有默认分支写入共享缓存。站点自动部署还要求仓库已启用 GitHub Pages。
 
