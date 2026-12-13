@@ -50,6 +50,8 @@ test("Lite 管理器的静态依赖、懒加载页面和样式都不包含下线
     excludes(file.text, ads, file.path);
     excludes(file.text, removedCommands, file.path);
     excludes(file.text, retiredClients, file.path);
+    // 同品牌的供应商图标仍可使用，只拦截下线客户端专用的样式。
+    excludes(file.text, /\[data-agent-icon\s*=\s*["']?(?:kimi-code|qoder(?:-cn)?)["']?\s*\]/i, file.path);
     excludes(file.text, referrals, file.path);
     excludes(file.text, retiredLabels, file.path);
     excludes(file.text, /weixinConnect|agentCollaboration|dream[-_]?skin|multiLaunch|updatePrompt|remoteControlPage|\.update-dialog/i, file.path);

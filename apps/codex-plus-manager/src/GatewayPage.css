@@ -969,14 +969,11 @@
   object-fit: contain;
 }
 
-.dark .gw-avatar-brand[data-brand="kimi-color"] img,
-.dark img[data-agent-icon="kimi-code"] {
+.dark .gw-avatar-brand[data-brand="kimi-color"] img {
   content: url("./assets/providers/kimi-color-dark.svg");
 }
 
-.dark .gw-avatar-brand[data-brand="qoder-color"] img,
-.dark img[data-agent-icon="qoder"],
-.dark img[data-agent-icon="qoder-cn"] {
+.dark .gw-avatar-brand[data-brand="qoder-color"] img {
   content: url("./assets/providers/qoder-color-dark.svg");
 }
 
