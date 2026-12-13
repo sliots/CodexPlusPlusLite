@@ -105,7 +105,7 @@ The `linux-pacman` jobs build the package in an official `archlinux:latest` cont
 (the same `build-pacman.sh` as local builds, run as a non-root user because `makepkg`
 refuses root, with Rust dependency caching and a 45-minute timeout) and publish
 `CodexPlusPlus-<version>-linux-x86_64.pkg.tar.zst` to the Release in `release-assets.yml`.
-Pull requests and pushes to `main` do not build it; manually dispatching `pr-build.yml`
-does and uploads it as a build artifact. Like the `.deb`, a failed pacman build does not
+Only manual runs of `pr-build.yml` build the pacman package and upload it as an
+artifact. Like the `.deb`, a failed pacman build does not
 block a Release: rerun the missing platform with
 `gh workflow run "Release assets" -f tag=vX.Y.Z -f platform=linux`.

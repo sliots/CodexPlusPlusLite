@@ -93,9 +93,9 @@ revision for comparisons. Cached-backdrop allocation, batched stylesheet commits
 and pending-scan coalescing have explicit work-count assertions.
 
 The independent image-overlay-regressions.yml workflow runs the six image suites
-serially on Windows with the runner's Edge. Pull requests and main pushes trigger
-it only for assets/extensions/image-overlay/**, scripts/*image*, or the workflow
-itself; workflow_dispatch remains available for manual verification.
+serially on Windows with the runner's Edge. Pull requests and pushes to the default
+branch run these tests only for assets/extensions/image-overlay/**, scripts/*image*,
+or the workflow itself. Use workflow_dispatch for manual verification.
 Playwright, Sharp and PNGJS are pinned in a temporary directory, outside project
 dependencies. Successful cases also check that overlay teardown releases its observers and attributes.
 

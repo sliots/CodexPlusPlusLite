@@ -6,7 +6,8 @@ on:
       - "docs/**"
       - "**/*.md"
   push:
-    branches: [main]
+    # branches 只接受匹配模式，带斜杠的默认分支也要匹配。由各 job 判断是否为默认分支。
+    branches: ["**"]
     paths-ignore:
       - "docs/**"
       - "**/*.md"
@@ -17,10 +18,13 @@ on:
         default: ""
         required: false
 
+env:
+  IS_DEFAULT_BRANCH: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+
 permissions:
   contents: read
 
-# 同一个 PR / main 推了新提交就取消旧的那轮，只跑最新的：main 上多个会话轮流推送时，
+# 同一个 PR 或默认分支有新提交就取消旧的那轮，只跑最新的。多个会话轮流推送时，
 # 旧的一轮会一直压着新的排队（实测排过 11 分钟）。手动触发是专门要安装包的，单独成组、不被推送取消。
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
@@ -28,6 +32,7 @@ concurrency:
 
 jobs:
   windows-artifacts:
+    if: github.event_name != 'push' || (!github.event.deleted && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     name: Windows artifacts (${{ matrix.windows_arch }})
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -55,14 +60,13 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      # 只缓存第三方依赖的编译产物（rust-cache 会剔除本仓库 crate）。只在 main 上写缓存：
-      # PR 读 main 的缓存，各 PR 不再各占一份，免得 10 GB 配额被挤爆、main 的缓存被逐出。
+      # 只在默认分支保存第三方依赖缓存，PR 共享读取，避免重复占用缓存配额。
       # 这份只有测试用的 dev 产物；发版用的 release 依赖缓存由 release-cache.yml 单独维护。
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ env.IS_DEFAULT_BRANCH }}
 
       - name: Check sherpa-onnx prebuilt cache
         shell: bash
@@ -73,7 +77,7 @@ jobs:
           cargo clean --package sherpa-onnx-sys
 
       - name: Install NSIS
-        # 安装包只在手动触发时打，PR 和推送 main 都不需要 NSIS。
+        # 安装包只在手动触发时打，PR 和推送默认分支都不需要 NSIS。
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
@@ -157,7 +161,7 @@ jobs:
         run: cargo build --workspace
 
       - name: Build release application
-        # PR 和推送 main 只跑测试：release 是第二套完整编译，Windows 上要多 10 分钟左右。
+        # PR 和推送默认分支只跑测试：release 是第二套完整编译，Windows 上要多 10 分钟左右。
         # 要安装包时手动触发本 workflow；release profile 才有的问题由 release-cache.yml（Cargo.lock 变化时）
         # 和发版的 release-assets.yml 兜住。
         if: github.event_name == 'workflow_dispatch'
@@ -175,10 +179,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v", "V")
+          $version = $env:GITHUB_REF_NAME.TrimStart("v", "V")
           $version = $version -replace '[\\/]', '-'
-          if (-not $version -or $version -eq "main") {
-            $version = "0.0.0-${{ github.run_number }}"
+          if (-not $version -or $env:IS_DEFAULT_BRANCH -eq "true") {
+            $version = "0.0.0-$env:GITHUB_RUN_NUMBER"
           }
           # NSIS 的 64 位安装目录与 Chocolatey PATH 更新均需要兼容。
           $candidates = @(
@@ -220,7 +224,8 @@ jobs:
           if-no-files-found: error
 
   macos-dmg:
-    # PR / 推送 main 只做 cargo check：Windows、Linux 编不到 macOS 专属代码（录屏、objc 等），
+    if: github.event_name != 'push' || (!github.event.deleted && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    # PR / 推送默认分支只做 cargo check：Windows、Linux 编不到 macOS 专属代码（录屏、objc 等），
     # 这里是唯一的编译检查。双架构通用包（ad-hoc 签名）只在手动触发时打，发版走 release-assets.yml。
     name: macOS DMG (universal)
     # macos-14 镜像 2026-11-02 退役，期间还有计划性停机（任务分配 runner 前就被取消）。
@@ -242,14 +247,13 @@ jobs:
         with:
           targets: x86_64-apple-darwin,aarch64-apple-darwin
 
-      # 只缓存第三方依赖的编译产物（rust-cache 会剔除本仓库 crate）。只在 main 上写缓存：
-      # PR 读 main 的缓存，各 PR 不再各占一份，免得 10 GB 配额被挤爆、main 的缓存被逐出。
+      # 只在默认分支保存第三方依赖缓存，PR 共享读取，避免重复占用缓存配额。
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
           # 推送时只有 check 产物；发版用的 release 依赖缓存由 release-cache.yml 单独维护。
           shared-key: macos
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ env.IS_DEFAULT_BRANCH }}
 
       - name: Install frontend dependencies
         working-directory: apps/codex-plus-manager
@@ -282,7 +286,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           VERSION="${VERSION#V}"
           VERSION="${VERSION//\//-}"
-          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ]; then
+          if [ -z "$VERSION" ] || [ "$IS_DEFAULT_BRANCH" = "true" ]; then
             VERSION="0.0.0-${GITHUB_RUN_NUMBER}"
           fi
           # 未设置 MACOS_SIGNING_IDENTITY，脚本自动退回 ad-hoc 签名。
@@ -324,6 +328,7 @@ jobs:
           if-no-files-found: error
 
   linux-deb:
+    if: github.event_name != 'push' || (!github.event.deleted && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     name: Linux DEB (Ubuntu 24.04, amd64)
     runs-on: ubuntu-24.04
     steps:
@@ -336,13 +341,12 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      # 只缓存第三方依赖的编译产物（rust-cache 会剔除本仓库 crate）。只在 main 上写缓存：
-      # PR 读 main 的缓存，各 PR 不再各占一份，免得 10 GB 配额被挤爆、main 的缓存被逐出。
+      # 只在默认分支保存第三方依赖缓存，PR 共享读取，避免重复占用缓存配额。
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
           key: linux
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ env.IS_DEFAULT_BRANCH }}
 
       - name: Check sherpa-onnx prebuilt cache
         shell: bash
@@ -401,6 +405,9 @@ jobs:
           assets/inject/native-predictions.test.cjs
           scripts/tests/check-native-fast.test.cjs
 
+      - name: Test Lite workflows
+        run: node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs
+
       - name: Check native browser inspector bundle
         run: node scripts/assemble-native-browser-inspector.mjs --check
 
@@ -422,7 +429,7 @@ jobs:
         # 与 Windows 一致，只串行化共用全局缓冲预算的 data 测试。
         run: cargo test -p codex-plus-data -- --test-threads=1
 
-      # 以下打 DEB 的步骤只在手动触发时跑；PR 和推送 main 只跑测试。
+      # 以下打 DEB 的步骤只在手动触发时跑；PR 和推送默认分支只跑测试。
       - name: Build Linux application
         if: github.event_name == 'workflow_dispatch'
         run: cargo build --release -p codex-plus-manager

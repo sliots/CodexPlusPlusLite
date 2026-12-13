@@ -29,6 +29,16 @@ Tauri 编译时需要前端 `dist` 目录。Rust 测试使用串行模式，避�
 
 `./scripts/relaunch-lite.ps1` 把程序放在 `dist/local-build/codex-plus-plus.exe`，把管理器设置和 WebView 数据分别保存在同级 `state`、`webview` 目录，管理器与启动器的单实例端口分别为 63122、63123。直接双击 exe 会使用系统默认环境。若要同时隔离 Codex 的配置，启动脚本前还可以在当前终端设置 `CODEX_HOME`，指向单独的测试目录。
 
+## GitHub Actions
+
+推送时，构建测试、图片浮层回归测试和发布缓存预热按各自的文件过滤规则运行，只在仓库当前默认分支执行。其他分支可能显示为跳过。只有默认分支写入共享缓存。站点自动部署还要求仓库已启用 GitHub Pages。
+
+更换默认分支无需编辑工作流。PR、定时任务和手动构建保留各自的触发规则。默认分支手动打包时，Windows 和 macOS 使用 `0.0.0-<运行编号>`。正式发版仍由 `v*` 标签触发。
+
+```powershell
+node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs
+```
+
 ## 发布 Lite
 
 在 `codex/lite` 上准备新版本，确认 `origin` 指向 Lite 仓库。先提交功能改动，再在 `CHANGELOG.md` 顶部写入 `## X.Y.Z - YYYY-MM-DD` 和发布说明。使用高于当前版本且未被占用的补丁号，先预览，再执行正式命令。
