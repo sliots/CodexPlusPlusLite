@@ -50,7 +50,7 @@ import type {
 
  // cx-pages:agents：Agent 页面在函数内解构，避免和别的分组的具名导入重名
 
-/// 增强设置项清单按平台过滤（例如桌宠跟随鼠标只在 Windows / macOS 显示）。
+/// 增强设置项清单按平台过滤。
 export const enhancementPlatform = enhancementPlatformFromUserAgent(navigator.userAgent);
 
 /** Codex++ 自己的 logo：与应用图标（src-tauri/icons/icon.png）同一张图。 */
@@ -106,8 +106,6 @@ export const defaultSettings: BackendSettings = {
   codexAppReportedUsageCompaction: false,
   codexAppDisableWorkView: false,
   codexAppSkipCloudSession: false,
-  codexAppPetRealMouseLook: false,
-  codexAppActivityOverlayRight: false,
   // 「请求避震」默认关闭（#3336），与 Rust 默认值一致。
   protocolProxyAutoRetry: false,
   protocolProxyAutoRetryMaxAttempts: 5,

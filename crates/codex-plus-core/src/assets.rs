@@ -109,7 +109,6 @@ pub fn whale_media() -> Value {
     })
 }
 
-const PET_REAL_MOUSE_SCRIPT: &str = include_str!("../../../assets/inject/pet-real-mouse-inject.js");
 const API_QUOTA_GATE_SCRIPT: &str = include_str!("../../../assets/inject/api-quota-gate.js");
 const NATIVE_FAST_UNLOCK_SCRIPT: &str = concat!(
     include_str!("../../../assets/inject/native-fast-unlock.js"),
@@ -154,10 +153,6 @@ pub fn stepwise_script() -> &'static str {
     STEPWISE_SCRIPT
 }
 
-pub fn pet_real_mouse_script() -> &'static str {
-    PET_REAL_MOUSE_SCRIPT
-}
-
 pub fn api_quota_gate_script() -> &'static str {
     API_QUOTA_GATE_SCRIPT
 }
@@ -168,110 +163,6 @@ pub fn native_fast_unlock_script() -> &'static str {
 
 pub fn native_predictions_script() -> &'static str {
     NATIVE_PREDICTIONS_SCRIPT
-}
-
-const PET_V2_SPRITE_DETECTION_SCRIPT: &str = r#"
-  const isV2Sprite = async (mascot) => {
-    if (!mascot) return false;
-    if (Array.from(mascot.querySelectorAll("img")).some((image) =>
-      image.naturalWidth === 1536 && image.naturalHeight === 2288
-    )) return true;
-    for (const element of [mascot, ...mascot.querySelectorAll("*")]) {
-      const background = getComputedStyle(element).backgroundImage || "";
-      const match = background.match(/url\(["']?([^"')]+)/i);
-      if (!match) continue;
-      const source = match[1];
-      const cacheKey = "__codexPlusPetV2SpriteProbe";
-      let probe = window[cacheKey];
-      if (!probe || probe.source !== source) {
-        probe = { source, valid: false, pending: true };
-        probe.promise = (async () => {
-          try {
-            const image = new Image();
-            image.src = source;
-            await image.decode();
-            return image.naturalWidth === 1536 && image.naturalHeight === 2288;
-          } catch {
-            return false;
-          }
-        })().then((valid) => {
-          probe.valid = valid;
-          probe.pending = false;
-          return valid;
-        });
-        window[cacheKey] = probe;
-      }
-      const wasPending = probe.pending;
-      const valid = wasPending ? await probe.promise : probe.valid;
-      if (wasPending) {
-        const currentBackground = getComputedStyle(element).backgroundImage || "";
-        const currentMatch = currentBackground.match(/url\(["']?([^"')]+)/i);
-        if (currentMatch?.[1] !== source) continue;
-      }
-      if (window[cacheKey] === probe && valid) return true;
-    }
-    return false;
-  };
-"#;
-
-pub fn pet_real_mouse_hook_probe_script() -> &'static str {
-    r#"typeof window.__codexPlusPetRealMouseLook?.updateScreenPoint === "function""#
-}
-
-pub fn pet_real_mouse_capability_probe_script() -> String {
-    let mut script = String::from(
-        r#"
-(async () => {
-  const mascot = document.querySelector('[data-avatar-mascot="true"]');
-"#,
-    );
-    script.push_str(PET_V2_SPRITE_DETECTION_SCRIPT);
-    script.push_str(
-        r#"
-  if (!await isV2Sprite(mascot)) return false;
-  const urls = [
-    ...Array.from(document.scripts || []).map((script) => script.src),
-    ...Array.from(document.querySelectorAll("link[href]") || []).map((link) => link.href),
-    ...performance.getEntriesByType("resource").map((entry) => entry.name),
-  ].filter((url) => url && url.includes("/assets/") && url.split("?")[0].endsWith(".js"));
-  let dispatcherUrl = urls.find((url) => url.includes("vscode-api-"));
-  if (!dispatcherUrl) {
-    for (const url of urls) {
-      try {
-        const source = await fetch(url).then((response) => response.ok ? response.text() : "");
-        const match = source.match(/["'](\.\/(?:assets\/)?vscode-api-[^"']+\.js)["']/);
-        if (match) {
-          dispatcherUrl = new URL(match[1], url).href;
-          break;
-        }
-      } catch {
-      }
-    }
-  }
-  if (!dispatcherUrl) return false;
-  try {
-    const module = await import(dispatcherUrl);
-    return Object.values(module || {}).some((value) => value
-      && typeof value.dispatchHostMessage === "function"
-      && typeof value.subscribe === "function");
-  } catch {
-    return false;
-  }
-})()
-"#,
-    );
-    script
-}
-
-pub fn pet_real_mouse_update_script(x: i32, y: i32) -> String {
-    // 只要页面上有 updateScreenPoint 就推坐标。不能绑 V2 精灵图或 vscode dispatcher。
-    format!(
-        "window.__codexPlusPetRealMouseLook?.updateScreenPoint?.({{ x: {x}, y: {y} }}) === true;"
-    )
-}
-
-pub fn pet_real_mouse_stop_script() -> &'static str {
-    "window.__codexPlusPetRealMouseLook?.stop?.();"
 }
 
 pub fn injection_script(helper_port: u16) -> String {
@@ -460,7 +351,7 @@ mod tests {
 
     /// 桥接连接总是先发 Page.enable，注入脚本每次页面刷新都会在根节点建立之前执行：
     /// 不管开没开原生 Fast / 输入预测，页面脚本都得包在「等文档就绪」里，且只出现这一份。
-    /// 没包的话它在空的根节点上直接抛错（实测是 98-avatar-overlay-layout 的 root.toggleAttribute），
+    /// 没包的话它在空的根节点上直接抛错，
     /// 刷新后 window.codexPlus 就没了，要等看门狗重新注入。
     #[test]
     fn renderer_in_injection_always_waits_for_document_ready() {

@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
@@ -18,9 +17,6 @@ use tokio::sync::Mutex;
 use crate::settings::{BackendSettings, SettingsStore, normalize_codex_extra_args};
 use crate::status::{LaunchStatus, StatusStore};
 
-static PET_OVERLAY_SYNC_FAILED: AtomicBool = AtomicBool::new(false);
-#[cfg(any(windows, target_os = "macos"))]
-static PET_CURSOR_DRIVER_FAILED: AtomicBool = AtomicBool::new(false);
 const BRIDGE_HEALTH_FAILURE_THRESHOLD: u8 = 2;
 /// 重注入退避：首次重注入立即执行，此后若桥仍不健康，重注入间隔按
 /// 10s → 20s → 40s … 指数增长并封顶。对重注入修不好的失效（如应用更新
@@ -1953,8 +1949,6 @@ impl LaunchHooks for DefaultLaunchHooks {
         let bridge_reinjector = self.bridge_reinjector.lock().await.clone();
         let (shutdown, mut shutdown_rx) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
-            #[cfg(any(windows, target_os = "macos"))]
-            let pet_cursor_task = tokio::spawn(run_pet_real_mouse_cursor_driver(debug_port));
             let mut observed_browser_id: Option<String> = None;
             let mut bridge_health_failures = 0u8;
             let mut bridge_reinject_backoff = BridgeReinjectBackoff::default();
@@ -1976,25 +1970,16 @@ impl LaunchHooks for DefaultLaunchHooks {
                         if let Some(current) = current_browser_id {
                             observed_browser_id = Some(current);
                         }
-                        let (pet_result, _) = tokio::join!(
-                            sync_pet_real_mouse_overlay(debug_port, helper_port),
-                            check_and_reinject_bridge_inner(
-                                debug_port,
-                                helper_port,
-                                identity_changed,
-                                bridge_reinjector.clone(),
-                                &mut bridge_health_failures,
-                                &mut bridge_reinject_backoff,
-                            ),
-                        );
-                        record_pet_overlay_sync_result(debug_port, helper_port, pet_result);
+                        check_and_reinject_bridge_inner(
+                            debug_port,
+                            helper_port,
+                            identity_changed,
+                            bridge_reinjector.clone(),
+                            &mut bridge_health_failures,
+                            &mut bridge_reinject_backoff,
+                        ).await;
                     }
                 }
-            }
-            #[cfg(any(windows, target_os = "macos"))]
-            {
-                pet_cursor_task.abort();
-                let _ = pet_cursor_task.await;
             }
         });
         if let Some(mut runtime) = self
@@ -6434,216 +6419,6 @@ fn native_module_launch_state(result: &Value) -> (bool, bool, bool) {
     )
 }
 
-async fn confirmed_pet_overlay_targets(
-    debug_port: u16,
-) -> anyhow::Result<Vec<crate::cdp::CdpTarget>> {
-    let targets = crate::cdp::list_targets(debug_port).await?;
-    let mut confirmed = Vec::new();
-    for target in targets
-        .into_iter()
-        .filter(crate::cdp::is_avatar_overlay_page_target)
-    {
-        let Some(websocket_url) = target.web_socket_debugger_url.as_deref() else {
-            continue;
-        };
-        // 推点只要求 overlay 上已经有 updateScreenPoint。
-        // V2 精灵图 + vscode-api dispatcher 探针经常失败（modulepreload），
-        // 用户脚本的 stub 也会让官方 inject skip，但不能因此停止推坐标。
-        if pet_overlay_has_screen_point_hook(websocket_url)
-            .await
-            .unwrap_or(false)
-        {
-            confirmed.push(target);
-        }
-    }
-    Ok(confirmed)
-}
-
-async fn pet_overlay_has_screen_point_hook(websocket_url: &str) -> anyhow::Result<bool> {
-    let result = crate::bridge::evaluate_script(
-        websocket_url,
-        crate::assets::pet_real_mouse_hook_probe_script(),
-    )
-    .await?;
-    Ok(runtime_evaluate_result_is_true(&result))
-}
-
-/// 桌宠跟随鼠标：增强总开关、功能开关、内置拓展「pet-real-mouse」三者都开着才驱动。
-/// 设置关着时短路，不去扫拓展目录。
-fn pet_real_mouse_enabled() -> bool {
-    let settings = SettingsStore::default().load().unwrap_or_default();
-    settings.enhancements_enabled
-        && settings.codex_app_pet_real_mouse_look
-        && !crate::builtin_takeover::replaced("pet-real-mouse")
-}
-
-async fn sync_pet_real_mouse_overlay(debug_port: u16, _helper_port: u16) -> anyhow::Result<()> {
-    let enabled = pet_real_mouse_enabled();
-    let targets = crate::cdp::list_targets(debug_port).await?;
-    for target in targets
-        .iter()
-        .filter(|target| crate::cdp::is_avatar_overlay_page_target(target))
-    {
-        let Some(websocket_url) = target.web_socket_debugger_url.as_deref() else {
-            continue;
-        };
-        let script = if !enabled {
-            Some(crate::assets::pet_real_mouse_stop_script())
-        } else if pet_overlay_has_screen_point_hook(websocket_url)
-            .await
-            .unwrap_or(false)
-        {
-            // 已有官方 runtime 或用户脚本 stub 时保留它，避免重置其 dispatcher。
-            None
-        } else {
-            // 旧的 V2 dispatcher 探针可能因 modulepreload 时序失败；先安装 runtime，
-            // 后续 driver 会再次确认 hook，runtime 自己负责判断 dispatcher 是否可用。
-            Some(crate::assets::pet_real_mouse_script())
-        };
-        let Some(script) = script else {
-            continue;
-        };
-        crate::bridge::evaluate_script(websocket_url, script)
-            .await
-            .with_context(|| {
-                format!(
-                    "failed to evaluate pet overlay script in target {} ({})",
-                    target.id, target.url
-                )
-            })?;
-    }
-    Ok(())
-}
-
-#[cfg(any(windows, target_os = "macos"))]
-async fn run_pet_real_mouse_cursor_driver(debug_port: u16) {
-    loop {
-        if !pet_real_mouse_enabled() {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            continue;
-        }
-
-        let targets = confirmed_pet_overlay_targets(debug_port)
-            .await
-            .unwrap_or_default();
-        if targets.is_empty() {
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-            continue;
-        }
-        let mut drivers = tokio::task::JoinSet::new();
-        for target in targets.iter().cloned() {
-            drivers.spawn(run_pet_real_mouse_target_driver(debug_port, target));
-        }
-        if let Some(result) = drivers.join_next().await {
-            if let Err(error) = result {
-                let _ = crate::diagnostic_log::append_diagnostic_log(
-                    "pet.real_mouse_cursor_driver_join_failed",
-                    serde_json::json!({
-                        "debug_port": debug_port,
-                        "message": error.to_string()
-                    }),
-                );
-            }
-        }
-        drivers.abort_all();
-        while drivers.join_next().await.is_some() {}
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-    }
-}
-
-#[cfg(any(windows, target_os = "macos"))]
-async fn run_pet_real_mouse_target_driver(debug_port: u16, target: crate::cdp::CdpTarget) {
-    let Some(websocket_url) = target.web_socket_debugger_url.as_deref() else {
-        return;
-    };
-    // 官方 inject 失败或被用户脚本 stub skip 都不能阻止后续推点。
-    if let Err(error) =
-        crate::bridge::evaluate_script(websocket_url, crate::assets::pet_real_mouse_script()).await
-    {
-        record_pet_cursor_driver_failure(debug_port, &target, error);
-    }
-
-    let mut ticks_until_settings_check = 10_u8;
-    let result = crate::bridge::run_periodic_evaluations(
-        websocket_url,
-        std::time::Duration::from_millis(100),
-        || {
-            if ticks_until_settings_check == 0 {
-                let settings = SettingsStore::default().load().unwrap_or_default();
-                if !settings.enhancements_enabled || !settings.codex_app_pet_real_mouse_look {
-                    return Ok(None);
-                }
-                ticks_until_settings_check = 10;
-            }
-            ticks_until_settings_check -= 1;
-            let (x, y) = logical_cursor_position()?;
-            Ok(Some(crate::assets::pet_real_mouse_update_script(x, y)))
-        },
-    )
-    .await;
-
-    if result.is_ok() {
-        let _ = crate::bridge::evaluate_script(
-            websocket_url,
-            crate::assets::pet_real_mouse_stop_script(),
-        )
-        .await;
-    }
-    match result {
-        Ok(()) => {
-            PET_CURSOR_DRIVER_FAILED.store(false, Ordering::Relaxed);
-        }
-        Err(error) => record_pet_cursor_driver_failure(debug_port, &target, error),
-    }
-}
-
-#[cfg(any(windows, target_os = "macos"))]
-fn record_pet_cursor_driver_failure(
-    debug_port: u16,
-    target: &crate::cdp::CdpTarget,
-    error: anyhow::Error,
-) {
-    if !PET_CURSOR_DRIVER_FAILED.swap(true, Ordering::Relaxed) {
-        let _ = crate::diagnostic_log::append_diagnostic_log(
-            "pet.real_mouse_cursor_driver_disconnected",
-            serde_json::json!({
-                "debug_port": debug_port,
-                "target_id": target.id,
-                "target_url": target.url,
-                "message": format!("{error:#}")
-            }),
-        );
-    }
-}
-
-fn record_pet_overlay_sync_result(debug_port: u16, helper_port: u16, result: anyhow::Result<()>) {
-    match result {
-        Ok(()) => {
-            if PET_OVERLAY_SYNC_FAILED.swap(false, Ordering::Relaxed) {
-                let _ = crate::diagnostic_log::append_diagnostic_log(
-                    "pet.real_mouse_overlay_sync_recovered",
-                    serde_json::json!({
-                        "debug_port": debug_port,
-                        "helper_port": helper_port
-                    }),
-                );
-            }
-        }
-        Err(error) => {
-            if !PET_OVERLAY_SYNC_FAILED.swap(true, Ordering::Relaxed) {
-                let _ = crate::diagnostic_log::append_diagnostic_log(
-                    "pet.real_mouse_overlay_sync_failed",
-                    serde_json::json!({
-                        "debug_port": debug_port,
-                        "helper_port": helper_port,
-                        "message": format!("{error:#}")
-                    }),
-                );
-            }
-        }
-    }
-}
-
 pub fn build_macos_open_command(
     app_dir: &Path,
     debug_port: u16,
@@ -7121,7 +6896,7 @@ mod tests {
     }
 
     use super::*;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[cfg(windows)]
     #[tokio::test(flavor = "current_thread")]

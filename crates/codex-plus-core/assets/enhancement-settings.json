@@ -41,14 +41,6 @@
       "descriptionEn": "Interface language, conversation width and answer folding."
     },
     {
-      "id": "pet",
-      "title": "桌宠与活动",
-      "description": "调整 Codex 原生桌宠与活动进度条。可点按的 Agent 桌宠在「工具 → Agent 桌宠」里设置。",
-      "managerTab": "general",
-      "titleEn": "Pets and activity",
-      "descriptionEn": "Adjust Codex's native pets and activity bar. The clickable agent pet lives under Tools → Agent pet."
-    },
-    {
       "id": "stepwise",
       "title": "下一步建议",
       "description": "控制下一步建议与回答大纲。",
@@ -488,36 +480,6 @@
       ],
       "titleEn": "Keep local projects without the official login",
       "descriptionEn": "After signing in to ChatGPT and then switching to an API key, the local service or an aggregate provider, Codex clears the project list on every launch. When on, Codex++ carries the most recent account's projects into the current mode before launch and hands them back when you return to the official login; a backup is written first. Takes effect after restarting Codex."
-    },
-    {
-      "key": "codexAppActivityOverlayRight",
-      "builtin": "activity-overlay-right",
-      "group": "pet",
-      "control": "bool",
-      "title": "活动进度条右侧布局",
-      "description": "把 Codex 原生活动进度条、状态波形和活动悬浮框移到右侧，并镜像波形方向。",
-      "surfaces": [
-        "codex"
-      ],
-      "titleEn": "Activity bar on the right",
-      "descriptionEn": "Move Codex's native activity bar, status waveform and activity popover to the right, and mirror the waveform direction."
-    },
-    {
-      "key": "codexAppPetRealMouseLook",
-      "builtin": "pet-real-mouse",
-      "group": "pet",
-      "control": "bool",
-      "title": "桌宠跟随真实鼠标",
-      "description": "仅支持 V2 桌宠；不会修改宠物文件。将 V2 的 Computer Use 光标朝向动作映射到真实鼠标，V1 开启后安全不生效；拖拽、原生悬停或 Computer Use 活跃时自动让步。",
-      "platforms": [
-        "windows",
-        "macos"
-      ],
-      "surfaces": [
-        "codex"
-      ],
-      "titleEn": "Real-mouse pet look",
-      "descriptionEn": "V2 pets only; pet files are never modified. Maps the V2 Computer Use cursor-look animation to the real mouse cursor. V1 pets safely remain unchanged, while dragging, native hover, and active Computer Use take priority."
     },
     {
       "key": "codexAppStepwiseEnabled",

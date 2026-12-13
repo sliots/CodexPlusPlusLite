@@ -3116,7 +3116,7 @@
     // 引用 prelude 常量会直接 ReferenceError。与 00-prelude.js 里
     // capacityAutoRetryDefaultMaxAttempts / capacityAutoRetryDefaultIntervalSeconds 的一致性
     // 由 capacity-auto-retry.test.ts 的防漂移用例守住。
-    return { sideChatSave: false, pluginMarketplaceUnlock: true, modelWhitelistUnlock: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, pasteFix: false, promptArgs: true, slashSkillsBar: true, offlineAutoReview: false, statsigOverrides: false, reportedUsageCompaction: false, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, nativeFastUnlock: false, petRealMouseLook: false, activityOverlayRight: false, stepwise: false, answerOutline: false, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
+    return { sideChatSave: false, pluginMarketplaceUnlock: true, modelWhitelistUnlock: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, pasteFix: false, promptArgs: true, slashSkillsBar: true, offlineAutoReview: false, statsigOverrides: false, reportedUsageCompaction: false, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, nativeFastUnlock: false, stepwise: false, answerOutline: false, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
   }
 
   const codexPlusBackendSettingMap = {
@@ -3132,8 +3132,6 @@
     historyTurnRecovery: "codexAppHistoryTurnRecovery",
     nativeMenuPlacement: "codexAppNativeMenuPlacement",
     nativeFastUnlock: "codexAppNativeFastUnlock",
-    petRealMouseLook: "codexAppPetRealMouseLook",
-    activityOverlayRight: "codexAppActivityOverlayRight",
     stepwise: "codexAppStepwiseEnabled",
     answerOutline: "codexAppAnswerOutlineEnabled",
     capacityAutoRetry: "codexAppCapacityAutoRetry",
@@ -3173,7 +3171,6 @@
         threadIdBadge: "thread-id-badge",
         threadScrollRestore: "thread-scroll-restore",
         conversationView: "conversation-view",
-        activityOverlayRight: "activity-overlay-right",
         pasteFix: "paste-fix",
         promptArgs: "prompt-args",
         offlineAutoReview: "offline-auto-review",
@@ -3181,7 +3178,6 @@
         reportedUsageCompaction: "reported-usage-compaction",
         stepwise: "stepwise",
         answerOutline: "answer-outline",
-        petRealMouseLook: "pet-real-mouse",
       };
       Object.entries(builtinSettings).forEach(([key, id]) => {
         if (inactive.has(id)) settings[key] = false;
@@ -3209,8 +3205,6 @@
         historyTurnRecovery: false,
         nativeMenuPlacement: false,
         nativeFastUnlock: false,
-        petRealMouseLook: false,
-        activityOverlayRight: false,
         stepwise: false,
         answerOutline: false,
         capacityAutoRetry: false,

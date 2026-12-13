@@ -11,11 +11,8 @@ const catalog = JSON.parse(readFileSync(new URL("../../../crates/codex-plus-core
 
 test("Codex 用量挂件不再属于增强页", () => {
   // 原「Codex 用量挂件」（含余额配置）已移出增强页，改为独立的「Agent 桌宠」页。
-  const pet = catalog.groups.find((group) => group.title === "桌宠与活动");
-  assert.ok(pet);
-  const petKeys = catalog.items.filter((item) => item.group === pet.id).map((item) => item.key);
-  assert.ok(petKeys.includes("codexAppActivityOverlayRight"));
-  assert.ok(!petKeys.includes("codexAppWhaleWidgetEnabled"), "Codex 用量挂件不再属于增强页");
+  assert.ok(!catalog.groups.some((group) => group.title === "桌宠与活动"));
+  assert.ok(!catalog.items.some((item) => item.key === "codexAppWhaleWidgetEnabled"));
   const start = app.indexOf("function EnhanceScreen(");
   assert.ok(start >= 0);
   const enhance = app.slice(start, app.indexOf("\n}\n", start));

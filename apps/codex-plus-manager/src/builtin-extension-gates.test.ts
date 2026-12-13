@@ -21,12 +21,10 @@ function settingsContext() {
     codexAppThreadIdBadge: true,
     codexAppThreadScrollRestore: true,
     codexAppConversationView: true,
-    codexAppActivityOverlayRight: true,
     codexAppPasteFix: true,
     codexAppPromptArgs: true,
     codexAppStepwiseEnabled: true,
     codexAppAnswerOutlineEnabled: true,
-    codexAppPetRealMouseLook: true,
     codexAppReportedUsageCompaction: true,
   };
   const context = vm.createContext({
@@ -46,12 +44,10 @@ const gated = {
   threadIdBadge: "thread-id-badge",
   threadScrollRestore: "thread-scroll-restore",
   conversationView: "conversation-view",
-  activityOverlayRight: "activity-overlay-right",
   pasteFix: "paste-fix",
   promptArgs: "prompt-args",
   stepwise: "stepwise",
   answerOutline: "answer-outline",
-  petRealMouseLook: "pet-real-mouse",
   reportedUsageCompaction: "reported-usage-compaction",
 };
 

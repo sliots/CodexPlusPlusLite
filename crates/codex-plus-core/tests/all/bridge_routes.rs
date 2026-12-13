@@ -1141,8 +1141,8 @@ async fn settings_routes_use_settings_service() {
     assert_eq!(updated["codexAppSessionDelete"], false);
     assert_eq!(updated["codexAppNativeFastUnlock"], true);
     assert!(updated.get("codexAppServiceTierControls").is_none());
-    assert_eq!(updated["codexAppPetRealMouseLook"], true);
-    assert_eq!(updated["codexAppActivityOverlayRight"], true);
+    assert!(updated.get("codexAppPetRealMouseLook").is_none());
+    assert!(updated.get("codexAppActivityOverlayRight").is_none());
     assert_eq!(loaded, updated);
 }
 
@@ -2027,8 +2027,6 @@ impl BridgeSettingsService for FakeSettings {
             "codexAppThreadScrollRestore",
             "codexAppNativeMenuPlacement",
             "codexAppNativeFastUnlock",
-            "codexAppPetRealMouseLook",
-            "codexAppActivityOverlayRight",
         ] {
             if let Some(value) = payload.get(key).and_then(Value::as_bool) {
                 raw.insert(key.to_string(), json!(value));

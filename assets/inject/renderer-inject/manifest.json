@@ -3,7 +3,8 @@
     "45-remote-control-page.js",
     "45-weixin-connect-page.js",
     "85-weixin-desktop-sync.js",
-    "96-dream-skin-page.js"
+    "96-dream-skin-page.js",
+    "98-avatar-overlay-layout.js"
   ],
   "fragments": [
     {
@@ -14,7 +15,7 @@
     {
       "name": "01-i18n-en.generated.js",
       "description": "注入页英文词典与模式表（由 assemble-inject-i18n.mjs 生成）",
-      "lines": 2697
+      "lines": 2691
     },
     {
       "name": "01-registry.js",
@@ -24,7 +25,7 @@
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射与持久化",
-      "lines": 3313
+      "lines": 3307
     },
     {
       "name": "20-menu.js",
@@ -239,7 +240,7 @@
     {
       "name": "96-builtin-extensions.js",
       "description": "内置拓展：自带功能挂到拓展内核（可停用、可被 replaces 顶替）、会话标题中间件",
-      "lines": 403
+      "lines": 395
     },
     {
       "name": "96-paste-fix.js",
@@ -265,11 +266,6 @@
       "name": "98-scan-schedule.js",
       "description": "扫描相关性判定与调度，启动重试",
       "lines": 203
-    },
-    {
-      "name": "98-avatar-overlay-layout.js",
-      "description": "Codex 原生活动悬浮层右侧布局与波形镜像",
-      "lines": 64
     },
     {
       "name": "99-startup.js",

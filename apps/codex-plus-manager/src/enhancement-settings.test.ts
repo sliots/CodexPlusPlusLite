@@ -12,7 +12,6 @@ import {
   isEnhancementItemVisible,
   managerBuiltinCards,
   managerStandaloneGroup,
-  type EnhancementPlatform,
 } from "./enhancement-catalog.ts";
 import { EN_PLAIN } from "./i18n-en.ts";
 import { readAppSource } from "./app-source.test-helper.ts";
@@ -144,18 +143,8 @@ test("unified enhancements use the master switch and Chinese suggestion labels",
     assert.equal(item.masterGated !== false, !standalone && !unmanaged, `${item.key} master gating`);
   }
 
-  const petGroup = enhancementGroup("pet");
-  assert.equal(petGroup.title, "桌宠与活动");
-  assert.equal(petGroup.description, "调整 Codex 原生桌宠与活动进度条。可点按的 Agent 桌宠在「工具 → Agent 桌宠」里设置。");
-  const visible = (platform: EnhancementPlatform) => enhancementCatalog.items
-    .filter((item) => item.group === "pet" && isEnhancementItemVisible(item, "codex", platform)).map((item) => item.key);
-  for (const platform of ["windows", "macos"] as const) {
-    assert.ok(visible(platform).includes("codexAppPetRealMouseLook"), "native pet mouse tracking must be available on Windows and macOS");
-  }
-  assert.ok(!visible("linux").includes("codexAppPetRealMouseLook"));
-  for (const platform of ["windows", "macos", "linux"] as const) {
-    assert.ok(visible(platform).includes("codexAppActivityOverlayRight"), "the native activity overlay mirror belongs with the pet layout settings");
-  }
+  assert.ok(!enhancementCatalog.groups.some((group) => group.id === "pet"));
+  assert.ok(!enhancementCatalog.items.some((item) => item.group === "pet" || /PetRealMouseLook|ActivityOverlayRight/.test(item.key)));
   // Agent 桌宠是独立页面，原「Codex 用量挂件」也已移出增强页，清单里不能再出现。
   assert.ok(!component("EnhanceScreen").getText(app).includes("agentPet"), "Agent 桌宠是独立页面，不再放在 Codex 增强里");
   assert.ok(!enhancementCatalog.items.some((item) => /WhaleWidget|AgentPet/.test(item.key)));

@@ -58,8 +58,6 @@ const demoSettings = {
   codexAppNativeMenuPlacement: true,
   codexAppNativeBrowserRequireIdentification: false,
   codexAppNativeFastUnlock: false,
-  codexAppPetRealMouseLook: false,
-  codexAppActivityOverlayRight: false,
   protocolProxyAutoRetry: false,
   protocolProxyAutoRetryMaxAttempts: 5,
   protocolProxyAutoRetryIntervalSeconds: 2,

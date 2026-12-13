@@ -1340,10 +1340,6 @@ pub struct BackendSettings {
     /// 字段原来记的是使用模式（"codex" / "enhance" / "all"，已取消），旧值照样算出现过；现在只写 "all"。
     #[serde(rename = "managerAgentFocus", default)]
     pub manager_agent_focus: String,
-    #[serde(rename = "codexAppPetRealMouseLook", default)]
-    pub codex_app_pet_real_mouse_look: bool,
-    #[serde(rename = "codexAppActivityOverlayRight", default)]
-    pub codex_app_activity_overlay_right: bool,
     #[serde(rename = "codexAppCapacityAutoRetry", default)]
     pub codex_app_capacity_auto_retry: bool,
     #[serde(rename = "codexAppTurnRewind", default)]
@@ -1610,8 +1606,6 @@ impl Default for BackendSettings {
             codex_app_statsig_gate_overrides: BTreeMap::new(),
             codex_app_reported_usage_compaction: false,
             manager_agent_focus: String::new(),
-            codex_app_pet_real_mouse_look: false,
-            codex_app_activity_overlay_right: false,
             codex_app_capacity_auto_retry: false,
             codex_app_turn_rewind: false,
             codex_app_whale_balance_protocol: default_whale_balance_protocol(),
@@ -3231,8 +3225,6 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
     {
         target.insert("managerAgentFocus".to_string(), Value::String(value.to_string()));
     }
-    merge_bool_setting(target, source, "codexAppPetRealMouseLook");
-    merge_bool_setting(target, source, "codexAppActivityOverlayRight");
     merge_bool_setting(target, source, "codexAppCapacityAutoRetry");
     merge_bool_setting(target, source, "codexAppTurnRewind");
     if let Some(value @ ("auto" | "custom" | "off")) =
@@ -5432,7 +5424,6 @@ experimental_bearer_token = "sk-existing""#
             "codexAppConversationView": true,
             "codexAppThreadIdBadge": true,
             "codexAppNativeFastUnlock": true,
-            "codexAppPetRealMouseLook": true,
             "codexGoalsEnabled": true,
             "relayBaseUrl": "https://relay.example.test/v1",
             "relayApiKey": "sk-relay",
@@ -5449,7 +5440,6 @@ experimental_bearer_token = "sk-existing""#
         assert!(updated.codex_app_conversation_view);
         assert!(updated.codex_app_thread_id_badge);
         assert!(updated.codex_app_native_fast_unlock);
-        assert!(updated.codex_app_pet_real_mouse_look);
         assert!(updated.codex_goals_enabled);
         assert_eq!(updated.relay_base_url, "https://relay.example.test/v1");
         assert_eq!(updated.relay_api_key, "sk-relay");

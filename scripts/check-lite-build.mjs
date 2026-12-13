@@ -49,6 +49,7 @@ const markers = [
   "start_codex_multi_instance", "dream_skin_library", "check_update", "perform_update",
   "config_doctor_run", "claude_local_status", "claudeDesktopLocal", "claude_provider_list",
   "scan_gateway_local_logins", "load_agent_mcp", "claude-gw-", "mythos-gw-",
+  "桌宠与活动", "codexAppPetRealMouseLook", "codexAppActivityOverlayRight", "__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__",
   "配置体检", "更多 Agent", "Claude Code", "Claude Desktop", "Grok CLI",
 ];
 const ui = Buffer.concat(files.map((file) => readFileSync(join(dist, file))));

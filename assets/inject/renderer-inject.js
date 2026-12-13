@@ -2234,9 +2234,6 @@
     "标题": "Title",
     "校验或重新下载": "Verify or re-download",
     "根据当前任务建议可用的工具。": "Suggest relevant tools based on the current task.",
-    "桌宠与活动": "Pets and activity",
-    "桌宠跟随真实鼠标": "Real-mouse pet look",
-    "桌宠跟随鼠标": "Desktop pet follows cursor",
     "桌面会话尚未同步回退后的历史。": "Desktop conversation has not synced the rolled-back history yet.",
     "桌面会话当前无法刷新。": "Desktop conversation cannot be refreshed right now.",
     "桌面返回的目录与所选值不同": "Directory returned by Desktop differs from the selected value",
@@ -2360,7 +2357,6 @@
     "没有选中任务": "No task selected",
     "没有需要改写的配置文件。": "No configuration files need to be changed.",
     "没装连接器时本来就很短": "Already short when no connectors are installed",
-    "活动进度条右侧布局": "Activity bar on the right",
     "派生研究子代理执行多轮检索与证据核对，交付带引用且经视觉校验的 DOCX 研究报告。": "Spawn research Subagents for multi-round search and fact-checking to deliver cited, visually verified DOCX reports.",
     "浅": "Light",
     "浅合并到组合包里的配置之上；留空表示清除。": "Shallow-merged over the bundle's config; leave empty to clear.",
@@ -2377,7 +2373,6 @@
     "浏览拓展": "Browse extensions",
     "浏览索引": "Browse index",
     "消息书签": "Message bookmarks",
-    "消息导航条靠右": "Right-align message navigator",
     "消息结构超出当前支持的安全识别范围，未执行回退。": "Message structure is outside the currently supported safe detection range; rollback skipped.",
     "混入 API Key": "Mix in API Key",
     "添加": "Add",
@@ -2669,7 +2664,6 @@
     "读取期间出现新任务，原对话保留。": "A new task started while reading history; original conversation kept.",
     "读取本地服务连接状态失败，请稍后重试": "Failed to read Local Service connection status. Please try again shortly.",
     "读取本地桌面设置失败，请重试。": "Failed to read local Desktop settings. Please try again.",
-    "调整 Codex 原生桌宠与活动进度条。可点按的 Agent 桌宠在「工具 → Agent 桌宠」里设置。": "Adjust Codex's native pets and activity bar. The clickable agent pet lives under Tools → Agent pet.",
     "调用失败": "Call failed",
     "调用随包内置的 Tectonic 引擎本地编译 LaTeX/PDF，自动回退系统 TeX Live / MacTeX。": "Compile LaTeX/PDF locally with the bundled Tectonic engine, falling back to system TeX Live / MacTeX.",
     "账号": "Account",
@@ -6922,7 +6916,7 @@
     // 引用 prelude 常量会直接 ReferenceError。与 00-prelude.js 里
     // capacityAutoRetryDefaultMaxAttempts / capacityAutoRetryDefaultIntervalSeconds 的一致性
     // 由 capacity-auto-retry.test.ts 的防漂移用例守住。
-    return { sideChatSave: false, pluginMarketplaceUnlock: true, modelWhitelistUnlock: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, pasteFix: false, promptArgs: true, slashSkillsBar: true, offlineAutoReview: false, statsigOverrides: false, reportedUsageCompaction: false, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, nativeFastUnlock: false, petRealMouseLook: false, activityOverlayRight: false, stepwise: false, answerOutline: false, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
+    return { sideChatSave: false, pluginMarketplaceUnlock: true, modelWhitelistUnlock: true, sessionDelete: true, sessionDeleteSkipConfirm: false, markdownExport: true, pasteFix: false, promptArgs: true, slashSkillsBar: true, offlineAutoReview: false, statsigOverrides: false, reportedUsageCompaction: false, threadIdBadge: false, conversationView: false, conversationViewMaxWidth: conversationViewDefaultWidth, threadScrollRestore: true, historyTurnRecovery: false, nativeMenuPlacement: true, nativeFastUnlock: false, stepwise: false, answerOutline: false, turnRewind: false, capacityAutoRetry: false, capacityAutoRetryMaxAttempts: 15, capacityAutoRetryIntervalSeconds: 0 };
   }
 
   const codexPlusBackendSettingMap = {
@@ -6938,8 +6932,6 @@
     historyTurnRecovery: "codexAppHistoryTurnRecovery",
     nativeMenuPlacement: "codexAppNativeMenuPlacement",
     nativeFastUnlock: "codexAppNativeFastUnlock",
-    petRealMouseLook: "codexAppPetRealMouseLook",
-    activityOverlayRight: "codexAppActivityOverlayRight",
     stepwise: "codexAppStepwiseEnabled",
     answerOutline: "codexAppAnswerOutlineEnabled",
     capacityAutoRetry: "codexAppCapacityAutoRetry",
@@ -6979,7 +6971,6 @@
         threadIdBadge: "thread-id-badge",
         threadScrollRestore: "thread-scroll-restore",
         conversationView: "conversation-view",
-        activityOverlayRight: "activity-overlay-right",
         pasteFix: "paste-fix",
         promptArgs: "prompt-args",
         offlineAutoReview: "offline-auto-review",
@@ -6987,7 +6978,6 @@
         reportedUsageCompaction: "reported-usage-compaction",
         stepwise: "stepwise",
         answerOutline: "answer-outline",
-        petRealMouseLook: "pet-real-mouse",
       };
       Object.entries(builtinSettings).forEach(([key, id]) => {
         if (inactive.has(id)) settings[key] = false;
@@ -7015,8 +7005,6 @@
         historyTurnRecovery: false,
         nativeMenuPlacement: false,
         nativeFastUnlock: false,
-        petRealMouseLook: false,
-        activityOverlayRight: false,
         stepwise: false,
         answerOutline: false,
         capacityAutoRetry: false,
@@ -48061,7 +48049,6 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       { id: "thread-id-badge", name: "会话 ID 角标", apply: codexPlusThreadIdBadgeExtension },
       { id: "thread-scroll-restore", name: "滚动位置恢复", apply: codexPlusThreadScrollRestoreExtension },
       { id: "conversation-view", name: "对话宽度", apply: codexPlusConversationViewExtension },
-      { id: "activity-overlay-right", name: "消息导航条靠右", apply: codexPlusActivityOverlayExtension },
       { id: "paste-fix", name: "粘贴修复", apply: codexPlusPasteFixExtension },
       { id: "prompt-args", name: "自定义 prompt 参数", apply: codexPlusPromptArgsExtension },
       { id: "shell-command", name: "! 命令", apply: codexPlusShellCommandExtension },
@@ -48072,8 +48059,6 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       // 悬浮球是独立运行时，自己按停用集合判断；这两项让它在装卸、改设置时重新算一次。
       { id: "stepwise", name: "下一步建议", apply: codexPlusStepwiseExtension },
       { id: "answer-outline", name: "回答大纲", apply: codexPlusStepwiseExtension },
-      // 启动器每 5 秒按内置拓展状态决定是否驱动，页面侧无事可做。等价写法：/system/cursor-position + /cdp/evaluate。
-      { id: "pet-real-mouse", name: "桌宠跟随鼠标" },
       // 以下由 Rust 侧（启动、注入、本地代理）按设置项生效，多数要重启 Codex，页面侧只登记。被顶替时 Rust 侧按
       // 「关」处理（builtin_takeover），顶替它的拓展用 preload（页面最早期脚本）、launch（启动前后）、网关中间件写等价功能。
       { id: "model-whitelist-unlock", name: "模型白名单解锁" },
@@ -48352,11 +48337,6 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       refreshConversationViewControls();
       refreshConversationView();
     });
-  }
-
-  /** 消息导航条靠右：按设置切换页面根节点上的属性。 */
-  function codexPlusActivityOverlayExtension(ctx) {
-    codexPlusAlignWith(ctx, () => globalThis.__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__?.(), { settings: "heartbeat" });
   }
 
   /**
@@ -50305,70 +50285,6 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
   syncOfficialUsagePolicy();
   scheduleSidebarNavStartupRetry();
   window.removeEventListener("resize", window.__codexPlusResizeHandler);
-  // Optional right-side layout for Codex's native message navigation rail.
-  // The native page recreates the rail and preview card during navigation, so
-  // this uses stable data attributes instead of retaining DOM node references.
-  (() => {
-    const styleId = "codex-plus-avatar-overlay-layout-style";
-    const enabledAttribute = "data-codex-plus-activity-overlay-right";
-    let pendingDomReady = false;
-
-    function installStyle() {
-      const target = document.head || document.documentElement;
-      if (!target) return false;
-      const existing = document.getElementById(styleId);
-      if (existing) return true;
-      const style = document.createElement("style");
-      style.id = styleId;
-      style.dataset.codexPlusExt = "builtin-avatar-overlay-layout";
-      style.textContent = `
-        /* The native rail is mounted inside an absolute nav with left-3. */
-        html[${enabledAttribute}="true"] nav:has([data-thread-user-message-navigation-rail-list]) {
-          left: auto !important;
-          right: max(12px, env(safe-area-inset-right, 0px)) !important;
-        }
-
-        /* Native marker lines grow from their left edge. Once the rail is on
-           the right, the same level indicator must grow toward the left. */
-        html[${enabledAttribute}="true"] [data-thread-user-message-navigation-rail-list] [data-thread-user-message-navigation-item-id] > span > span > span {
-          transform-origin: 100% 50% !important;
-        }
-
-        /* Floating preview cards are positioned by Radix beside the old left
-           rail. Use the individual translate property so Floating UI's own
-           transform stays intact while the card moves to the opposite side. */
-        html[${enabledAttribute}="true"] [data-radix-popper-content-wrapper]:has([data-thread-user-message-navigation-tooltip-preview]) {
-          translate: calc(-100% - 8px) 0 !important;
-        }
-      `;
-      target.appendChild(style);
-      return true;
-    }
-
-    function sync() {
-      const root = document.documentElement;
-      if (!root) {
-        if (!pendingDomReady) {
-          pendingDomReady = true;
-          document.addEventListener("DOMContentLoaded", () => {
-            pendingDomReady = false;
-            sync();
-          }, { once: true });
-        }
-        return;
-      }
-      installStyle();
-      const enabled = typeof codexPlusSettings === "function"
-        && codexPlusSettings().activityOverlayRight === true;
-      root.toggleAttribute(enabledAttribute, enabled);
-      root.setAttribute(enabledAttribute, String(enabled));
-    }
-
-    installStyle();
-    sync();
-    // 之后由内置拓展「消息导航条靠右」在装卸、读到 / 改了设置时调用（96-builtin-extensions.js），这里不再自己轮询。
-    globalThis.__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__ = sync;
-  })();
   installCodexConfigReadDeadline();
   void installCodexForkReadinessFallback();
   installCodexForkStatsigFallback();

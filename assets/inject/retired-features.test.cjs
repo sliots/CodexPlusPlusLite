@@ -37,12 +37,14 @@ test("old backend switches cannot enable retired features", () => {
       codexAppNativeMenuTranslation: true, codexAppSessionShare: true,
       codexAppDreamSkinEnabled: true, codexAppDreamSkinPaused: false,
       codexAppDreamSkinThemeConfig: {}, codexAppDreamSkinImagePath: "unused",
+      codexAppPetRealMouseLook: true, codexAppActivityOverlayRight: true,
       codexAppNativeMenuPlacement: false, codexAppStepwiseEnabled: true,
     },
   });
   vm.runInContext(`${style.slice(begin, end)}\nglobalThis.result = codexPlusSettings();`, context);
   for (const key of [
     "zedRemoteOpen", "upstreamWorktreeCreate", "nativeMenuTranslation", "sessionShare",
+    "petRealMouseLook", "activityOverlayRight",
     "dreamSkinEnabled", "dreamSkinPaused", "dreamSkinThemeConfig", "dreamSkinImagePath",
   ]) {
     assert.equal(Object.hasOwn(context.result, key), false, key);
@@ -252,37 +254,9 @@ test("force Chinese locale handles legacy managed record and late Statsig patch 
   );
 });
 
-test("avatar overlay layout survives document_start when documentElement is null (#3514 / #3523)", () => {
-  const shard = readFileSync(`${__dirname}/renderer-inject/98-avatar-overlay-layout.js`, "utf8");
-  const listeners = [];
-  const attrs = new Map();
-  const appended = [];
-  const doc = {
-    documentElement: null,
-    head: null,
-    getElementById: () => null,
-    createElement: () => ({ id: "", dataset: {}, textContent: "" }),
-    addEventListener: (name, fn) => listeners.push([name, fn]),
-  };
-  const ctx = vm.createContext({
-    document: doc,
-    globalThis: {},
-    codexPlusSettings: () => ({ activityOverlayRight: true }),
-  });
-  // Page.addScriptToEvaluateOnNewDocument 触发时 documentElement / head 均为 null，不能抛 TypeError 中断后续启动项。
-  assert.doesNotThrow(() => vm.runInContext(shard, ctx));
-  assert.equal(listeners.length, 1);
-  assert.equal(listeners[0][0], "DOMContentLoaded");
-
-  doc.documentElement = {
-    toggleAttribute: (k, v) => attrs.set(`toggle:${k}`, v),
-    setAttribute: (k, v) => attrs.set(k, v),
-    appendChild: (node) => appended.push(node),
-  };
-  doc.head = { appendChild: (node) => appended.push(node) };
-  listeners[0][1]();
-  assert.equal(attrs.get("data-codex-plus-activity-overlay-right"), "true");
-  assert.equal(appended.length, 1);
+test("Lite does not inject native pet tracking or activity layout overrides", () => {
+  assert.doesNotMatch(source, /桌宠与活动|codexAppPetRealMouseLook|codexAppActivityOverlayRight/);
+  assert.doesNotMatch(source, /activity-overlay-right|pet-real-mouse|__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__|__codexPlusPetRealMouseLook/);
 });
 
 test("retired fast startup flags cannot change native fetch or Statsig initialization", () => {

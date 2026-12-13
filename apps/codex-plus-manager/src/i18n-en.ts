@@ -6,8 +6,6 @@
 // Plain strings: t("中文") -> EN_PLAIN["中文"].
 export const EN_PLAIN: Record<string, string> = {
   "启用内置拓展": "Enable built-in extensions",
-  "仅支持 V2 桌宠；不会修改宠物文件。将 V2 的 Computer Use 光标朝向动作映射到真实鼠标，V1 开启后安全不生效；拖拽、原生悬停或 Computer Use 活跃时自动让步。":
-    "V2 pets only. Maps the V2 Computer Use cursor-look animation to the real mouse cursor without changing pet files. V1 pets stay unchanged. Dragging, native hover, and active Computer Use take priority.",
   "导入的供应商默认启用。若已开启「添加供应商时自动加入」，Codex 可立即使用它。": "Imported providers are enabled by default. If auto-join is on, Codex can use them immediately.",
   "未检测到 Codex": "Codex not detected",
   "仅监听本机，使用 Codex 专属路径和 token 接入。": "Listens on this computer only. Codex connects using its own path and token.",
@@ -782,8 +780,6 @@ export const EN_PLAIN: Record<string, string> = {
   "更换": "Replace",
   "选择文件": "Choose file",
   "导入本地 MP3 / OGG / WAV / M4A（2 MB 以内），复制到 Codex++ 状态目录，可只设其中一个。": "Import a local MP3 / OGG / WAV / M4A (up to 2 MB). It is copied into the Codex++ state folder; setting just one of the two is fine.",
-  "桌宠与活动": "Pets and activity",
-  "调整 Codex 原生桌宠与活动进度条。可点按的 Agent 桌宠在「工具 → Agent 桌宠」里设置。": "Adjust Codex's native pets and activity bar. The clickable agent pet lives under Tools → Agent pet.",
   // 网关 · 添加 / 编辑供应商
   "任意 OpenAI / Anthropic 兼容接口": "Any OpenAI / Anthropic compatible API",
   "留空表示不改": "Leave empty to keep",
@@ -1091,8 +1087,6 @@ export const EN_PLAIN: Record<string, string> = {
   "轮次回退（实验性）": "Turn rewind (experimental)",
   "常规": "General",
   "原生 Edge / Chrome 请求标识兼容（实验）": "Native Edge / Chrome request identification compatibility (experimental)",
-  "活动进度条右侧布局": "Activity bar on the right",
-  "把 Codex 原生活动进度条、状态波形和活动悬浮框移到右侧，并镜像波形方向。": "Move Codex's native activity bar, status waveform and activity popover to the right, and mirror the waveform direction.",
   "在回答菜单中撤销本轮及后续轮次的可恢复操作，AI 报告全部完成后才截断会话。仅支持本地聊天；恢复记录保存在本机，不是系统快照。": "Undo recoverable operations from a reply and later turns, then truncate history only after the AI reports full completion. Local chats only; recovery records stay on this device. This is not a system snapshot.",
   "修复与维护": "Repair and maintenance",
   "自动修复已开启": "Automatic repair on",
@@ -2362,7 +2356,6 @@ export const EN_PLAIN: Record<string, string> = {
   "清理日志": "Clear logs",
   "日志已复制。": "Logs copied.",
   "时间": "Time",
-  "桌宠跟随真实鼠标": "Real-mouse pet look",
   "普通推荐": "Regular recommendations",
   "多模态模型（支持图片输入的模型）请保持 send-as-is。": "Keep send-as-is for multimodal models that support image input.",
   "暂无": "None",

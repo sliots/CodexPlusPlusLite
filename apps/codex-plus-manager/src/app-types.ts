@@ -132,8 +132,6 @@ export type BackendSettings = WhaleBalanceSettings & {
   codexAppDisableWorkView: boolean;
   /** 启动 Codex 时透传 CODEX_APP_SERVER_FORCE_CLI=1，跳过云会话连接（#3435）。 */
   codexAppSkipCloudSession: boolean;
-  codexAppPetRealMouseLook: boolean;
-  codexAppActivityOverlayRight: boolean;
   /** 协议代理内部自动重试（与 Rust `protocol_proxy_auto_retry` 对应）。 */
   protocolProxyAutoRetry: boolean;
   protocolProxyAutoRetryMaxAttempts: number;

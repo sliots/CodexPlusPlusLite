@@ -15,22 +15,22 @@ fn whale_widget_is_opt_in_for_existing_settings() {
 }
 
 #[test]
-fn activity_overlay_right_layout_is_opt_in_and_persisted() {
+fn retired_pet_and_activity_switches_are_ignored_in_old_settings_and_patches() {
     let temp = tempfile::tempdir().unwrap();
-    let store = SettingsStore::new(temp.path().join("settings.json"));
-    let defaults = store.load().unwrap();
-    assert!(!defaults.codex_app_activity_overlay_right);
-
-    let enabled = store
-        .update(json!({"codexAppActivityOverlayRight": true}))
-        .unwrap();
-    assert!(enabled.codex_app_activity_overlay_right);
-    assert!(store.load().unwrap().codex_app_activity_overlay_right);
-
-    let disabled = store
-        .update(json!({"codexAppActivityOverlayRight": false}))
-        .unwrap();
-    assert!(!disabled.codex_app_activity_overlay_right);
+    let path = temp.path().join("settings.json");
+    let retired = json!({
+        "codexAppPetRealMouseLook": true,
+        "codexAppActivityOverlayRight": true,
+        "codexAppNativeFastUnlock": true,
+    });
+    std::fs::write(&path, retired.to_string()).unwrap();
+    let store = SettingsStore::new(path);
+    for settings in [store.load().unwrap(), store.update(retired).unwrap(), store.load().unwrap()] {
+        let value = serde_json::to_value(settings).unwrap();
+        assert!(value.get("codexAppPetRealMouseLook").is_none());
+        assert!(value.get("codexAppActivityOverlayRight").is_none());
+        assert_eq!(value["codexAppNativeFastUnlock"], true);
+    }
 }
 
 #[test]
