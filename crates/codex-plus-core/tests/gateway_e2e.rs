@@ -1344,6 +1344,8 @@ async fn codex_title_routing(port: u16, path: &str, token: &str) {
         "model": "chat-model", "stream": false,
         "input": [{"role": "user", "content": "请概括这段对话"}],
         "client_metadata": {"x-codex-turn-metadata": {"thread_source": "thread_description"}},
+        "tools": [{"type": "function", "name": "lookup_task", "parameters": {"type": "object", "properties": {}}}],
+        "tool_choice": "auto",
         "text": {"format": {"type": "json_schema", "name": "metadata", "schema": schema}}
     });
     for route in ["/gw/claude/v1/messages", "/gw/codex/v1/messages"] {
@@ -1362,6 +1364,10 @@ async fn codex_title_routing(port: u16, path: &str, token: &str) {
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].1["model"], "title-model");
     assert_eq!(requests[1].1["model"], "chat-model");
+    // 经由网关转换成 Messages 时，只有无状态起名请求应丢弃默认工具。
+    assert!(requests[0].1.get("tools").is_none());
+    assert!(requests[0].1.get("tool_choice").is_none());
+    assert_eq!(requests[1].1["tools"][0]["name"], "lookup_task");
     for (head, body) in requests.iter() {
         assert!(head.starts_with("POST /v1/messages "), "{head}");
         // 默认开启提示缓存，system 以内容块传送。

@@ -30,6 +30,8 @@ const retired = [
 for (const file of modules) {
   check(!retired.some((pattern) => pattern.test(file)), "重新编入了 " + file);
 }
+// 上游仍更新这些样式，不能通过其他模块的 include_str! 或 include_bytes! 带进 Lite。
+check(!deps.includes("assets/inject/upstream/dream-skin/"), "编译清单含 Dream Skin 资源");
 
 // Vite 分块名带内容哈希，可识别合并上游后仍在使用旧前端的二进制。
 const files = readdirSync(dist, { recursive: true }).filter((file) => /\.(?:html|css|js|json|svg)$/.test(file));
@@ -46,7 +48,7 @@ check(binary.includes("extension_manager_data"), "缺少 Codex 拓展命令");
 const markers = [
   "ads.codexpp.cc", "BigPizzaV3/Ad-List", "load_ads", "codexPlusAds", "sponsorPresets",
   "weixin_connect_qr_start", "agent_collaboration_request", "remote_control_request",
-  "start_codex_multi_instance", "dream_skin_library", "check_update", "perform_update",
+  "start_codex_multi_instance", "dream_skin_library", "data-dream-skin", "check_update", "perform_update",
   "config_doctor_run", "claude_local_status", "claudeDesktopLocal", "claude_provider_list",
   "scan_gateway_local_logins", "load_agent_mcp", "claude-gw-", "mythos-gw-",
   "桌宠与活动", "codexAppPetRealMouseLook", "codexAppActivityOverlayRight", "__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__",
