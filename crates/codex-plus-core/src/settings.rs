@@ -909,234 +909,7 @@ impl DictationSettings {
     }
 }
 
-/// Agent 桌宠目前支持的宿主；其余值保存时过滤掉。
-pub const AGENT_PET_SUPPORTED_AGENTS: &[&str] = &["codex"];
-/// 随启动器内嵌的桌宠音效组。设置里还认可下载音效组 id 和 `custom`，其余值回落到 `duck`。
-pub const AGENT_PET_SOUND_SETS: &[&str] = &["duck", "fx1"];
-pub const AGENT_PET_MIN_SIZE: u32 = 64;
-pub const AGENT_PET_MAX_SIZE: u32 = 240;
-const AGENT_PET_DEFAULT_SIZE: u32 = 112;
-const AGENT_PET_DEFAULT_VOLUME: f64 = 0.6;
-/// 桌宠类型：图库 / 自定义图片的简单桌宠（默认）。
-pub const AGENT_PET_KIND_IMAGE: &str = "image";
-/// 桌宠类型：完整的旧版「大肥鱼」（DeepSeek 鲸鱼）用量挂件，含余额、价格 / 用量统计、泡泡与音效。
-pub const AGENT_PET_KIND_WHALE_WIDGET: &str = "whaleWidget";
-/// 旧版「Codex 用量挂件」开关；已并入 `agentPet`（类型选大肥鱼），只在迁移时读取，保存时不再写出。
-/// 余额相关的 `codexAppWhaleBalance*` 仍是大肥鱼的配置，照常保留。
-const LEGACY_PET_WIDGET_KEY: &str = "codexAppWhaleWidgetEnabled";
 const USAGE_DETAIL_CONSENT_KEY: &str = "usageExecutionDetailEnabled";
-const LEGACY_PET_WIDGET_KEYS: [&str; 1] = [LEGACY_PET_WIDGET_KEY];
-
-/// Agent 桌宠设置。反序列化是宽松的：任一字段类型不对只回落该字段默认值，
-/// 不能因为桌宠配置写坏就让整份 settings.json 解析失败。
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentPetSettings {
-    pub enabled: bool,
-    /// 桌宠类型：`image`（图库 / 自定义图片的简单桌宠）或 `whaleWidget`（完整的大肥鱼挂件）。
-    /// 两者互斥，同一时间只显示一个。
-    pub kind: String,
-    /// 在哪些 Agent 里显示桌宠；目前只认 `codex`。
-    pub agents: Vec<String>,
-    /// 内置图库 id，或 `custom`（此时使用 `custom_image_url`）。
-    pub image: String,
-    /// 自定义图片地址，只接受 https://。
-    pub custom_image_url: String,
-    pub size: u32,
-    pub sound_enabled: bool,
-    /// 内嵌音效组、下载音效组 id，或 `custom`（此时使用下面两个导入文件）。
-    pub sound_set: String,
-    /// 导入的自定义按压音文件名（位于 `agent-pet-custom`），空表示没有。
-    pub custom_sound_press: String,
-    /// 导入的自定义松开音文件名，空表示没有。
-    pub custom_sound_release: String,
-    pub volume: f64,
-}
-
-impl Default for AgentPetSettings {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            kind: AGENT_PET_KIND_IMAGE.to_string(),
-            agents: vec!["codex".to_string()],
-            image: crate::agent_pet::DEFAULT_IMAGE_ID.to_string(),
-            custom_image_url: String::new(),
-            size: AGENT_PET_DEFAULT_SIZE,
-            sound_enabled: true,
-            sound_set: "duck".to_string(),
-            custom_sound_press: String::new(),
-            custom_sound_release: String::new(),
-            volume: AGENT_PET_DEFAULT_VOLUME,
-        }
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for AgentPetSettings {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(deserializer)?;
-        Ok(Self::from_json_lenient(&value))
-    }
-}
-
-impl AgentPetSettings {
-    /// 逐字段读取，缺失或类型不对的字段用默认值；结果已归一化。
-    pub fn from_json_lenient(value: &Value) -> Self {
-        let mut settings = Self::default();
-        let Some(map) = value.as_object() else {
-            return settings;
-        };
-        if let Some(value) = map.get("enabled").and_then(Value::as_bool) {
-            settings.enabled = value;
-        }
-        if let Some(value) = map.get("kind").and_then(Value::as_str) {
-            settings.kind = value.to_string();
-        }
-        if let Some(items) = map.get("agents").and_then(Value::as_array) {
-            settings.agents = items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect();
-        }
-        if let Some(value) = map.get("image").and_then(Value::as_str) {
-            settings.image = value.to_string();
-        }
-        if let Some(value) = map.get("customImageUrl").and_then(Value::as_str) {
-            settings.custom_image_url = value.to_string();
-        }
-        if let Some(value) = map.get("size").and_then(Value::as_f64) {
-            settings.size = clamp_agent_pet_size(value);
-        }
-        if let Some(value) = map.get("soundEnabled").and_then(Value::as_bool) {
-            settings.sound_enabled = value;
-        }
-        if let Some(value) = map.get("soundSet").and_then(Value::as_str) {
-            settings.sound_set = value.to_string();
-        }
-        if let Some(value) = map.get("customSoundPress").and_then(Value::as_str) {
-            settings.custom_sound_press = value.to_string();
-        }
-        if let Some(value) = map.get("customSoundRelease").and_then(Value::as_str) {
-            settings.custom_sound_release = value.to_string();
-        }
-        if let Some(value) = map.get("volume").and_then(Value::as_f64) {
-            settings.volume = value;
-        }
-        settings.normalize();
-        settings
-    }
-
-    pub fn normalize(&mut self) {
-        let mut agents: Vec<String> = Vec::new();
-        for agent in &self.agents {
-            let agent = agent.trim().to_ascii_lowercase();
-            if AGENT_PET_SUPPORTED_AGENTS.contains(&agent.as_str()) && !agents.contains(&agent) {
-                agents.push(agent);
-            }
-        }
-        self.agents = agents;
-        // 未知类型回落到简单桌宠，不能因为写坏的值意外加载完整挂件。
-        self.kind = if self.kind.trim() == AGENT_PET_KIND_WHALE_WIDGET {
-            AGENT_PET_KIND_WHALE_WIDGET.to_string()
-        } else {
-            AGENT_PET_KIND_IMAGE.to_string()
-        };
-        let image = self.image.trim();
-        self.image = if image == crate::agent_pet::CUSTOM_IMAGE_ID
-            || crate::agent_pet::is_builtin_image(image)
-        {
-            image.to_string()
-        } else {
-            crate::agent_pet::DEFAULT_IMAGE_ID.to_string()
-        };
-        self.custom_image_url = self.custom_image_url.trim().to_string();
-        self.size = self.size.clamp(AGENT_PET_MIN_SIZE, AGENT_PET_MAX_SIZE);
-        let sound_set = self.sound_set.trim();
-        self.sound_set = if AGENT_PET_SOUND_SETS.contains(&sound_set)
-            || sound_set == crate::agent_pet::CUSTOM_SOUND_ID
-            || crate::agent_pet::is_download_sound(sound_set)
-        {
-            sound_set.to_string()
-        } else {
-            "duck".to_string()
-        };
-        for (value, slot) in [
-            (&mut self.custom_sound_press, "press"),
-            (&mut self.custom_sound_release, "release"),
-        ] {
-            let name = value.trim();
-            *value = if crate::agent_pet::is_custom_sound_file(name, slot) {
-                name.to_string()
-            } else {
-                String::new()
-            };
-        }
-        self.volume = if self.volume.is_finite() {
-            self.volume.clamp(0.0, 1.0)
-        } else {
-            AGENT_PET_DEFAULT_VOLUME
-        };
-    }
-
-    /// 是否在指定 Agent 里显示桌宠（不区分类型）。
-    pub fn enabled_for(&self, agent: &str) -> bool {
-        self.enabled && self.agents.iter().any(|item| item == agent)
-    }
-
-    /// 选中的是不是大肥鱼（完整用量挂件）。
-    pub fn is_whale_widget(&self) -> bool {
-        self.kind == AGENT_PET_KIND_WHALE_WIDGET
-    }
-
-    /// Codex 里是否显示简单桌宠（图库 / 自定义图片）；选了大肥鱼时为 false。
-    pub fn image_pet_active(&self) -> bool {
-        self.enabled_for("codex") && !self.is_whale_widget()
-    }
-
-    /// Codex 里是否显示大肥鱼；与简单桌宠互斥。
-    pub fn whale_widget_active(&self) -> bool {
-        self.enabled_for("codex") && self.is_whale_widget()
-    }
-
-    /// 已开启并选中大肥鱼的设置（迁移与测试用）。
-    pub fn whale_widget() -> Self {
-        Self {
-            enabled: true,
-            kind: AGENT_PET_KIND_WHALE_WIDGET.to_string(),
-            ..Self::default()
-        }
-    }
-}
-
-fn clamp_agent_pet_size(value: f64) -> u32 {
-    if !value.is_finite() {
-        return AGENT_PET_DEFAULT_SIZE;
-    }
-    value
-        .round()
-        .clamp(AGENT_PET_MIN_SIZE as f64, AGENT_PET_MAX_SIZE as f64) as u32
-}
-
-/// 旧版只有用量挂件开关：开着且还没有 `agentPet` 时，迁移成「桌宠已开启、类型为大肥鱼」，
-/// 让还停在旧版的用户升级后看到的仍是原来的鲸鱼挂件。已经有 `agentPet` 的用户保持现状。
-fn legacy_pet_widget_enabled(raw: &Map<String, Value>) -> bool {
-    !raw.contains_key("agentPet")
-        && raw.get(LEGACY_PET_WIDGET_KEY).and_then(Value::as_bool) == Some(true)
-}
-
-/// 把旧用量挂件开关迁移进原始设置对象，并删掉旧开关（余额配置保留）。
-fn migrate_legacy_pet_widget(raw: &mut Map<String, Value>) {
-    if legacy_pet_widget_enabled(raw) {
-        let settings = AgentPetSettings::whale_widget();
-        raw.insert(
-            "agentPet".to_string(),
-            serde_json::to_value(settings).unwrap_or_else(|_| Value::Object(Map::new())),
-        );
-    }
-    for key in LEGACY_PET_WIDGET_KEYS {
-        raw.remove(key);
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "mode", rename_all = "camelCase")]
@@ -1289,12 +1062,6 @@ pub struct BackendSettings {
     // 若默认开启等于替他们重新打开一个从没同意过的行为。要开请显式勾选。
     #[serde(rename = "codexAppForceChineseLocale", default)]
     pub codex_app_force_chinese_locale: bool,
-    #[serde(
-        rename = "codexAppTypingEffect",
-        default = "default_typing_effect",
-        deserialize_with = "deserialize_typing_effect"
-    )]
-    pub codex_app_typing_effect: String,
     #[serde(rename = "codexAppThreadIdBadge", default)]
     pub codex_app_thread_id_badge: bool,
     #[serde(rename = "codexAppConversationView", default)]
@@ -1344,99 +1111,8 @@ pub struct BackendSettings {
     pub codex_app_capacity_auto_retry: bool,
     #[serde(rename = "codexAppTurnRewind", default)]
     pub codex_app_turn_rewind: bool,
-    /// 大肥鱼（旧版鲸鱼挂件）的余额查询方式：`auto` / `custom` / `off`。
-    #[serde(
-        rename = "codexAppWhaleBalanceProtocol",
-        default = "default_whale_balance_protocol"
-    )]
-    pub codex_app_whale_balance_protocol: String,
-    #[serde(rename = "codexAppWhaleBalancePath", default)]
-    pub codex_app_whale_balance_path: String,
-    #[serde(rename = "codexAppWhaleBalanceField", default)]
-    pub codex_app_whale_balance_field: String,
-    #[serde(
-        rename = "codexAppWhaleBalanceCurrency",
-        default = "default_whale_balance_currency"
-    )]
-    pub codex_app_whale_balance_currency: String,
-    #[serde(
-        rename = "codexAppWhaleBalanceScale",
-        default = "default_whale_balance_scale"
-    )]
-    pub codex_app_whale_balance_scale: f64,
-    /// Agent 桌宠；旧的 `codexAppWhaleWidgetEnabled` 在读取时迁移到这里。
-    #[serde(rename = "agentPet", default)]
-    pub agent_pet: AgentPetSettings,
-    #[serde(rename = "codexAppStepwiseEnabled", default)]
-    pub codex_app_stepwise_enabled: bool,
-    #[serde(
-        rename = "codexAppStepwiseGenerationMode",
-        default = "default_stepwise_generation_mode",
-        deserialize_with = "deserialize_stepwise_generation_mode"
-    )]
-    pub codex_app_stepwise_generation_mode: String,
     #[serde(rename = "codexAppAnswerOutlineEnabled", default)]
     pub codex_app_answer_outline_enabled: bool,
-    #[serde(rename = "codexAppStepwiseDirectSend", default)]
-    pub codex_app_stepwise_direct_send: bool,
-    #[serde(rename = "codexAppStepwiseBaseUrl", default)]
-    pub codex_app_stepwise_base_url: String,
-    #[serde(rename = "codexAppStepwiseApiKey", default)]
-    pub codex_app_stepwise_api_key: String,
-    #[serde(
-        rename = "codexAppStepwiseApiKeyEnv",
-        default = "default_stepwise_api_key_env",
-        deserialize_with = "empty_as_default_stepwise_api_key_env"
-    )]
-    pub codex_app_stepwise_api_key_env: String,
-    #[serde(
-        rename = "codexAppStepwiseProtocol",
-        default = "default_stepwise_protocol",
-        deserialize_with = "deserialize_stepwise_protocol"
-    )]
-    pub codex_app_stepwise_protocol: String,
-    #[serde(rename = "codexAppStepwiseModel", default)]
-    pub codex_app_stepwise_model: String,
-    #[serde(
-        rename = "codexAppStepwiseMaxItems",
-        default = "default_stepwise_max_items",
-        deserialize_with = "deserialize_stepwise_max_items"
-    )]
-    pub codex_app_stepwise_max_items: u8,
-    #[serde(
-        rename = "codexAppStepwiseMaxInputChars",
-        default = "default_stepwise_max_input_chars",
-        deserialize_with = "deserialize_stepwise_max_input_chars"
-    )]
-    pub codex_app_stepwise_max_input_chars: u32,
-    #[serde(
-        rename = "codexAppStepwiseMaxOutputTokens",
-        default = "default_stepwise_max_output_tokens",
-        deserialize_with = "deserialize_stepwise_max_output_tokens"
-    )]
-    pub codex_app_stepwise_max_output_tokens: u32,
-    #[serde(
-        rename = "codexAppStepwiseTimeoutMs",
-        default = "default_stepwise_timeout_ms",
-        deserialize_with = "deserialize_stepwise_timeout_ms"
-    )]
-    pub codex_app_stepwise_timeout_ms: u64,
-    #[serde(rename = "codexAppImageOverlayEnabled", default)]
-    pub codex_app_image_overlay_enabled: bool,
-    #[serde(rename = "codexAppImageOverlayPath", default)]
-    pub codex_app_image_overlay_path: String,
-    #[serde(
-        rename = "codexAppImageOverlayOpacity",
-        default = "default_image_overlay_opacity",
-        deserialize_with = "deserialize_image_overlay_opacity"
-    )]
-    pub codex_app_image_overlay_opacity: u8,
-    #[serde(
-        rename = "codexAppImageOverlayFitMode",
-        default = "default_image_overlay_fit_mode",
-        deserialize_with = "deserialize_image_overlay_fit_mode"
-    )]
-    pub codex_app_image_overlay_fit_mode: String,
     #[serde(rename = "codexGoalsEnabled", default)]
     pub codex_goals_enabled: bool,
     /// 「工作位置：WSL」配置同步，默认关闭（#3235）。
@@ -1591,7 +1267,6 @@ impl Default for BackendSettings {
             codex_app_prompt_args: true,
             codex_app_slash_skills_bar: true,
             codex_app_force_chinese_locale: false,
-            codex_app_typing_effect: default_typing_effect(),
             codex_app_thread_id_badge: false,
             codex_app_conversation_view: false,
             codex_app_thread_scroll_restore: true,
@@ -1608,29 +1283,7 @@ impl Default for BackendSettings {
             manager_agent_focus: String::new(),
             codex_app_capacity_auto_retry: false,
             codex_app_turn_rewind: false,
-            codex_app_whale_balance_protocol: default_whale_balance_protocol(),
-            codex_app_whale_balance_path: String::new(),
-            codex_app_whale_balance_field: String::new(),
-            codex_app_whale_balance_currency: default_whale_balance_currency(),
-            codex_app_whale_balance_scale: default_whale_balance_scale(),
-            agent_pet: AgentPetSettings::default(),
-            codex_app_stepwise_enabled: false,
-            codex_app_stepwise_generation_mode: default_stepwise_generation_mode(),
             codex_app_answer_outline_enabled: false,
-            codex_app_stepwise_direct_send: false,
-            codex_app_stepwise_base_url: String::new(),
-            codex_app_stepwise_api_key: String::new(),
-            codex_app_stepwise_api_key_env: default_stepwise_api_key_env(),
-            codex_app_stepwise_protocol: default_stepwise_protocol(),
-            codex_app_stepwise_model: String::new(),
-            codex_app_stepwise_max_items: default_stepwise_max_items(),
-            codex_app_stepwise_max_input_chars: default_stepwise_max_input_chars(),
-            codex_app_stepwise_max_output_tokens: default_stepwise_max_output_tokens(),
-            codex_app_stepwise_timeout_ms: default_stepwise_timeout_ms(),
-            codex_app_image_overlay_enabled: false,
-            codex_app_image_overlay_path: String::new(),
-            codex_app_image_overlay_opacity: default_image_overlay_opacity(),
-            codex_app_image_overlay_fit_mode: default_image_overlay_fit_mode(),
             codex_goals_enabled: false,
             codex_wsl_sync: CodexWslSyncSettings::default(),
             relay_base_url: default_relay_base_url(),
@@ -1903,96 +1556,6 @@ impl BackendSettings {
     }
 }
 
-pub fn default_typing_effect() -> String {
-    "off".to_string()
-}
-
-pub fn normalize_typing_effect(value: &str) -> String {
-    match value {
-        "off" | "rainbow" | "fireworks" | "stars" => value.to_string(),
-        _ => default_typing_effect(),
-    }
-}
-
-pub fn default_stepwise_api_key_env() -> String {
-    "CODEX_STEPWISE_API_KEY".to_string()
-}
-
-pub fn default_stepwise_protocol() -> String {
-    "chat_completions".to_string()
-}
-
-pub fn normalize_stepwise_protocol(value: &str) -> String {
-    match value.trim() {
-        "chat_completions" | "responses" | "anthropic_messages" | "auto" => {
-            value.trim().to_string()
-        }
-        _ => default_stepwise_protocol(),
-    }
-}
-
-pub fn default_stepwise_generation_mode() -> String {
-    "auto".to_string()
-}
-
-pub fn normalize_stepwise_generation_mode(value: &str) -> String {
-    match value.trim() {
-        "manual" => "manual".to_string(),
-        _ => default_stepwise_generation_mode(),
-    }
-}
-
-pub fn default_stepwise_max_items() -> u8 {
-    4
-}
-
-pub fn default_stepwise_max_input_chars() -> u32 {
-    6000
-}
-
-pub fn default_stepwise_max_output_tokens() -> u32 {
-    500
-}
-
-pub fn default_stepwise_timeout_ms() -> u64 {
-    8000
-}
-
-fn default_image_overlay_opacity() -> u8 {
-    35
-}
-
-fn clamp_image_overlay_opacity(value: u8) -> u8 {
-    value.clamp(1, 100)
-}
-
-pub fn default_image_overlay_fit_mode() -> String {
-    "fit".to_string()
-}
-
-fn normalize_image_overlay_fit_mode(value: &str) -> String {
-    match value {
-        "fill" | "fit" | "stretch" | "tile" | "center" => value.to_string(),
-        _ => default_image_overlay_fit_mode(),
-    }
-}
-
-pub fn clamp_stepwise_max_items(value: u8) -> u8 {
-    value.min(6)
-}
-
-pub fn clamp_stepwise_max_input_chars(value: u32) -> u32 {
-    value.clamp(1000, 24000)
-}
-
-pub fn clamp_stepwise_max_output_tokens(value: u32) -> u32 {
-    value.clamp(100, 4000)
-}
-
-pub fn clamp_stepwise_timeout_ms(value: u64) -> u64 {
-    value.clamp(1000, 60000)
-}
-
 pub fn default_true() -> bool {
     true
 }
@@ -2007,18 +1570,6 @@ fn default_session_index_repair_enabled() -> bool {
 /// 「疑似有人在用」的默认策略：先不动，等空闲或用户手动触发。
 pub fn default_auto_takeover_when_active() -> String {
     crate::auto_takeover::ActivePolicy::Defer.as_str().to_string()
-}
-
-fn default_whale_balance_protocol() -> String {
-    "auto".to_string()
-}
-
-fn default_whale_balance_currency() -> String {
-    "USD".to_string()
-}
-
-fn default_whale_balance_scale() -> f64 {
-    1.0
 }
 
 pub fn default_relay_base_url() -> String {
@@ -2130,6 +1681,8 @@ pub const MIN_HELPER_MAX_REQUEST_BODY_MIB: u32 = 32;
 /// 请求体上限上限：helper 会整段缓冲请求体，再高内存开销不可控。
 pub const MAX_HELPER_MAX_REQUEST_BODY_MIB: u32 = 512;
 
+/// 桥接层和数据层拒绝未授权的用量查询时，指向同一处设置。
+pub const USAGE_HISTORY_PERMISSION_HINT: &str = "请在「Codex++ → 本地数据权限」开启「本机用量历史」";
 pub const USAGE_HISTORY_MAX_PRECISE_DAYS: u64 = 365;
 pub const USAGE_HISTORY_MIN_STORAGE_MIB: u32 = 64;
 pub const USAGE_HISTORY_MAX_STORAGE_MIB: u32 = 65_536;
@@ -2184,99 +1737,6 @@ pub fn is_default_single_profile(profiles: &[RelayProfile]) -> bool {
 
 pub fn default_aggregate_member_weight() -> u32 {
     1
-}
-
-pub fn empty_as_default_stepwise_api_key_env<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = Option::<String>::deserialize(deserializer)?;
-    Ok(value
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(default_stepwise_api_key_env))
-}
-
-fn deserialize_typing_effect<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = Value::deserialize(deserializer)?;
-    Ok(value
-        .as_str()
-        .map(normalize_typing_effect)
-        .unwrap_or_else(default_typing_effect))
-}
-
-fn deserialize_stepwise_protocol<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<String>::deserialize(deserializer)?
-        .map(|value| normalize_stepwise_protocol(&value))
-        .unwrap_or_else(default_stepwise_protocol))
-}
-
-fn deserialize_stepwise_generation_mode<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<String>::deserialize(deserializer)?
-        .map(|value| normalize_stepwise_generation_mode(&value))
-        .unwrap_or_else(default_stepwise_generation_mode))
-}
-
-fn deserialize_image_overlay_opacity<'de, D>(deserializer: D) -> Result<u8, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<u8>::deserialize(deserializer)?
-        .map(clamp_image_overlay_opacity)
-        .unwrap_or_else(default_image_overlay_opacity))
-}
-
-fn deserialize_image_overlay_fit_mode<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<String>::deserialize(deserializer)?
-        .map(|value| normalize_image_overlay_fit_mode(&value))
-        .unwrap_or_else(default_image_overlay_fit_mode))
-}
-
-fn deserialize_stepwise_max_items<'de, D>(deserializer: D) -> Result<u8, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<u8>::deserialize(deserializer)?
-        .map(clamp_stepwise_max_items)
-        .unwrap_or_else(default_stepwise_max_items))
-}
-
-fn deserialize_stepwise_max_input_chars<'de, D>(deserializer: D) -> Result<u32, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<u32>::deserialize(deserializer)?
-        .map(clamp_stepwise_max_input_chars)
-        .unwrap_or_else(default_stepwise_max_input_chars))
-}
-
-fn deserialize_stepwise_max_output_tokens<'de, D>(deserializer: D) -> Result<u32, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<u32>::deserialize(deserializer)?
-        .map(clamp_stepwise_max_output_tokens)
-        .unwrap_or_else(default_stepwise_max_output_tokens))
-}
-
-fn deserialize_stepwise_timeout_ms<'de, D>(deserializer: D) -> Result<u64, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<u64>::deserialize(deserializer)?
-        .map(clamp_stepwise_timeout_ms)
-        .unwrap_or_else(default_stepwise_timeout_ms))
 }
 
 // 兼容直接写入 JSON 对象的配置；保存时仍使用原有文本形态。
@@ -2654,14 +2114,6 @@ impl SettingsStore {
 
         let mut parsed = self.parse_contents(&contents)?;
         parsed.settings_revision = settings_revision(Some(contents.as_bytes()));
-        // 旧用量挂件开关迁移：只有文件里确实出现旧键时才多解析一遍。
-        if contents.contains(LEGACY_PET_WIDGET_KEY) {
-            if let Ok(Value::Object(raw)) = serde_json::from_str::<Value>(&contents) {
-                if legacy_pet_widget_enabled(&raw) {
-                    parsed.agent_pet = AgentPetSettings::whale_widget();
-                }
-            }
-        }
         if settings_normalize_depth() > 0 {
             // 外层已经在归一化了：这里再归一化就会递归回本函数。
             return Ok(parsed);
@@ -2820,8 +2272,6 @@ impl SettingsStore {
             .and_then(Value::as_array)
             .map(|items| items.len())
             .unwrap_or(0);
-        // 旧用量挂件开关迁移到 agentPet，并清掉旧挂件的全部键。
-        migrate_legacy_pet_widget(&mut raw);
         // 已移除的增强项不再接受更新；顺便清理旧版本留下的开关。
         for key in [
             "launchMode",
@@ -2882,11 +2332,6 @@ impl SettingsStore {
         raw.insert(
             "tools".to_string(),
             serde_json::to_value(&settings.tools).unwrap_or_else(|_| Value::Object(Map::new())),
-        );
-        raw.insert(
-            "agentPet".to_string(),
-            serde_json::to_value(&settings.agent_pet)
-                .unwrap_or_else(|_| Value::Object(Map::new())),
         );
         preserve_unknown_settings_fields(&mut raw, &original_raw)?;
         write_retention_fields(&mut raw, &settings.session_retention_policies)?;
@@ -3191,14 +2636,6 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
     {
         target.insert("uiLanguage".to_string(), Value::String(value.to_string()));
     }
-    if let Some(value @ ("off" | "rainbow" | "fireworks" | "stars")) =
-        source.get("codexAppTypingEffect").and_then(Value::as_str)
-    {
-        target.insert(
-            "codexAppTypingEffect".to_string(),
-            Value::String(value.to_string()),
-        );
-    }
     merge_bool_setting(target, source, "codexAppThreadIdBadge");
     merge_bool_setting(target, source, "codexAppConversationView");
     merge_bool_setting(target, source, "codexAppThreadScrollRestore");
@@ -3227,187 +2664,7 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
     }
     merge_bool_setting(target, source, "codexAppCapacityAutoRetry");
     merge_bool_setting(target, source, "codexAppTurnRewind");
-    if let Some(value @ ("auto" | "custom" | "off")) =
-        source.get("codexAppWhaleBalanceProtocol").and_then(Value::as_str)
-    {
-        target.insert(
-            "codexAppWhaleBalanceProtocol".to_string(),
-            Value::String(value.to_string()),
-        );
-    }
-    for key in [
-        "codexAppWhaleBalancePath",
-        "codexAppWhaleBalanceField",
-        "codexAppWhaleBalanceCurrency",
-    ] {
-        if let Some(value) = source.get(key).and_then(Value::as_str) {
-            target.insert(key.to_string(), Value::String(value.trim().to_string()));
-        }
-    }
-    if let Some(value) = source
-        .get("codexAppWhaleBalanceScale")
-        .and_then(Value::as_f64)
-        .filter(|value| value.is_finite() && *value > 0.0)
-    {
-        target.insert("codexAppWhaleBalanceScale".to_string(), Value::from(value));
-    }
-    if let Some(patch) = source.get("agentPet").and_then(Value::as_object) {
-        // 只合并补丁里出现的已知字段，再整体归一化写回。
-        let mut merged = target
-            .get("agentPet")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        for key in [
-            "enabled",
-            "kind",
-            "agents",
-            "image",
-            "customImageUrl",
-            "size",
-            "soundEnabled",
-            "soundSet",
-            "customSoundPress",
-            "customSoundRelease",
-            "volume",
-        ] {
-            if let Some(value) = patch.get(key) {
-                merged.insert(key.to_string(), value.clone());
-            }
-        }
-        let settings = AgentPetSettings::from_json_lenient(&Value::Object(merged));
-        target.insert(
-            "agentPet".to_string(),
-            serde_json::to_value(settings).unwrap_or_else(|_| Value::Object(Map::new())),
-        );
-    }
-    merge_bool_setting(target, source, "codexAppStepwiseEnabled");
-    if let Some(value) = source
-        .get("codexAppStepwiseGenerationMode")
-        .and_then(Value::as_str)
-    {
-        target.insert(
-            "codexAppStepwiseGenerationMode".to_string(),
-            Value::String(normalize_stepwise_generation_mode(value)),
-        );
-    }
     merge_bool_setting(target, source, "codexAppAnswerOutlineEnabled");
-    merge_bool_setting(target, source, "codexAppStepwiseDirectSend");
-    if let Some(value) = source
-        .get("codexAppStepwiseBaseUrl")
-        .and_then(Value::as_str)
-    {
-        target.insert(
-            "codexAppStepwiseBaseUrl".to_string(),
-            Value::String(value.trim().trim_end_matches('/').to_string()),
-        );
-    }
-    if let Some(value) = source.get("codexAppStepwiseApiKey").and_then(Value::as_str) {
-        target.insert(
-            "codexAppStepwiseApiKey".to_string(),
-            Value::String(value.trim().to_string()),
-        );
-    }
-    if let Some(value) = source
-        .get("codexAppStepwiseApiKeyEnv")
-        .and_then(Value::as_str)
-    {
-        target.insert(
-            "codexAppStepwiseApiKeyEnv".to_string(),
-            Value::String(if value.trim().is_empty() {
-                default_stepwise_api_key_env()
-            } else {
-                value.trim().to_string()
-            }),
-        );
-    }
-    if let Some(value) = source
-        .get("codexAppStepwiseProtocol")
-        .and_then(Value::as_str)
-    {
-        target.insert(
-            "codexAppStepwiseProtocol".to_string(),
-            Value::String(normalize_stepwise_protocol(value)),
-        );
-    }
-    if let Some(value) = source.get("codexAppStepwiseModel").and_then(Value::as_str) {
-        target.insert(
-            "codexAppStepwiseModel".to_string(),
-            Value::String(value.trim().to_string()),
-        );
-    }
-    if let Some(value) = source
-        .get("codexAppStepwiseMaxItems")
-        .and_then(Value::as_u64)
-        .and_then(|value| u8::try_from(value).ok())
-    {
-        target.insert(
-            "codexAppStepwiseMaxItems".to_string(),
-            Value::Number(serde_json::Number::from(clamp_stepwise_max_items(value))),
-        );
-    }
-    if let Some(value) = source
-        .get("codexAppStepwiseMaxInputChars")
-        .and_then(Value::as_u64)
-        .and_then(|value| u32::try_from(value).ok())
-    {
-        target.insert(
-            "codexAppStepwiseMaxInputChars".to_string(),
-            Value::Number(serde_json::Number::from(clamp_stepwise_max_input_chars(
-                value,
-            ))),
-        );
-    }
-    if let Some(value) = source
-        .get("codexAppStepwiseMaxOutputTokens")
-        .and_then(Value::as_u64)
-        .and_then(|value| u32::try_from(value).ok())
-    {
-        target.insert(
-            "codexAppStepwiseMaxOutputTokens".to_string(),
-            Value::Number(serde_json::Number::from(clamp_stepwise_max_output_tokens(
-                value,
-            ))),
-        );
-    }
-    if let Some(value) = source
-        .get("codexAppStepwiseTimeoutMs")
-        .and_then(Value::as_u64)
-    {
-        target.insert(
-            "codexAppStepwiseTimeoutMs".to_string(),
-            Value::Number(serde_json::Number::from(clamp_stepwise_timeout_ms(value))),
-        );
-    }
-    merge_bool_setting(target, source, "codexAppImageOverlayEnabled");
-    if let Some(value) = source
-        .get("codexAppImageOverlayPath")
-        .and_then(Value::as_str)
-    {
-        target.insert(
-            "codexAppImageOverlayPath".to_string(),
-            Value::String(value.to_string()),
-        );
-    }
-    if let Some(value) = source
-        .get("codexAppImageOverlayOpacity")
-        .and_then(Value::as_u64)
-        .and_then(|value| u8::try_from(value).ok())
-    {
-        target.insert(
-            "codexAppImageOverlayOpacity".to_string(),
-            Value::Number(serde_json::Number::from(clamp_image_overlay_opacity(value))),
-        );
-    }
-    if let Some(value) = source
-        .get("codexAppImageOverlayFitMode")
-        .and_then(Value::as_str)
-    {
-        target.insert(
-            "codexAppImageOverlayFitMode".to_string(),
-            Value::String(normalize_image_overlay_fit_mode(value)),
-        );
-    }
     if let Some(value) = source.get("codexGoalsEnabled").and_then(Value::as_bool) {
         target.insert("codexGoalsEnabled".to_string(), Value::Bool(value));
     }
@@ -3858,8 +3115,6 @@ fn preserve_unknown_settings_fields(
         "codexAppSessionShare",
         "computerUseGuardEnabled",
     ]
-    .into_iter()
-    .chain(LEGACY_PET_WIDGET_KEYS)
     {
         known[key] = Value::Null;
     }
@@ -3875,26 +3130,6 @@ fn normalize_settings_config_sections(mut settings: BackendSettings) -> BackendS
         USAGE_HISTORY_MAX_STORAGE_MIB,
     );
     settings.dictation.normalize();
-    settings.agent_pet.normalize();
-    settings.codex_app_whale_balance_protocol =
-        match settings.codex_app_whale_balance_protocol.trim() {
-            "custom" => "custom",
-            "off" => "off",
-            _ => "auto",
-        }
-        .to_string();
-    settings.codex_app_whale_balance_path = settings.codex_app_whale_balance_path.trim().to_string();
-    settings.codex_app_whale_balance_field = settings.codex_app_whale_balance_field.trim().to_string();
-    settings.codex_app_whale_balance_currency = settings
-        .codex_app_whale_balance_currency
-        .trim()
-        .to_ascii_uppercase();
-    if !settings.codex_app_whale_balance_scale.is_finite()
-        || settings.codex_app_whale_balance_scale <= 0.0
-    {
-        settings.codex_app_whale_balance_scale = default_whale_balance_scale();
-    }
-    settings.codex_app_typing_effect = normalize_typing_effect(&settings.codex_app_typing_effect);
     settings.ccs_db_path = settings.ccs_db_path.trim().to_string();
     settings.ccs_import_sources.retain(|id, _| settings.relay_profiles.iter().any(|profile| &profile.id == id));
     let (common, extracted_context) =
@@ -3913,35 +3148,6 @@ fn normalize_settings_config_sections(mut settings: BackendSettings) -> BackendS
             *profile = normalized;
         }
     }
-    settings.codex_app_image_overlay_opacity =
-        clamp_image_overlay_opacity(settings.codex_app_image_overlay_opacity);
-    settings.codex_app_image_overlay_fit_mode =
-        normalize_image_overlay_fit_mode(&settings.codex_app_image_overlay_fit_mode);
-    settings.codex_app_stepwise_base_url = settings
-        .codex_app_stepwise_base_url
-        .trim()
-        .trim_end_matches('/')
-        .to_string();
-    settings.codex_app_stepwise_api_key = settings.codex_app_stepwise_api_key.trim().to_string();
-    settings.codex_app_stepwise_api_key_env =
-        if settings.codex_app_stepwise_api_key_env.trim().is_empty() {
-            default_stepwise_api_key_env()
-        } else {
-            settings.codex_app_stepwise_api_key_env.trim().to_string()
-        };
-    settings.codex_app_stepwise_protocol =
-        normalize_stepwise_protocol(&settings.codex_app_stepwise_protocol);
-    settings.codex_app_stepwise_generation_mode =
-        normalize_stepwise_generation_mode(&settings.codex_app_stepwise_generation_mode);
-    settings.codex_app_stepwise_model = settings.codex_app_stepwise_model.trim().to_string();
-    settings.codex_app_stepwise_max_items =
-        clamp_stepwise_max_items(settings.codex_app_stepwise_max_items);
-    settings.codex_app_stepwise_max_input_chars =
-        clamp_stepwise_max_input_chars(settings.codex_app_stepwise_max_input_chars);
-    settings.codex_app_stepwise_max_output_tokens =
-        clamp_stepwise_max_output_tokens(settings.codex_app_stepwise_max_output_tokens);
-    settings.codex_app_stepwise_timeout_ms =
-        clamp_stepwise_timeout_ms(settings.codex_app_stepwise_timeout_ms);
     settings.protocol_proxy_auto_retry_max_attempts =
         clamp_protocol_proxy_auto_retry_max_attempts(settings.protocol_proxy_auto_retry_max_attempts);
     settings.protocol_proxy_auto_retry_interval_seconds =
@@ -4334,53 +3540,12 @@ mod tests {
         assert_eq!(settings.relay_profiles[0].relay_mode, RelayMode::Official);
         assert!(settings.relay_common_config_contents.is_empty());
         assert_eq!(settings.relay_test_model, default_relay_test_model());
-        assert!(!settings.codex_app_stepwise_enabled);
-        assert_eq!(settings.codex_app_stepwise_generation_mode, "auto");
         assert!(!settings.codex_app_answer_outline_enabled);
-        assert!(!settings.codex_app_stepwise_direct_send);
-        assert!(settings.codex_app_stepwise_base_url.is_empty());
-        assert!(settings.codex_app_stepwise_api_key.is_empty());
-        assert_eq!(
-            settings.codex_app_stepwise_api_key_env,
-            "CODEX_STEPWISE_API_KEY"
-        );
-        assert_eq!(settings.codex_app_stepwise_protocol, "chat_completions");
-        assert!(settings.codex_app_stepwise_model.is_empty());
-        assert_eq!(settings.codex_app_stepwise_max_items, 4);
-        assert_eq!(settings.codex_app_stepwise_max_input_chars, 6000);
-        assert_eq!(settings.codex_app_stepwise_max_output_tokens, 500);
-        assert_eq!(settings.codex_app_stepwise_timeout_ms, 8000);
     }
 
     #[test]
-    fn settings_deserialize_normalizes_stepwise_protocol_and_supports_legacy_missing_field() {
+    fn settings_deserialize_defaults_answer_outline() {
         let defaults: BackendSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(defaults.codex_app_stepwise_protocol, "chat_completions");
-
-        for protocol in [
-            "chat_completions",
-            "responses",
-            "anthropic_messages",
-            "auto",
-        ] {
-            let settings: BackendSettings = serde_json::from_value(json!({
-                "codexAppStepwiseProtocol": format!(" {protocol} ")
-            }))
-            .unwrap();
-            assert_eq!(settings.codex_app_stepwise_protocol, protocol);
-        }
-
-        let invalid: BackendSettings = serde_json::from_value(json!({
-            "codexAppStepwiseProtocol": "unsupported"
-        }))
-        .unwrap();
-        assert_eq!(invalid.codex_app_stepwise_protocol, "chat_completions");
-    }
-
-    #[test]
-    fn settings_deserialize_defaults_stepwise_ui_settings() {
-        let defaults: BackendSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(defaults.codex_app_stepwise_generation_mode, "auto");
         assert!(!defaults.codex_app_answer_outline_enabled);
 
         let explicitly_enabled: BackendSettings = serde_json::from_value(json!({
@@ -4388,21 +3553,6 @@ mod tests {
         }))
         .unwrap();
         assert!(explicitly_enabled.codex_app_answer_outline_enabled);
-    }
-
-    #[test]
-    fn settings_deserialize_normalizes_stepwise_generation_mode() {
-        let manual: BackendSettings = serde_json::from_value(json!({
-            "codexAppStepwiseGenerationMode": " manual "
-        }))
-        .unwrap();
-        assert_eq!(manual.codex_app_stepwise_generation_mode, "manual");
-
-        let invalid: BackendSettings = serde_json::from_value(json!({
-            "codexAppStepwiseGenerationMode": "unsupported"
-        }))
-        .unwrap();
-        assert_eq!(invalid.codex_app_stepwise_generation_mode, "auto");
     }
 
     /// issue #2846：老 settings.json 没有 sessionIndexRepairEnabled 字段，
@@ -5023,7 +4173,7 @@ experimental_bearer_token = "sk-existing""#
         fs::write(&path, original).unwrap();
         let store = SettingsStore::new(path.clone());
         let mut settings = store.load().unwrap();
-        settings.codex_app_image_overlay_path = "\\".repeat(MAX_SETTINGS_FILE_BYTES / 2);
+        settings.codex_app_path = "\\".repeat(MAX_SETTINGS_FILE_BYTES / 2);
 
         assert!(
             store
@@ -5035,7 +4185,7 @@ experimental_bearer_token = "sk-existing""#
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
         let error = store
             .update(json!({
-                "codexAppImageOverlayPath": settings.codex_app_image_overlay_path,
+                "codexAppPath": settings.codex_app_path,
             }))
             .unwrap_err();
         assert!(error.to_string().contains("16 MiB"));
@@ -5218,42 +4368,6 @@ experimental_bearer_token = "sk-existing""#
             loaded.relay_profiles[0].model_routes[0].target_relay_id,
             "target"
         );
-    }
-
-    #[test]
-    fn settings_store_persists_and_normalizes_stepwise_protocol_and_generation_mode() {
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-
-        let updated = store
-            .update(json!({
-                "codexAppStepwiseProtocol": "responses",
-                "codexAppStepwiseGenerationMode": " manual "
-            }))
-            .unwrap();
-        assert_eq!(updated.codex_app_stepwise_protocol, "responses");
-        assert_eq!(
-            store.load().unwrap().codex_app_stepwise_protocol,
-            "responses"
-        );
-        assert_eq!(updated.codex_app_stepwise_generation_mode, "manual");
-        assert_eq!(
-            store.load().unwrap().codex_app_stepwise_generation_mode,
-            "manual"
-        );
-
-        let invalid = store
-            .update(json!({
-                "codexAppStepwiseProtocol": "not-a-protocol",
-                "codexAppStepwiseGenerationMode": "not-a-mode"
-            }))
-            .unwrap();
-        assert_eq!(invalid.codex_app_stepwise_protocol, "chat_completions");
-        assert_eq!(invalid.codex_app_stepwise_generation_mode, "auto");
-        let saved: Value =
-            serde_json::from_str(&std::fs::read_to_string(store.path).unwrap()).unwrap();
-        assert_eq!(saved["codexAppStepwiseProtocol"], "chat_completions");
-        assert_eq!(saved["codexAppStepwiseGenerationMode"], "auto");
     }
 
     #[test]
@@ -5450,87 +4564,6 @@ experimental_bearer_token = "sk-existing""#
                 "--enable-gpu".to_string(),
             ]
         );
-        assert_eq!(store.load().unwrap(), updated);
-    }
-
-    #[test]
-    fn settings_store_update_persists_image_overlay_settings() {
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-
-        let updated = store
-            .update(json!({
-                "codexAppImageOverlayEnabled": true,
-                "codexAppImageOverlayPath": "C:\\Users\\me\\Pictures\\overlay.png",
-                "codexAppImageOverlayOpacity": 42,
-                "codexAppImageOverlayFitMode": "fill"
-            }))
-            .unwrap();
-
-        assert!(updated.codex_app_image_overlay_enabled);
-        assert_eq!(
-            updated.codex_app_image_overlay_path,
-            r"C:\Users\me\Pictures\overlay.png"
-        );
-        assert_eq!(updated.codex_app_image_overlay_opacity, 42);
-        assert_eq!(updated.codex_app_image_overlay_fit_mode, "fill");
-        assert_eq!(store.load().unwrap(), updated);
-    }
-
-    #[test]
-    fn settings_store_defaults_invalid_image_overlay_fit_mode_to_fit() {
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-
-        let updated = store
-            .update(json!({
-                "codexAppImageOverlayFitMode": "unknown"
-            }))
-            .unwrap();
-
-        assert_eq!(updated.codex_app_image_overlay_fit_mode, "fit");
-    }
-
-    #[test]
-    fn settings_store_update_persists_stepwise_settings() {
-        let dir = temp_dir();
-        let store = SettingsStore::new(dir.join("settings.json"));
-
-        let updated = store
-            .update(json!({
-                "codexAppStepwiseEnabled": true,
-                "codexAppStepwiseGenerationMode": "manual",
-                "codexAppAnswerOutlineEnabled": false,
-                "codexAppStepwiseDirectSend": true,
-                "codexAppStepwiseBaseUrl": "https://api.example.test/v1/",
-                "codexAppStepwiseApiKey": " sk-stepwise ",
-                "codexAppStepwiseApiKeyEnv": "",
-                "codexAppStepwiseModel": " stepwise-mini ",
-                "codexAppStepwiseMaxItems": 12,
-                "codexAppStepwiseMaxInputChars": 25000,
-                "codexAppStepwiseMaxOutputTokens": 50,
-                "codexAppStepwiseTimeoutMs": 70000
-            }))
-            .unwrap();
-
-        assert!(updated.codex_app_stepwise_enabled);
-        assert_eq!(updated.codex_app_stepwise_generation_mode, "manual");
-        assert!(!updated.codex_app_answer_outline_enabled);
-        assert!(updated.codex_app_stepwise_direct_send);
-        assert_eq!(
-            updated.codex_app_stepwise_base_url,
-            "https://api.example.test/v1"
-        );
-        assert_eq!(updated.codex_app_stepwise_api_key, "sk-stepwise");
-        assert_eq!(
-            updated.codex_app_stepwise_api_key_env,
-            default_stepwise_api_key_env()
-        );
-        assert_eq!(updated.codex_app_stepwise_model, "stepwise-mini");
-        assert_eq!(updated.codex_app_stepwise_max_items, 6);
-        assert_eq!(updated.codex_app_stepwise_max_input_chars, 24000);
-        assert_eq!(updated.codex_app_stepwise_max_output_tokens, 100);
-        assert_eq!(updated.codex_app_stepwise_timeout_ms, 60000);
         assert_eq!(store.load().unwrap(), updated);
     }
 
@@ -5812,6 +4845,15 @@ experimental_bearer_token = "sk-existing""#
         let path = dir.path().join("settings.json");
         let store = SettingsStore::new(path.clone());
         let legacy = json!({
+            "agentPet": {"enabled": true},
+            "codexAppWhaleWidgetEnabled": true,
+            "codexAppWhaleBalanceProtocol": "custom",
+            "codexAppTypingEffect": "rainbow",
+            "codexAppImageOverlayEnabled": true,
+            "codexAppImageOverlayPath": "/old/background.png",
+            "codexAppStepwiseEnabled": true,
+            "codexAppStepwiseApiKey": "test-only-token",
+            "codexAppStepwiseDirectSend": true,
             "claudeDesktopLocal": {"enabled": true},
             "claudeAppAutoTakeover": true,
             "claudeAppExtensions": true,

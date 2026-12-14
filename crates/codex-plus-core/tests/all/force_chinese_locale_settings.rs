@@ -19,7 +19,7 @@ fn old_settings() -> Value {
         "codexAppZedRemoteOpen": true, "zedRemoteOpenStrategy": "addToFocusedWorkspace",
         "zedRemoteProjectRegistryEnabled": true, "zedRemoteSyncToZedSettings": true,
         "codexAppUpstreamWorktreeCreate": true, "codexAppNativeMenuPlacement": true,
-        "codexAppStepwiseEnabled": true, "dictation": {"enabled": true},
+        "codexAppAnswerOutlineEnabled": true, "dictation": {"enabled": true},
         "preservedUnknownSetting": "keep",
     })
 }
@@ -32,7 +32,7 @@ fn retired_features_are_ignored_when_loading_old_settings() {
         assert!(serialized.get(*key).is_none(), "{key}");
     }
     assert!(settings.codex_app_native_menu_placement);
-    assert!(settings.codex_app_stepwise_enabled);
+    assert!(settings.codex_app_answer_outline_enabled);
     assert!(settings.dictation.enabled);
 }
 
@@ -49,7 +49,7 @@ fn updates_discard_retired_fields_and_preserve_other_settings() {
     }
     assert_eq!(raw["preservedUnknownSetting"], "keep");
     assert!(updated.codex_app_native_menu_placement);
-    assert!(updated.codex_app_stepwise_enabled);
+    assert!(updated.codex_app_answer_outline_enabled);
     assert!(updated.dictation.enabled);
 }
 

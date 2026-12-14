@@ -465,21 +465,15 @@
   const codexPlusSidebarNavId = "codex-plus-sidebar-nav";
   const codexPlusPageClass = "codex-plus-page-overlay";
   // 新版 Codex 在最左侧多出一条导航图标栏（navigation rail）。
-  // 图标栏提供 Codex++ 主页、任务面板和拓展三个入口。
-  // 三者各自是一个独立页面，不再作为弹窗里的二级 tab。
+  // Lite 的导航图标栏只保留 Codex++，供应商入口在其页面内。
   const codexPlusRailNavId = "codex-plus-rail-nav";
-  const codexPlusRailExtensionsId = "codex-plus-rail-extensions";
   // 「供应商」：在 Codex 里直接增删改切 Codex 的供应商（43-provider-page.js）。
   const codexPlusRailProviderId = "codex-plus-rail-provider";
-  // 「任务面板」：记下要做什么、看清每件事到了哪一步（47-task-board-page.js）。
-  const codexPlusRailTasksId = "codex-plus-rail-tasks";
   const codexPlusRailPluginMarketId = "codex-plus-rail-plugin-market";
   const codexPlusSidebarPluginMarketId = "codex-plus-sidebar-plugin-market";
   const codexPlusRailSelector = "nav[data-app-navigation-rail]";
   const codexPlusRailDestinationSelector = "[data-sidebar-destination]";
-  const codexPlusExtensionsTab = "extensions";
   const codexPlusProviderTab = "provider";
-  const codexPlusTaskBoardTab = "task-board";
   // Codex 的界面缩放是给内层布局节点设 CSS zoom，不是改 documentElement。
   // 我们的 overlay 挂在 body 下、落在那棵缩放子树之外，只能自己读这个变量跟随。
   const codexPlusWindowZoomVar = "--codex-window-zoom";
@@ -863,9 +857,7 @@
       "#codex-plus-menu",
       typeof codexPlusSidebarNavId === "string" ? `#${codexPlusSidebarNavId}` : null,
       typeof codexPlusRailNavId === "string" ? `#${codexPlusRailNavId}` : null,
-      typeof codexPlusRailExtensionsId === "string" ? `#${codexPlusRailExtensionsId}` : null,
       typeof codexPlusRailProviderId === "string" ? `#${codexPlusRailProviderId}` : null,
-      typeof codexPlusRailTasksId === "string" ? `#${codexPlusRailTasksId}` : null,
       typeof capacityAutoRetryChipId === "string" ? `#${capacityAutoRetryChipId}` : null,
     ].filter(Boolean).join(", ");
     document.querySelectorAll(selector).forEach((node) => {

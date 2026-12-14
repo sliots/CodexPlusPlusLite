@@ -1,6 +1,6 @@
 
   function stripOwnUi(clone) {
-    clone.querySelectorAll?.(`[${ROOT_ATTR}], [${PAYLOAD_ATTR}]`).forEach((item) => item.remove());
+    clone.querySelectorAll?.(`[${ROOT_ATTR}]`).forEach((item) => item.remove());
     return clone;
   }
 

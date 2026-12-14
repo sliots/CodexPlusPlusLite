@@ -38,19 +38,19 @@ test("old backend switches cannot enable retired features", () => {
       codexAppDreamSkinEnabled: true, codexAppDreamSkinPaused: false,
       codexAppDreamSkinThemeConfig: {}, codexAppDreamSkinImagePath: "unused",
       codexAppPetRealMouseLook: true, codexAppActivityOverlayRight: true,
-      codexAppNativeMenuPlacement: false, codexAppStepwiseEnabled: true,
+      codexAppNativeMenuPlacement: false, codexAppStepwiseEnabled: true, codexAppAnswerOutlineEnabled: true,
     },
   });
   vm.runInContext(`${style.slice(begin, end)}\nglobalThis.result = codexPlusSettings();`, context);
   for (const key of [
     "zedRemoteOpen", "upstreamWorktreeCreate", "nativeMenuTranslation", "sessionShare",
-    "petRealMouseLook", "activityOverlayRight",
+    "petRealMouseLook", "activityOverlayRight", "stepwise", "stepwiseDirectSend",
     "dreamSkinEnabled", "dreamSkinPaused", "dreamSkinThemeConfig", "dreamSkinImagePath",
   ]) {
     assert.equal(Object.hasOwn(context.result, key), false, key);
   }
   assert.equal(context.result.nativeMenuPlacement, false, "menu placement keeps its independent mapping");
-  assert.equal(context.result.stepwise, true, "Stepwise remains available");
+  assert.equal(context.result.answerOutline, true);
 });
 
 function installForceChinese(fixture) {
@@ -364,3 +364,57 @@ function forceChineseContext({ enabled = true, managed = null, current = "en-US"
   };
 }
 
+
+test("Lite clears old rail buttons, their tooltip and open page without touching native or local entries", () => {
+  const install = source.match(/^  function installCodexPlusRailNavigation\(\) \{[^]*?^  \}/m)[0];
+  const valid = source.match(/^  function isCodexPlusPageEntry\(entry\) \{[^]*?^  \}/m)[0];
+  const nav = "codex-plus-rail-nav";
+  const extensions = "codex-plus-rail-extensions";
+  const tasks = "codex-plus-rail-tasks";
+  const peek = "codex-plus-rail-peek";
+  const nodes = new Map();
+  const added = [];
+  let active = "extensions";
+  let tooltip = "拓展";
+  const rail = {
+    dataset: {},
+    addEventListener() {},
+    insertBefore(node) { nodes.set(node.id, node); },
+  };
+  for (const id of [extensions, tasks, peek, "native-plugins", "local-page"]) {
+    nodes.set(id, { dataset: { railId: extensions }, remove: () => nodes.delete(id) });
+  }
+  const mount = vm.runInNewContext(`${valid}\n${install}\ninstallCodexPlusRailNavigation`, {
+    document: {
+      querySelector: () => rail,
+      querySelectorAll: () => [],
+      getElementById: (id) => nodes.get(id),
+    },
+    codexPlusMenuId: "menu", codexPlusRailNavId: nav, codexPlusRailPeekId: peek,
+    codexPlusRailProviderId: "provider", codexPlusRailSelector: "nav",
+    codexPlusRailPrimaryAnchor: () => null,
+    codexPlusRailTemplateButton: () => null,
+    codexPlusNavEntryReusable: () => true,
+    codexPlusPageIcons: () => ({ home: "home" }),
+    codexPlusActiveEntry: () => active,
+    openCodexPlusPage() {},
+    closeCodexPlusPage() { active = null; },
+    hideCodexPlusRailTooltip() { tooltip = null; },
+    hideCodexPlusRailPeek() { nodes.delete(peek); },
+    installCodexPlusNavPeek() {},
+    refreshCodexPlusPagePosition() {},
+    createCodexPlusRailButton({ id, label }) {
+      added.push(label);
+      return { id, parentElement: rail, querySelector: () => null };
+    },
+  });
+  assert.equal(mount(), true);
+  assert.equal(tooltip, null);
+  assert.equal(active, null);
+  active = "ext:demo";
+  nodes.set(tasks, { remove: () => nodes.delete(tasks) });
+  assert.equal(mount(), true);
+  assert.equal(active, "ext:demo");
+  assert.deepEqual(added, ["Codex++"]);
+  assert.deepEqual([...nodes.keys()], ["native-plugins", "local-page", nav]);
+});

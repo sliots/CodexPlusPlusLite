@@ -8,7 +8,6 @@ use anyhow::Context;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::script_market::MarketScript;
 
 pub const BOOTSTRAP_SCRIPT: &str = include_str!("../../../assets/inject/user-scripts-bootstrap.js");
 const RUNTIME_SCRIPT: &str = include_str!("../../../assets/inject/user-scripts-runtime.js");
@@ -293,23 +292,8 @@ impl UserScriptManager {
         self
     }
 
-    /// 原来的内置桌宠改成了官方拓展包「Agent 桌宠」：第一次见到它时，把设置里的 `agentPet` 与
-    /// `codexAppWhaleBalance*` 换算成它的配置，启停也照原来的开关。已经迁移过（配置或开关里有它）就不再动。
-    pub fn migrate_bundled_agent_pet(&self, settings: &crate::settings::BackendSettings) -> anyhow::Result<bool> {
-        self.migrate_bundled(
-            crate::bundled_extensions::AGENT_PET_KEY,
-            crate::bundled_extensions::agent_pet_config_from_settings(settings),
-            settings.agent_pet.enabled_for("codex"),
-        )
-    }
-
-    /// 原来的打字特效、背景图、请求状态条也改成了官方拓展包：第一次见到时按旧设置写入配置与启停，迁移过就不再动。
-    /// （官方「用量状态栏」已下架，不再写入迁移状态。）
+    /// 仅迁移仍随 Lite 发布的官方拓展。
     pub fn migrate_bundled_builtins(&self, settings: &crate::settings::BackendSettings) -> anyhow::Result<()> {
-        let (config, enabled) = crate::bundled_extensions::typing_effects_migration(settings);
-        self.migrate_bundled(crate::bundled_extensions::TYPING_EFFECTS_KEY, config, enabled)?;
-        let (config, enabled) = crate::bundled_extensions::image_overlay_migration(settings);
-        self.migrate_bundled(crate::bundled_extensions::IMAGE_OVERLAY_KEY, config, enabled)?;
         let (config, enabled) = crate::bundled_extensions::proxy_request_status_migration(settings);
         self.migrate_bundled(crate::bundled_extensions::PROXY_REQUEST_STATUS_KEY, config, enabled)?;
         Ok(())
@@ -591,30 +575,6 @@ impl UserScriptManager {
         Ok(config)
     }
 
-    pub fn user_script_path_for_market_id(&self, id: &str) -> PathBuf {
-        self.user_dir.join(market_script_filename(id))
-    }
-
-    pub fn record_market_install(&self, script: &MarketScript) -> anyhow::Result<UserScriptConfig> {
-        let _guard = self.lock_for_update()?;
-        let mut config = self.load_config_for_update()?;
-        let key = format!("user:{}", market_script_filename(&script.id));
-        config.scripts.entry(key.clone()).or_insert(true);
-        config.market.insert(
-            key,
-            MarketScriptInstall {
-                id: script.id.clone(),
-                name: script.name.clone(),
-                version: script.version.clone(),
-                script_url: script.script_url.clone(),
-                homepage: script.homepage.clone(),
-                installed_at: current_unix_timestamp_string(),
-            },
-        );
-        self.save_config_unlocked(&config)?;
-        Ok(config)
-    }
-
     /// 启用中、清单无误的拓展包声明的 Codex 钩子，附带拓展 id。全局关闭时为空。
     pub fn enabled_extension_hooks(&self) -> anyhow::Result<Vec<(String, ExtensionHook)>> {
         let config = self.load_config();
@@ -739,20 +699,11 @@ impl UserScriptManager {
         Ok(())
     }
 
-    /// 拓展的设置页 / 管理器面板经 `codexPlusManager.call(route, payload)` 调数据路由：
-    /// 只认 [`EXTENSION_PAGE_ROUTES`] 里的、且这个拓展在清单 `permissions.routes` 里声明过的。
-    pub async fn extension_page_route(&self, key: &str, route: &str, payload: &Value) -> anyhow::Result<Value> {
-        if !EXTENSION_PAGE_ROUTES.contains(&route) {
-            anyhow::bail!("设置页不能调用路由 {route}");
-        }
-        let package = self.extension_package(key)?;
-        if !package.routes.iter().any(|item| item == route) {
-            anyhow::bail!("拓展没有在清单 permissions.routes 里声明 {route}");
-        }
-        crate::agent_pet::route(route, payload, &crate::agent_pet::default_cache_dir(), &crate::agent_pet::default_custom_dir())
-            .await
-            .with_context(|| format!("设置页不能调用路由 {route}"))
+    /// 保留本地拓展面板的 call 协议。Lite 没有可供设置页调用的专用数据路由。
+    pub async fn extension_page_route(&self, _key: &str, route: &str, _payload: &Value) -> anyhow::Result<Value> {
+        anyhow::bail!("设置页不能调用路由 {route}")
     }
+
     /// 拓展包 `assets/` 里的资源（data URL），给管理器面板的 `codexPlusManager.asset(path)`。
     pub fn extension_asset(&self, key: &str, path: &str) -> anyhow::Result<String> {
         self.extension_asset_for(key, path, true)
@@ -1088,7 +1039,7 @@ impl UserScriptManager {
 
     /// 写入（或覆盖）一个用户拓展包：`user_dir/<id>/` 下的文件加生成的 `codexpp.json`。
     ///
-    /// 供「对话造拓展」使用，所以校验从严：只能写 user 目录、只能写包内相对路径、
+    /// 只允许写入 user 目录中的包内相对路径，
     /// 同名目录必须是同 id 的拓展包（不会接管别的目录）、单文件与总量有上限。
     /// 清单最后写，写入中途失败时旧清单仍在。不删除包里已有的其他文件。
     /// 返回脚本 key 与清单校验结果（`error` 非空表示包写好了但不会被加载）。
@@ -1260,7 +1211,7 @@ impl UserScriptManager {
             manifest["providers"] = providers.clone();
         }
         for (key, item) in &write.extra {
-            if matches!(key.as_str(), "skills" | "agents" | "mcpServers" | "instructions" | "schedules" | "prompts" | "resources" | "manager" | "preload" | "launch" | "replaces" | "instances" | "dsh") {
+            if matches!(key.as_str(), "skills" | "agents" | "mcpServers" | "instructions" | "schedules" | "prompts" | "resources" | "manager" | "preload" | "launch" | "replaces" | "instances") {
                 manifest[key.as_str()] = item.clone();
             }
         }
@@ -1381,20 +1332,6 @@ impl UserScriptManager {
         })
     }
 
-    /// 声明了 `dsh` 的拓展包：(脚本 key, 拓展 id, dsh 插件目录, 是否启用, 版本)。不合法的包跳过。
-    pub fn extension_dsh_plugins(&self) -> anyhow::Result<Vec<(String, String, PathBuf, bool, String)>> {
-        let config = self.load_config();
-        Ok(self
-            .scan_script_files(&config)?
-            .into_iter()
-            .filter_map(|script| {
-                let package = script.package.as_ref().filter(|package| package.error.is_none())?;
-                let root = package.dsh.clone()?;
-                Some((script.key.clone(), package.id.clone(), root, config.enabled && script.enabled, package.version.clone()))
-            })
-            .collect())
-    }
-
     /// 内置拓展的停用 / 顶替状态：`{ disabled: [id], replacedBy: { id: 拓展 key } }`。
     /// `disabled` 只含没有设置字段、在用户脚本配置里停用的项；有设置字段的由功能自己读设置判断，
     /// 页面上切设置立刻生效，不必等注入包重发。
@@ -1428,7 +1365,7 @@ impl UserScriptManager {
         Ok(json!({ "disabled": disabled, "replacedBy": replaced_by }))
     }
 
-    /// 内置拓展是否在用（没被停用、也没被启用的拓展包顶替）。给不在页面里跑的内置功能用，例如启动器驱动的桌宠跟随鼠标；
+    /// 内置拓展是否在用（没被停用、也没被启用的拓展包顶替）。供页面外的内置功能使用。
     /// 读不到配置时按启用算，和页面侧「不在停用集合里就算启用」一致。
     pub fn builtin_extension_active(&self, id: &str) -> bool {
         let Ok(state) = self.builtin_extension_state() else {
@@ -1708,6 +1645,13 @@ impl UserScriptManager {
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|path| {
+                // 与原版共用配置目录，旧包留在磁盘上，但绝不进入清单或运行时。
+                // 只限制 bundled 来源，同名的用户拓展仍可独立安装。
+                if source == crate::bundled_extensions::BUNDLED_SOURCE
+                    && path.file_name().and_then(|name| name.to_str()) != Some(crate::bundled_extensions::PROXY_REQUEST_STATUS_DIR)
+                {
+                    return false;
+                }
                 let is_js = path.extension().and_then(|value| value.to_str()) == Some("js");
                 if path.is_dir() {
                     !is_js && path.join(EXTENSION_MANIFEST_FILE).is_file()
@@ -1822,8 +1766,6 @@ struct ExtensionPackage {
     codex: crate::extension_codex::ExtensionCodexAssets,
     /// 顶替的内置拓展 id（codexpp.json 的 `replaces`）：本拓展启用时，这些内置拓展让位。
     replaces: Vec<String>,
-    /// 包内按 dsh 插件写法写的插件目录（codexpp.json 的 `dsh`）：启用时由 dsh 兼容宿主运行。
-    dsh: Option<PathBuf>,
     /// 管理器里的拓展面板（codexpp.json 的 `manager`）：包内 HTML 文件、标题、侧栏入口、顶替的管理器页面、可读的数据。
     manager_page: Option<ExtensionManagerPage>,
     /// 拓展自己的设置页（codexpp.json 的 `settings.page`）：管理器里「设置」打开它，代替通用配置表单。
@@ -1964,7 +1906,7 @@ pub(crate) fn default_user_script_manager_for_settings(settings_path: PathBuf) -
     let manager = UserScriptManager::new(builtin_dir, config_dir.join("user_scripts"), config_dir.join("user_scripts.json"))
         .with_settings_path(settings_path.clone())
         .with_bundled_dir(bundled_dir.clone());
-    // 每个进程第一次用到时写出官方拓展包、迁移旧的内置桌宠 / 打字特效 / 背景图 / 用量状态栏 / 请求状态条设置；失败只记日志，不影响别的拓展。
+    // 每个进程首次使用时写出 Lite 自带包并迁移请求状态条设置。失败只记日志，不影响其他拓展。
     static BUNDLED_READY: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     BUNDLED_READY.get_or_init(|| {
         if let Err(error) = crate::bundled_extensions::materialize(&bundled_dir) {
@@ -1974,12 +1916,6 @@ pub(crate) fn default_user_script_manager_for_settings(settings_path: PathBuf) -
             );
         }
         let settings = crate::settings::SettingsStore::new(settings_path).load().unwrap_or_default();
-        if let Err(error) = manager.migrate_bundled_agent_pet(&settings) {
-            let _ = crate::diagnostic_log::append_diagnostic_log(
-                "bundled_extensions.agent_pet_migration_failed",
-                json!({ "error": format!("{error:#}") }),
-            );
-        }
         if let Err(error) = manager.migrate_bundled_builtins(&settings) {
             let _ = crate::diagnostic_log::append_diagnostic_log(
                 "bundled_extensions.builtin_migration_failed",
@@ -2199,7 +2135,6 @@ impl ExtensionPackage {
             "providers": self.providers.iter().map(|provider| json!({ "id": provider.id, "name": provider.name, "models": provider.models })).collect::<Vec<_>>(),
             "codex": self.codex.summary(),
             "replaces": self.replaces,
-            "dsh": self.dsh.is_some(),
             "settingsPage": self.settings_page.is_some(),
             "readme": self.root.as_deref().and_then(find_extension_readme).is_some(),
             "managerPage": self.manager_page.as_ref().map(|page| json!({
@@ -2274,14 +2209,13 @@ pub struct ExtensionWrite {
     /// `files` 里从本机文件复制来的文本（打包产物等，不经模型逐字转写）：单个上限放宽到
     /// [`EXTENSION_COPIED_TEXT_MAX_BYTES`]，合计另算。
     pub copied_text: BTreeSet<String>,
-    /// 单个文本文件的上限，默认（None）是对话造拓展的 256 KiB。Codex++ 自己生成的包（dsh 配套拓展包里
-    /// 夹着前端插件的打包产物）可以放宽；文本文件总量上限随之放宽到它的 2 倍（至少 1 MiB）。
+    /// 单个文本文件的上限，默认 256 KiB。覆盖此值时，文本总量上限为它的 2 倍（至少 1 MiB）。
     pub max_file_bytes: Option<usize>,
 }
 
 const EXTENSION_WRITE_MAX_FILES: usize = 32;
 /// 从本机复制来的文本文件（打包产物）的单个上限与合计上限。逐字写的 `content` 仍是 256 KiB：那是模型在一次
-/// 工具调用里写出来的，再长多半是截断或乱码；复制来的不经模型，只受页面注入体积约束（与 dsh 前端插件入口一致）。
+/// 工具调用里写出来的，再长多半是截断或乱码；复制来的不经模型，只受页面注入体积约束。
 pub const EXTENSION_COPIED_TEXT_MAX_BYTES: usize = 4 * 1024 * 1024;
 const EXTENSION_COPIED_TEXT_MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
 const EXTENSION_WRITE_MAX_FILE_BYTES: usize = 256 * 1024;
@@ -2501,7 +2435,6 @@ fn load_extension_package(directory: &std::path::Path) -> ExtensionPackage {
         skipped_assets: Vec::new(),
         codex: Default::default(),
         replaces: Vec::new(),
-        dsh: None,
         manager_page: None,
         settings_page: None,
         preload: Default::default(),
@@ -2532,8 +2465,6 @@ pub const MANAGER_REPLACEABLE_PAGES: &[&str] = &[
 pub const MANAGER_RETIRED_PAGES: &[&str] = &[
     "relayEnvironment", "recommendations", "dreamSkin", "multiLaunch", "weixin", "agentCollaboration", "claude", "computerUse",
 ];
-/// 拓展的设置页 / 管理器面板经 `codexPlusManager.call(route, payload)` 能调的数据路由（还要清单声明）。
-pub const EXTENSION_PAGE_ROUTES: &[&str] = &crate::agent_pet::ROUTES;
 /// 拓展页面经 `codexPlusManager.data(name, params)` 能读的管理器数据（都是只读、不含凭据）。
 pub const MANAGER_DATA_SOURCES: &[&str] = &[
     "requestFlow", "requestLogs", "gatewayUsage", "localSessions",
@@ -2707,7 +2638,6 @@ fn parse_extension_manifest(
             .context("renderer 只能是字符串或字符串数组")?,
         Some(_) => anyhow::bail!("renderer 只能是字符串或字符串数组"),
     };
-    let dsh_declared = raw.get("dsh").is_some();
     let hooks_declared = raw.get("hooks").is_some_and(|hooks| hooks.as_object().is_some_and(|map| !map.is_empty()));
     let gateway_declared = raw.get("gateway").is_some();
     let tools_declared = raw.get("tools").is_some_and(|tools| tools.as_array().is_some_and(|list| !list.is_empty()));
@@ -2722,7 +2652,7 @@ fn parse_extension_manifest(
         .with_context(|| format!("无法解析拓展目录 {}", directory.display()))?;
     package.root = Some(root.clone());
     package.codex = crate::extension_codex::parse(&root, &raw)?;
-    if entries.is_empty() && !dsh_declared && !hooks_declared && !gateway_declared && !tools_declared && !backend_declared && !pipeline_declared && !providers_declared && !manager_declared && !preload_declared && !launch_declared && package.codex.is_empty() {
+    if entries.is_empty() && !hooks_declared && !gateway_declared && !tools_declared && !backend_declared && !pipeline_declared && !providers_declared && !manager_declared && !preload_declared && !launch_declared && package.codex.is_empty() {
         anyhow::bail!("清单没有声明 renderer 入口，也没有声明 hooks、gateway、tools、toolPipeline、providers、backend、manager、preload、launch、skills、agents、mcpServers 或 instructions");
     }
     package.preload = crate::extension_launch::parse_preload(&root, raw.get("preload"))?;
@@ -2776,17 +2706,6 @@ fn parse_extension_manifest(
         Some(_) => anyhow::bail!("backend 必须是对象：{{ \"script\": \"backend/main.mjs\" }}"),
     };
     package.replaces = parse_extension_replaces(raw.get("replaces"))?;
-    package.dsh = match raw.get("dsh") {
-        None => None,
-        Some(Value::String(entry)) => {
-            let path = resolve_package_path(&root, entry)?;
-            if !path.join("package.json").is_file() {
-                anyhow::bail!("dsh 指向的目录 {entry} 里没有 package.json");
-            }
-            Some(path)
-        }
-        Some(_) => anyhow::bail!("dsh 只能是包内目录（里面放按 dsh 插件写法写的 package.json）"),
-    };
     package.schedules = parse_extension_schedules(raw.get("schedules"))?;
     if !package.schedules.is_empty() && package.backend.is_none() {
         anyhow::bail!("schedules 调用的是后台方法，需要同时声明 backend");
@@ -3335,18 +3254,6 @@ fn config_from_object(raw: &Map<String, Value>) -> UserScriptConfig {
     }
 }
 
-pub fn market_script_filename(id: &str) -> String {
-    let sanitized = sanitize_market_id(id);
-    format!(
-        "market-{}.js",
-        if sanitized.is_empty() {
-            "script".to_string()
-        } else {
-            sanitized
-        }
-    )
-}
-
 fn market_install_from_value(value: &Value) -> Option<MarketScriptInstall> {
     let raw = value.as_object()?;
     Some(MarketScriptInstall {
@@ -3365,27 +3272,6 @@ fn string_field(raw: &Map<String, Value>, key: &str) -> Option<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
-}
-
-fn sanitize_market_id(id: &str) -> String {
-    id.chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                ch
-            } else {
-                '-'
-            }
-        })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string()
-}
-
-fn current_unix_timestamp_string() -> String {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_secs().to_string())
-        .unwrap_or_else(|_| "0".to_string())
 }
 
 const REACT_TEXT_OVERRIDE_WARNING: &str =

@@ -30,7 +30,7 @@ export const TOUR_STEPS: TourStep[] = [
     id: "agents",
     target: "agents",
     title: "Codex",
-    body: "展开 Codex 即可管理连接与供应商、安装拓展或调整增强设置。",
+    body: "在 Codex 菜单中管理连接、供应商和本地拓展，或调整增强设置。",
   },
   {
     id: "palette",

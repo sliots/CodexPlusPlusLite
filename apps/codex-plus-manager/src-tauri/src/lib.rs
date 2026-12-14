@@ -1,14 +1,8 @@
-mod managed_mcp_commands;
-mod extension_creator_commands;
 mod deepseek_tools_commands;
 mod image_mcp_commands;
 mod auto_takeover;
 pub mod commands;
 mod codex_wsl_sync_commands;
-mod dsh_plugin_commands;
-mod extension_community_commands;
-mod extension_curation_commands;
-mod extension_publish_commands;
 mod gateway_commands;
 mod global_dictation;
 pub mod install;
@@ -72,41 +66,49 @@ fn record_shutdown_entry(event: &'static str, detail: serde_json::Value) {
 pub fn run_extension_hook(event: &str) -> i32 {
     let manager = commands::default_user_script_manager();
     // 钩子进程不托管后台：服务调用经 Codex 页面桥接转发（钩子不继承管理器环境，按默认状态目录找端口）。
-    codex_plus_core::extension_backend::set_remote_bridge_ports(extension_creator_commands::debug_ports(
+    codex_plus_core::extension_backend::set_remote_bridge_ports(extension_debug_ports(
         &codex_plus_core::paths::default_app_state_dir(),
     ));
     tauri::async_runtime::block_on(codex_plus_core::extension_hooks::run_cli(&manager, event))
 }
 
-/// 宿主调用：`--codex-plus-host-call`，dsh 插件宿主等 Node 进程经它读写会话、调模型、问用户。
+/// 宿主调用：`--codex-plus-host-call`，本地拓展的 Node 进程经它读写会话、调模型、问用户。
 pub fn run_extension_host_call() -> i32 {
     let manager = commands::default_user_script_manager();
-    codex_plus_core::extension_backend::set_remote_bridge_ports(extension_creator_commands::debug_ports(
+    codex_plus_core::extension_backend::set_remote_bridge_ports(extension_debug_ports(
         &codex_plus_core::paths::default_app_state_dir(),
     ));
     tauri::async_runtime::block_on(codex_plus_core::extension_backend::run_host_call_cli(&manager))
 }
 
-/// 「对话造拓展」MCP：由 Codex 以 `--codex-plus-extension-mcp` 拉起的 stdio 进程。
-pub fn run_extension_creator_mcp(args: &[std::ffi::OsString]) -> anyhow::Result<()> {
-    extension_creator_commands::run_mcp(args)
+/// 钩子和本地拓展宿主按状态目录查找已启动的 Codex。
+fn extension_debug_ports(state_dir: &std::path::Path) -> Vec<u16> {
+    let mut ports = Vec::new();
+    let mut push = |port: Option<u16>| {
+        if let Some(port) = port.filter(|port| *port > 0) {
+            if !ports.contains(&port) {
+                ports.push(port);
+            }
+        }
+    };
+    let latest = |path: std::path::PathBuf| {
+        codex_plus_core::status::StatusStore::new(path)
+            .load_latest()
+            .ok()
+            .flatten()
+            .and_then(|status| status.debug_port)
+    };
+    push(latest(state_dir.join("latest-status.json")));
+    if let Some(base) = codex_plus_core::user_dirs::BaseDirs::new() {
+        push(latest(base.home_dir().join(".codex-session-delete/latest-status.json")));
+    }
+    push(Some(9229));
+    ports
 }
 
 /// 卸载清理：把走网关的 Agent 恢复成直连（见 [`gateway_commands::restore_for_uninstall`]）。
 pub fn restore_gateway_for_uninstall() {
     gateway_commands::restore_for_uninstall();
-}
-
-/// Codex 拓展页的「社区 / 我发布的 / dsh 插件」分栏：实现在管理器里，
-/// 经 helper 桥接分发给页面。helper 跑在本进程里，登记一次即可。
-fn register_codex_bridge_routes() {
-    use codex_plus_core::routes::{HostRouteHandler, register_host_route};
-    let community: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(extension_community_commands::bridge_request(payload)));
-    let published: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(extension_publish_commands::bridge_request(payload)));
-    let dsh: HostRouteHandler = std::sync::Arc::new(|payload| Box::pin(dsh_plugin_commands::bridge_request(payload)));
-    register_host_route("/extension-market/community", community);
-    register_host_route("/extension-market/published", published);
-    register_host_route("/extension-market/dsh", dsh);
 }
 
 pub fn run() {
@@ -120,7 +122,6 @@ pub fn run() {
     let Some(_guard) = acquire_single_instance_guard() else {
         return;
     };
-    register_codex_bridge_routes();
     #[cfg(target_os = "macos")]
     if let Some(root) = codex_plus_core::install::default_install_root() {
         match codex_plus_core::install::macos::migrate_legacy_manager_bundle(&root) {
@@ -206,11 +207,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            dsh_plugin_commands::dsh_plugins_request,
-            extension_community_commands::extension_community_request,
-            extension_publish_commands::extension_publish_request,
-            extension_curation_commands::extension_curation_request,
-            extension_creator_commands::extension_creator_request,
             deepseek_tools_commands::deepseek_tools_request,
             image_mcp_commands::image_mcp_request,
             commands::backend_version,
@@ -368,7 +364,6 @@ pub fn run() {
             commands::sync_providers_now,
             commands::load_provider_sync_recovery,
             commands::recover_provider_sync,
-            commands::refresh_script_market,
             commands::list_native_installed_plugins,
             commands::refresh_plugin_market,
             commands::install_plugin_market_item,
@@ -376,7 +371,6 @@ pub fn run() {
             commands::plugin_market_install_status,
             commands::refresh_user_script_inventory,
             commands::reload_user_scripts,
-            commands::install_market_script,
             commands::set_user_scripts_enabled,
             commands::set_user_scripts_skip_next_start,
             commands::set_user_script_enabled,
@@ -465,7 +459,6 @@ pub fn run() {
             commands::extract_relay_common_config,
             commands::test_relay_profile,
             commands::diagnose_relay_profile,
-            commands::test_stepwise_settings,
             commands::fetch_relay_profile_models,
             commands::probe_relay_billing,
             commands::switch_relay_profile,
@@ -535,7 +528,7 @@ pub fn run() {
             match event {
                 tauri::RunEvent::Opened { urls } => {
                     for url in urls {
-                        if handle_extension_install_url(url.as_str()) || handle_provider_import_url(url.as_str()) {
+                        if handle_provider_import_url(url.as_str()) {
                             show_main_window(app_handle);
                             // 界面收到后读一次待确认导入并弹确认框（不再轮询）。
                             let _ = app_handle.emit(PENDING_IMPORT_CHANGED_EVENT, ());
@@ -558,37 +551,6 @@ pub fn run() {
                     "error": error.to_string()
                 }),
             );
-        }
-    }
-}
-
-/// 网页拓展安装链接（codexplusplus://v1/extension/install?repo=owner/repo）：存为待确认安装，
-/// 界面读到后切到拓展页并弹出权限确认框，绝不静默安装。
-pub fn handle_extension_install_url(url: &str) -> bool {
-    if !codex_plus_core::extension_install_link::is_extension_install_url(url) {
-        return false;
-    }
-    match codex_plus_core::extension_install_link::save_pending_extension_install_from_url(url) {
-        Ok(link) => {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "manager.extension_install_url.pending",
-                serde_json::json!({
-                    "repo": link.repo,
-                    "id": link.id,
-                    "channel": link.channel,
-                    "source": link.source,
-                }),
-            );
-            true
-        }
-        Err(error) => {
-            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
-                "manager.extension_install_url.failed",
-                serde_json::json!({
-                    "error": error.to_string()
-                }),
-            );
-            false
         }
     }
 }

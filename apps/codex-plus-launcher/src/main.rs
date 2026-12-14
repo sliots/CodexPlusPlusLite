@@ -1663,24 +1663,6 @@ impl BridgeDataService for LauncherDataService {
         let _ = tokio::task::spawn_blocking(clear_usage_history).await;
     }
 
-    async fn whale_session(&self, session: SessionRef) -> anyhow::Result<Value> {
-        let adapter = self.storage_adapter();
-        tokio::task::spawn_blocking(move || {
-            codex_plus_data::whale_usage::session_summary(&adapter, &session)
-        })
-        .await
-        .map_err(|error| anyhow::anyhow!("whale session task failed: {error}"))
-    }
-
-    async fn whale_history(&self, query: Value) -> anyhow::Result<Value> {
-        let home = codex_plus_core::codex_sqlite::default_codex_home_dir();
-        tokio::task::spawn_blocking(move || {
-            codex_plus_data::whale_history::query_history(&home, &query)
-        })
-        .await
-        .map_err(|error| anyhow::anyhow!("whale history task failed: {error}"))
-    }
-
     async fn find_archived_thread_by_title(
         &self,
         title: String,
@@ -1831,26 +1813,6 @@ impl BridgeRuntimeService for LauncherRuntimeService {
     async fn set_thread_goal_in_owner(&self, payload: Value) -> anyhow::Result<Value> {
         let debug_port = *self.debug_port.lock().unwrap();
         codex_plus_core::native_thread_goal::set_in_owner(debug_port, payload).await
-    }
-
-    async fn script_market_list(&self) -> anyhow::Result<Value> {
-        codex_plus_core::script_market::list_market_scripts(&self.user_scripts).await
-    }
-
-    async fn script_market_install(&self, payload: Value) -> anyhow::Result<Value> {
-        let id = payload
-            .get("id")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default();
-        if id.is_empty() {
-            anyhow::bail!("脚本 id 不能为空");
-        }
-        codex_plus_core::script_market::install_market_script_by_id(&self.user_scripts, id).await
-    }
-
-    async fn script_market_package(&self, action: &str, payload: Value) -> anyhow::Result<Value> {
-        codex_plus_core::script_market::market_package_request(&self.user_scripts, action, &payload).await
     }
 
     async fn open_devtools(&self) -> anyhow::Result<Value> {

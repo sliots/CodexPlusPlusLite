@@ -420,8 +420,8 @@ it("cleans up the previous extension before opening another extension page", () 
   assert.equal(h.listeners.size, 0);
 });
 
-it("lights the Codex++ rail entry for its own page and the pages folded into it, the other entries for their own page", () => {
-  const buttons = Array.from({ length: 4 }, () => ({
+it("lights the Codex++ rail entry for its page and provider settings only", () => {
+  const buttons = Array.from({ length: 2 }, () => ({
     dataset: {} as Record<string, string>,
     attributes: new Map<string, string>(),
     setAttribute(name: string, value: string) { this.attributes.set(name, value); },
@@ -434,15 +434,14 @@ it("lights the Codex++ rail entry for its own page and the pages folded into it,
       assert.equal(id, "sidebar", "retired plugin navigation must not be queried");
       return { querySelector: () => buttons[0] };
     },
-    // 图标栏上的三个入口为 buttons[1..3]。
-    querySelector: (selector: string) => buttons[["home", "tasks", "extensions"].findIndex(id => selector === `#${id} > button`) + 1],
+    querySelector: (selector: string) => {
+      assert.equal(selector, "#home > button");
+      return buttons[1];
+    },
   };
   const active = new Function("document", `
     const codexPlusSidebarNavId = "sidebar";
     const codexPlusRailNavId = "home";
-    const codexPlusRailExtensionsId = "extensions";
-    const codexPlusRailProviderId = "provider";
-    const codexPlusRailTasksId = "tasks";
     function syncCodexPlusRailNativeSelection() {}
     function codexPlusFoldedPages() { return ["provider"].map((entry) => ({ entry })); }
     ${functionSource("setCodexPlusSidebarNavActive")}
@@ -452,12 +451,9 @@ it("lights the Codex++ rail entry for its own page and the pages folded into it,
     active(true, entry);
     // buttons[0] 是旧外壳的侧栏入口（只认设置页）。
     assert.equal(buttons[0].attributes.get("aria-current"), entry === "home" ? "page" : undefined);
-    const owner = ["home", "provider"].includes(entry) ? "home" : entry;
-    ["home", "tasks", "extensions"].forEach((id, index) => {
-      const lit = id === owner && ids.includes(entry);
-      assert.equal(buttons[index + 1].attributes.get("aria-current"), lit ? "page" : undefined, `${entry} → ${id}`);
-      assert.equal(buttons[index + 1].dataset.active, String(lit));
-    });
+    const lit = entry === "home" || entry === "provider";
+    assert.equal(buttons[1].attributes.get("aria-current"), lit ? "page" : undefined, entry);
+    assert.equal(buttons[1].dataset.active, String(lit));
   }
   active(false);
   for (const button of buttons) assert.equal(button.attributes.has("aria-current"), false);

@@ -81,13 +81,12 @@ describe("拓展公开类型契约", () => {
     assert.deepEqual(declared.sort(), runtimeRoutes().sort(), "新增或删除公开路由时必须同步类型声明");
   });
 
-  it("公开 API 成员均有声明，专用生成器接口单独维护", () => {
+  it("公开 API 成员均有声明", () => {
     const build = findNode(apiSource, (node): node is ts.FunctionDeclaration =>
       ts.isFunctionDeclaration(node) && node.name?.text === "buildCodexPlusExtensionApi");
     const result = build.body?.statements.find(ts.isReturnStatement)?.expression;
     assert.ok(result && ts.isObjectLiteralExpression(result));
-    // dshClient 仅供生成的 dsh 配套拓展包调用，不属于普通脚本公开契约。
-    const runtime = result.properties.map(memberName).filter((name) => name !== "dshClient");
+    const runtime = result.properties.map(memberName);
     assert.deepEqual(interfaceMembers("CodexPlusExtensionApi").sort(), runtime.sort());
   });
 

@@ -152,13 +152,9 @@ describe("renderer-inject i18n", () => {
     assert.equal(h.codexPlusT("状态：已启用"), "Status: Enabled");
     assert.equal(h.codexPlusT("模型 · 已保存"), "Model · Saved");
 
-    const missingExt = h.codexPlusT("没有匹配「demo」的拓展。");
-    assert.ok(!/[\u4e00-\u9fff]/.test(missingExt), `应已翻译：${missingExt}`);
-    assert.ok(missingExt.includes("demo"));
-
-    const updateNotice = h.codexPlusT("有新版本 2.10.0 可更新");
-    assert.ok(!/[\u4e00-\u9fff]/.test(updateNotice), `应已翻译：${updateNotice}`);
-    assert.ok(updateNotice.includes("2.10.0"));
+    const error = h.codexPlusT("保存失败：demo");
+    assert.ok(!/[\u4e00-\u9fff]/.test(error), `应已翻译：${error}`);
+    assert.ok(error.includes("demo"));
 
     assert.equal(typeof (globalThis as Record<string, unknown>).__codexPlusTranslateText, "undefined");
     assert.ok(Object.keys(h.codexPlusInjectEnDict).length > 1500, "合并词典应涵盖一二期全部词条");
@@ -170,7 +166,7 @@ describe("renderer-inject i18n", () => {
     const heading = makeText("供应商");
     const buttonText = makeText("保存");
     const codeText = makeText("保持中文代码片段");
-    const input = makeElement("input", { placeholder: "搜索拓展", "aria-label": "关闭提示", title: "刷新拓展" });
+    const input = makeElement("input", { placeholder: "搜索", "aria-label": "关闭提示", title: "刷新" });
     const textarea = makeElement("textarea", { placeholder: "搜索名称或说明" }, [makeText("用户草稿中文")]);
     const root = makeElement("div", {}, [
       makeElement("h2", {}, [heading]),
@@ -184,9 +180,9 @@ describe("renderer-inject i18n", () => {
     assert.equal(heading.nodeValue, "Providers");
     assert.equal(buttonText.nodeValue, "Save");
     assert.equal(codeText.nodeValue, "保持中文代码片段");
-    assert.equal(input.getAttribute("placeholder"), "Search extensions");
+    assert.equal(input.getAttribute("placeholder"), "Search");
     assert.equal(input.getAttribute("aria-label"), "Close notification");
-    assert.equal(input.getAttribute("title"), "Refresh extensions");
+    assert.equal(input.getAttribute("title"), "Refresh");
     assert.equal(textarea.childNodes[0].nodeValue, "用户草稿中文");
 
     // 切回中文，无需重新渲染即应恢复原中文
@@ -194,9 +190,9 @@ describe("renderer-inject i18n", () => {
     h.codexPlusTranslateInjectedSubtree(root);
     assert.equal(heading.nodeValue, "供应商");
     assert.equal(buttonText.nodeValue, "保存");
-    assert.equal(input.getAttribute("placeholder"), "搜索拓展");
+    assert.equal(input.getAttribute("placeholder"), "搜索");
     assert.equal(input.getAttribute("aria-label"), "关闭提示");
-    assert.equal(input.getAttribute("title"), "刷新拓展");
+    assert.equal(input.getAttribute("title"), "刷新");
   });
 
   it("enhancement-settings.json 里的全部设置分组、标题、说明与输入框文案均能翻成英文", async () => {

@@ -1,12 +1,16 @@
 # Codex++ 拓展开发指南
 
+> **Lite 分支**仅接入 Codex。在管理器的「万物皆拓展 → 本地」查看、启停和配置[本地脚本与拓展包](#脚本放在哪怎么生效)。注入后的 Codex 不显示「拓展」入口。本地包仍可通过 `registerPage` 提供自己的页面。
+>
+> 下文保留上游开发资料。Claude、市场与发布、对话造拓展、dsh 插件导入和已移除的自带包等说明仅供查阅。Lite 的功能范围见 [docs/LITE.md](docs/LITE.md#运行范围)。
+
 Codex++ 把注入到 Codex 页面里的 UI 能力开放给用户脚本（拓展）调用。入口只有一个全局对象：
 
 ```js
 window.codexPlus
 ```
 
-本文档描述**当前已经可用**的接口。接口版本：`apiVersion = 1`（适配层 `1.2.0`）。
+上游接口版本为 `apiVersion = 1`（适配层 `1.2.0`）。
 
 - 同一个拓展包也能进 Claude Desktop：清单的 `claudeDesktop` 块里声明注入 Claude 页面的脚本和样式（脚本里用的是同名的 `window.codexPlus`，目前是本文接口的一个子集），以及 Code 本地会话里的按钮、后台工具和会话事件。见 [Claude 适配指南](docs/claude-desktop-extensions.md)。用 `codexPlus.host`（Codex 里是 `"codex"`）和 `codexPlus.supports("registerComposerAction")` 判断当前宿主、某个挂载点有没有。
 - 想了解设计取舍与已知限制的来龙去脉，见 [docs/specs/2026-09-30-ui-extension-api-design.md](docs/specs/2026-09-30-ui-extension-api-design.md)
@@ -83,7 +87,7 @@ window.codexPlus.registerMenuItem({
 
 - 加载 `.js` 文件和带 `codexpp.json` 的子目录（拓展包，见下文），按名称小写排序执行
 - 每个脚本 / 拓展包在独立 IIFE 里运行，互不污染
-- 改完脚本后在管理页点「热重载拓展」即可生效，无需重启 Codex
+- 在管理器里启动 Codex 后，点「万物皆拓展 → 热重载拓展」应用改动。Codex 已停止且调试端点已断开时，仍可保存开关和配置。
 
 脚本标识（`codexPlus.script.key`）形如 `user:my-script.js`，由来源目录与文件名拼成；拓展包是 `user:<目录名>`。
 
@@ -318,7 +322,7 @@ codexPlus.extension((ctx) => {
 
 ### 拓展配置
 
-拓展包可以在清单里声明配置项，Codex++ 管理器（拓展列表里的「设置」）和 Codex「拓展」页面详情的「设置」页签都会自动生成设置表单：
+拓展包可以在清单里声明配置项。管理器会在「万物皆拓展 → 本地」为拓展生成设置表单。
 
 ```json
 {
@@ -344,13 +348,8 @@ codexPlus.extension((ctx) => {
   `"words": { "type": "array", "items": { "type": "string" } }`。保存时对象可以只给部分键（其余取默认），未声明的键会被拒绝。
 - 读取：页面代码用 `ctx.config`；钩子、网关中间件、工具脚本用第二个参数的 `context.config`。都是生效配置
   （默认值叠加已保存且类型正确的值）的只读快照。
-- 修改：管理器表单保存后自动热重载；对话造拓展可用 `codexpp_extension_configure` 改值。只接受声明过的键，类型不符即报错。
-- 自己画设置界面：表单不够用时（图库、试听、预览……），清单写 `"settings": { "page": "settings.html" }`，管理器里「设置」
-  打开这个页面（和[管理器面板](#管理器面板)同一套沙箱与 `codexPlusManager` 接口，拓展停用时也能打开）；Codex 里
-  「拓展」页面选中这个拓展时，详情的「设置」页签显示 `ctx.registerSettingsPanel({ render({ container, config, saveConfig }) })` 画的面板
-  （拓展停用、面板还没登记时退回按清单生成的通用表单），
-  `saveConfig(values)` 只存本拓展声明过的项（只覆盖给出的项，其余保留）、回生效配置，可返回清理函数。两边想用同一份界面，就把界面写成一个函数，
-  页面脚本里调一次、设置页里内联一份（官方的 Agent 桌宠拓展就是这样，见 `assets/extensions/agent-pet/settings.js`）。
+- 在管理器里修改设置时，只能保存清单声明过的键，值的类型必须与声明一致。
+- 需要自定义界面时，在清单写入 `"settings": { "page": "settings.html" }`。管理器的「设置」会打开这个页面，拓展停用时也能打开。页面使用与[管理器面板](#管理器面板)相同的沙箱和 `codexPlusManager` 接口。
 - 不重载地接住新配置：`ctx.onConfigUpdate((next, prev) => { 应用 next; return true; })`。管理器保存后先问页面，这个拓展的
   每个实例都返回 `true` 时 `ctx.config` 原地换成新值，不再热重载；有一个实例没接（没注册或返回别的）就照常整体热重载。
 - 多实例：清单写 `"instances": [{ "id": "work", "name": "工作", "config": { "label": "工作区" } }, { "id": "home" }]`，
@@ -895,7 +894,7 @@ Codex++ 自带的功能全部是内置拓展：管理器「Codex → 内置拓�
 
 ```js
 codexPlus.extension((ctx) => {
-  // 右下角悬浮球面板里加一个页签（悬浮球的「下一步建议」或「回答大纲」至少开着一个时可见）
+  // 在悬浮球面板里加一个页签（Lite 开启「回答大纲」后可见）
   ctx.registerFloatingTab({ title: "待办", icon: "✓", render: ({ container, close }) => {
     container.textContent = "今天还有 3 件事";
   } });
@@ -1512,7 +1511,7 @@ window.codexPlus.call("/thread-usage-history", { session_id })
 
 `/usage/executions` 接收毫秒时间范围 `[startAt,endAt)`，可传 `scopeSessionId`、`limit`（1 至 200，默认 50）、`kind`（`tool`、`skill`、`mcp`）、`search` 和 `includeActivitySummary`。结果含 `items`、`summary`、`coverage`、`revision` 和 `nextCursor`；搜索仅影响分页与 `summary.matched`。后续页传回同一查询的版本和游标，遇到 `stale` 重读第一页。普通工具名称列表覆盖最近 7 天，更早调用仍计入已采集总数；Skill/MCP 列表及时间轴遵循逐笔保留期（默认 60 个本地日期）。`classificationComplete: false` 时计数仅为已采集下限，`null` 不代表零。工具原文及图片读取不属于此接口。
 
-`/usage/execution-detail` 只接受工具列表中的 `{ sessionId, id, revision }`，须有启用中的拓展在清单里声明该路由。「设置 → 拓展权限 → 本机用量历史」包含原文授权，无单独开关。这是全局授权，不隔离同页脚本，终端输出、文件原文和图片不做脱敏。撤回后不再返回新原文。返回 `detail.input`、按日志顺序的 `detail.output` 数组和已确认的 `detail.durationMs`。`partial` 表示输出尚未完成或受单次读取预算限制；`stale` 时重查工具列表；原文超过 24 小时返回 `not_found`，不影响列表或用量统计，也不删除原会话。日志没有原文时不会重建。
+`/usage/execution-detail` 只接受工具列表中的 `{ sessionId, id, revision }`，须有启用中的拓展在清单里声明该路由。「Codex++ → 本地数据权限 → 本机用量历史」包含原文授权，无单独开关。这是全局授权，不隔离同页脚本，终端输出、文件原文和图片不做脱敏。撤回后不再返回新原文。返回 `detail.input`、按日志顺序的 `detail.output` 数组和已确认的 `detail.durationMs`。`partial` 表示输出尚未完成或受单次读取预算限制；`stale` 时重查工具列表；原文超过 24 小时返回 `not_found`，不影响列表或用量统计，也不删除原会话。日志没有原文时不会重建。
 
 日志中已有的图片仍在原输出结构中，例如 Responses 内容块的 `image_url` 或 MCP 图片内容块的 `mimeType` / `data`。消费方可从这些字段读取内嵌栅格数据用于预览，避免把正文作为 HTML，也不要把外部 URL、任意文件路径或 SVG 当作可直接预览的数据。接口不访问图片路径、不下载 URL，也不在索引中保存正文或图片。
 
@@ -1602,7 +1601,7 @@ await window.codexPlus.call("/cdp/evaluate", {
 
 | 手段 | 用途 |
 | --- | --- |
-| 管理页「拓展」页 | 每个脚本的加载状态与错误 |
+| 管理器「万物皆拓展 → 本地」 | 每个脚本的加载状态与错误 |
 | `window.__codexPlusExtensionFailures` | 最近 100 条拓展失败记录（含脚本归属与调用栈） |
 | `window.__codexPlusRegistryLog` | 注册 / 注销流水，最近 200 条 |
 | `window.codexPlus.script.key` | 确认自己在哪个脚本上下文里 |

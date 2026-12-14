@@ -16,7 +16,7 @@ function check(condition, message) {
 // Cargo 的依赖清单涵盖静态引用与 include!。按源码路径检查，允许保留未注册的上游文件。
 const deps = readFileSync(join(release, "codex-plus-plus.d"), "utf8").replaceAll("\\", "/");
 const modules = new Set(Array.from(
-  deps.matchAll(/(?:crates\/codex-plus-core|apps\/codex-plus-manager\/src-tauri)\/src\/([\w/-]+\.rs)\b/g),
+  deps.matchAll(/(?:crates\/codex-plus-(?:core|data)|apps\/codex-plus-manager\/src-tauri)\/src\/([\w/-]+\.rs)\b/g),
   (match) => match[1],
 ));
 for (const required of ["main.rs", "commands.rs", "gateway/server.rs", "extension_config.rs"]) {
@@ -25,6 +25,7 @@ for (const required of ["main.rs", "commands.rs", "gateway/server.rs", "extensio
 const retired = [
   /^(?:ads|update|agent_collaboration|connect|dream_skin|multi_worker|remote_control|weixin_connect|config_doctor|computer_use)[_.\/]/,
   /^(?:agent_launch_commands|agent_mcp(?:_commands)?|claude_\w+|extension_claude|grok_config|image_mcp|tools\/(?:claude|grok))\.rs$/,
+  /^(?:agent_pet|task_board|stepwise|script_market|dsh_plugins?|managed_mcp|whale|extension_(?:discovery|install_link|community|curation|publish|creator))[_.\/]/,
   /^gateway\/(?:agents\/|(?:claude_direct|sessions|chat_inbound|gemini_inbound|anthropic_outbound)\.rs$)/,
 ];
 for (const file of modules) {
@@ -33,6 +34,13 @@ for (const file of modules) {
 // Cargo 会保留 include_str! 和 include_bytes! 的 ../ 路径，按资源目录拦截其他模块的间接引用。
 check(!deps.includes("assets/inject/upstream/dream-skin/"), "编译清单含 Dream Skin 资源");
 check(!deps.includes("assets/remote-control/"), "编译清单含远程控制资源");
+
+for (const asset of [
+  "extensions/agent-pet", "extensions/image-overlay", "extensions/typing-effects",
+  "inject/agent-pet", "inject/upstream/whale-widget", "inject/floating-panel/stepwise",
+]) {
+  check(!deps.includes("assets/" + asset + "/"), "编译清单含已移除的资源 " + asset);
+}
 
 // Vite 分块名带内容哈希，可识别合并上游后仍在使用旧前端的二进制。
 const files = readdirSync(dist, { recursive: true }).filter((file) => /\.(?:html|css|js|json|svg)$/.test(file));
@@ -55,6 +63,14 @@ const markers = [
   "config_doctor_run", "claude_local_status", "claudeDesktopLocal", "claude_provider_list",
   "scan_gateway_local_logins", "load_agent_mcp", "claude-gw-", "mythos-gw-",
   "桌宠与活动", "codexAppPetRealMouseLook", "codexAppActivityOverlayRight", "__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__",
+  "codexPlusRailExtensionsId", "codexPlusRailTasksId", "renderCodexPlusExtensions", "openCodexPlusTaskBoardPage",
+  "codexAppStepwiseEnabled", "/stepwise/", "/task-board", "/script-market/", "/extension-market/",
+  "test_stepwise_settings", "refresh_script_market", "install_market_script", "extension_community_request",
+  "extension_creator_request", "dsh_plugins_request",
+  "extension_publish_request", "extension_curation_request", "__CODEX_PLUS_WHALE_ENGINE__", "__CODEX_PLUS_AGENT_PET_SOUNDS__",
+  "下一步建议", "任务面板", "Discord 社区", "Telegram 频道", "discord.gg/y96kX7A76v", "t.me/CodexPlusPlus",
+  ".dsh-import-card", ".ext-community-bar", "安装拓展失败", "重置图片覆盖层失败",
+  "对话造拓展", "我发布的", "导入 dsh 插件", "拓展市场", "设置 → 拓展权限",
   "配置体检", "更多 Agent", "Claude Code", "Claude Desktop", "Grok CLI",
   // 已下线页面的词条也可能由管理器词典或注入脚本单独带入。
   "正在找合适的供应商？", "还没有体检结果", "请先保存子 Agent 设置", "codex-plus-cu 设置", "安装更新失败：",

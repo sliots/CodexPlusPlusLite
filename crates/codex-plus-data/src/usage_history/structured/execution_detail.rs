@@ -89,7 +89,7 @@ fn permission_error(settings: &Path) -> Option<Value> {
         Ok(true) => None,
         Ok(false) => Some(json!({
             "status":"unavailable","enabled":false,"permission":"history",
-            "message":"请在「设置 → 拓展权限」开启「本机用量历史」",
+            "message":codex_plus_core::settings::USAGE_HISTORY_PERMISSION_HINT,
         })),
         Err(error) => Some(unavailable(error)),
     }

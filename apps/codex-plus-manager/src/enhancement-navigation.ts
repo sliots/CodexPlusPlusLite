@@ -1,6 +1,6 @@
 export type ManagerNavigationIntent = {
   page: "settings" | "enhance" | "pluginMarket" | "sessions";
-  /** 旧版悬浮球 / Codex 设置页发出的分节（stepwise / dictation）。服务配置已搬进 Codex，管理器忽略它。 */
+  /** 旧版悬浮球 / Codex 设置页发出的分节（dictation）。服务配置已搬进 Codex，管理器忽略它。 */
   section?: string;
 };
 

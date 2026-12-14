@@ -35,11 +35,13 @@ const result = (scripts: Script[], extra: Partial<Result["user_scripts"]> = {}):
 });
 
 /** 把 App 里的 setSettings（以及指定的几个动作）放进 vm：settings 状态、后端返回值都由测试控制。 */
-function harness(actionNames: string[] = []) {
+function harness(actionNames: string[] = [], health?: { app: string; debugger: string }) {
   const state: { settings: Result | null } = { settings: null };
   const responses = new Map<string, unknown>();
   const requests: string[] = [];
+  const notices: string[] = [];
   const context = vm.createContext({
+    overview: health ? { runtime_health: { codex_app: { status: health.app }, debugger: { status: health.debugger } } } : null,
     useCallback: (callback: unknown) => callback,
     keepUserScriptRuntime,
     setSettingsWithRuntime: (next: Result | null | ((current: Result | null) => Result | null)) => {
@@ -53,19 +55,50 @@ function harness(actionNames: string[] = []) {
     },
     t: (value: string) => value,
     isSuccessStatus: (status: string) => status === "ok",
-    setScriptMarket: () => {},
-    syncMarketInstalledState: (current: unknown) => current,
-    showResultNotice: () => {},
+    showResultNotice: (_title: string, value: Result) => notices.push(value.status),
   });
   vm.runInContext(transpile([
     declaration("setSettings"),
+    declaration("codexStopped"),
     ...actionNames.map(declaration),
     `Object.assign(globalThis, { ${["setSettings", ...actionNames].join(", ")} });`,
   ].join("\n")), context);
-  return { state, responses, requests, actions: context as unknown as Record<string, (...args: unknown[]) => Promise<unknown>> };
+  return { state, responses, requests, notices, actions: context as unknown as Record<string, (...args: unknown[]) => Promise<unknown>> };
 }
 
 const statuses = (settings: Result | null) => Object.fromEntries((settings?.user_scripts.scripts ?? []).map((item) => [item.key, item.status]));
+
+test("Codex 已停止且调试端点断开时，启停和配置只保存到本地，仍报告保存错误", async () => {
+  const h = harness(["setUserScriptEnabled", "setUserScriptsEnabled", "setExtensionConfig"], { app: "stopped", debugger: "disconnected" });
+  const saved = result([script("user:a", "disabled")]);
+  h.responses.set("set_user_script_enabled", saved);
+  await h.actions.setUserScriptEnabled("user:a", false);
+  assert.deepEqual(statuses(h.state.settings), { "user:a": "disabled" });
+  h.responses.set("set_user_scripts_enabled", { ...saved, user_scripts: { ...saved.user_scripts, enabled: false } });
+  await h.actions.setUserScriptsEnabled(false);
+  assert.equal(h.state.settings?.user_scripts.enabled, false);
+  h.responses.set("set_extension_config", saved);
+  assert.equal(await h.actions.setExtensionConfig("user:a", { color: "red" }), true);
+  h.responses.set("set_user_script_enabled", { ...saved, status: "failed" });
+  await h.actions.setUserScriptEnabled("user:a", true);
+  assert.deepEqual(h.notices, ["ok", "ok", "ok", "failed"]);
+  assert.deepEqual(h.requests, ["set_user_script_enabled", "set_user_scripts_enabled", "set_extension_config", "set_user_script_enabled"]);
+});
+
+test("运行中、调试端点可用或状态未知时照常重载，不掩盖运行错误", async () => {
+  for (const health of [undefined, { app: "running", debugger: "disconnected" }, { app: "stopped", debugger: "connected" }]) {
+    const h = harness(["setUserScriptEnabled", "reloadUserScripts", "refreshUserScriptInventory"], health);
+    const saved = result([script("user:a", "not_loaded")]);
+    const failed = { ...result([script("user:a", "failed", "TypeError")]), status: "failed" };
+    h.responses.set("set_user_script_enabled", saved);
+    h.responses.set("reload_user_scripts", failed);
+    h.responses.set("refresh_user_script_inventory", failed);
+    await h.actions.setUserScriptEnabled("user:a", true);
+    assert.deepEqual(h.requests, ["set_user_script_enabled", "reload_user_scripts", "refresh_user_script_inventory"]);
+    assert.deepEqual(h.notices, ["failed"]);
+    assert.deepEqual(statuses(h.state.settings), { "user:a": "failed" });
+  }
+});
 
 test("默认的 setSettings 沿用上一份清单的运行状态，其余内容用新的", () => {
   const h = harness();
@@ -120,8 +153,7 @@ test("带运行状态的刷新与热重载整份替换，不被合并挡住", as
   h.responses.set("reload_user_scripts", reloaded);
   assert.equal(await h.actions.reloadUserScripts(true), "ok");
   assert.equal(h.state.settings, reloaded);
-  // 进「万物皆拓展」页时两个请求都回来后再放一次带状态的清单，也是整份替换。
-  assert.match(text, /if \(inventory\) \{\n\s*setSettingsWithRuntime\(inventory\);/);
-  // 整份替换只用在这三处：别的命令的返回值都不带运行状态，走默认的 setSettings。
-  assert.equal(text.match(/setSettingsWithRuntime\((?:result|inventory)\);/g)?.length, 3);
+  // 进「万物皆拓展」只拉本地清单，只有刷新与热重载直接替换运行状态。
+  assert.match(text, /case "userScripts":\s*loads\.push\(refreshUserScriptInventory\(\)\);/);
+  assert.equal(text.match(/setSettingsWithRuntime\(result\);/g)?.length, 2);
 });

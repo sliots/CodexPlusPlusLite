@@ -15,7 +15,9 @@ fn core_shell_fragments_expose_the_expected_contract() {
     assert!(scroll.contains("function captureViewScroll"));
     assert!(scroll.contains("function restoreViewScroll"));
     assert!(views.contains("function renderFloat"));
-    assert!(views.contains("function attachNextEvents"));
+    assert!(views.contains("attachOutlineEvents();"));
+    assert!(views.contains("function attachSettingsEvents"));
+    assert!(!views.contains("attachNextEvents"));
     for source in [host, geometry, interaction, scroll, views] {
         assert!(!source.contains("import "));
         assert!(!source.contains("export "));

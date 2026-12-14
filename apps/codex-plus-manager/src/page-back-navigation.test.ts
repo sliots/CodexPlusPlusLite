@@ -310,13 +310,12 @@ test("the active native memory route is the single source of truth for pages", (
     codexPlusPageClass: "page",
     closeCodexPlusPage: () => { closes++; overlay = null; pageState = false; },
     restoreCodexPlusPageBackButton: () => {},
-    openCodexPlusPage: () => render("home"), openCodexPlusTaskBoardPage: () => render("tasks"),
-    codexPlusExtensionsTab: "extensions", openCodexPlusModal: () => render("extensions"),
+    openCodexPlusPage: () => render("home"), openCodexPlusProviderPage: () => render("provider"),
     openCodexPlusExtensionPage: (id: string) => { render(`ext:${id}`); return true; },
   });
   const currentEntry = () => overlay?.dataset.codexPlusRoute ?? null;
   const routeConstants = source.match(/^  const (?:codexPlusNativeActivePage|codexPlusPageVisitHook|codexPlusPagePath) = .*;$/gm)!;
-  vm.runInContext([...routeConstants, ...["codexPlusNativePageContext", "codexPlusPageRoute", "preserveCodexPlusNativeVisit", "navigateCodexPlusPage",
+  vm.runInContext([...routeConstants, ...["codexPlusNativePageContext", "isCodexPlusPageEntry", "codexPlusPageRoute", "preserveCodexPlusNativeVisit", "navigateCodexPlusPage",
     "syncCodexPlusPageRoute", "installCodexPlusPageNavigationCloseHandler", "returnFromCodexPlusPage"].map(extract)].join("\n"), context);
   const commit = (path: string) => {
     const url = new URL(path, "https://example.com");
@@ -325,7 +324,11 @@ test("the active native memory route is the single source of truth for pages", (
     marker["__reactFiber$test"].return.memoizedProps.value.location = location;
     vm.runInContext("installCodexPlusPageNavigationCloseHandler()", context);
   };
-  for (const entry of ["home", "tasks", "extensions", "ext:example"]) {
+  for (const retired of ["tasks", "extensions", "userScripts"]) {
+    assert.equal(vm.runInContext(`navigateCodexPlusPage(${JSON.stringify(retired)})`, context), false);
+  }
+  assert.equal(messages.length, 0);
+  for (const entry of ["home", "provider", "ext:example"]) {
     assert.equal(vm.runInContext(`navigateCodexPlusPage(${JSON.stringify(entry)})`, context), true);
     assert.deepEqual({ ...messages.at(-1) }, { type: "navigate-to-route", path: `/?codexPlusPage=${encodeURIComponent(entry)}` });
     commit(messages.at(-1)!.path!);
@@ -333,7 +336,9 @@ test("the active native memory route is the single source of truth for pages", (
     assert.equal(vm.runInContext(`navigateCodexPlusPage(${JSON.stringify(entry)})`, context), false);
   }
   for (const [path, entry] of [
-    ["/?codexPlusPage=tasks", "tasks"],
+    ["/?codexPlusPage=tasks", null],
+    ["/?codexPlusPage=extensions", null],
+    ["/?codexPlusPage=provider", "provider"],
     ["/projects", null],
     ["/?codexPlusPage=home", "home"],
     ["/", null],
@@ -346,12 +351,12 @@ test("the active native memory route is the single source of truth for pages", (
   }
   commit("/projects");
   const project = location;
-  commit("/?codexPlusPage=tasks");
-  const tasks = location;
+  commit("/?codexPlusPage=provider");
+  const provider = location;
   commit("/settings/general-settings");
   const settings = location;
-  commit("/?codexPlusPage=extensions");
-  active.history = { entries: [project, tasks, settings, location], index: 3 };
+  commit("/?codexPlusPage=home");
+  active.history = { entries: [project, provider, settings, location], index: 3 };
   const destination = {};
   history.visit({ target: destination, resume: true }, () => {});
   history.visit({ target: destination, saveDepartingAtKey: "native" }, () => {});
@@ -363,10 +368,10 @@ test("the active native memory route is the single source of truth for pages", (
   ]);
   assert.equal(active.history.index, 3);
   assert.equal(active.history.entries[2], settings);
-  commit("/?codexPlusPage=tasks");
+  commit("/?codexPlusPage=provider");
   vm.runInContext("returnFromCodexPlusPage()", context);
   assert.equal(messages.at(-1)?.type, "navigate-back");
-  assert.equal(currentEntry(), "tasks", "原生历史提交前不直接拆页");
+  assert.equal(currentEntry(), "provider", "原生历史提交前不直接拆页");
   commit("/settings/general-settings");
   overlay = null;
   for (const state of ["root", "__codexPlusExtensionPageCleanup", "__codexPlusPageLayoutObserver"]) {

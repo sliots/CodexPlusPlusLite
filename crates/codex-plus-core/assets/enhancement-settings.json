@@ -4,9 +4,9 @@
     {
       "id": "core",
       "title": "常规",
-      "description": "内置拓展总开关。",
+      "description": "内置增强总开关。",
       "titleEn": "General",
-      "descriptionEn": "Master switch for built-in extensions."
+      "descriptionEn": "Master switch for built-in enhancements."
     },
     {
       "id": "plugins",
@@ -41,14 +41,6 @@
       "descriptionEn": "Interface language, conversation width and answer folding."
     },
     {
-      "id": "stepwise",
-      "title": "下一步建议",
-      "description": "控制下一步建议与回答大纲。",
-      "managerTab": "stepwise",
-      "titleEn": "Next-step suggestions",
-      "descriptionEn": "Configure next-step suggestions and the answer outline."
-    },
-    {
       "id": "standalone",
       "title": "独立模式",
       "description": "增强总开关关闭后仍会生效的补丁。",
@@ -59,9 +51,9 @@
     },
     {
       "id": "ext-permissions",
-      "title": "拓展权限",
+      "title": "本地数据权限",
       "description": "允许拓展读取的本机数据。默认都关闭，按需打开。",
-      "titleEn": "Extension permissions",
+      "titleEn": "Local data permissions",
       "descriptionEn": "Local data extensions may read. All off by default; turn on only what you need."
     }
   ],
@@ -70,15 +62,15 @@
       "key": "enhancementsEnabled",
       "group": "core",
       "control": "bool",
-      "title": "启用内置拓展",
-      "description": "关闭后暂停全部内置拓展（独立模式里的补丁除外），服务配置会保留。",
+      "title": "启用内置增强",
+      "description": "关闭后暂停全部内置增强（独立模式里的补丁除外），服务配置会保留。",
       "masterGated": false,
       "surfaces": [
         "manager",
         "codex"
       ],
-      "titleEn": "Enable built-in extensions",
-      "descriptionEn": "Turning this off pauses all built-in extensions (except standalone patches) and keeps service settings."
+      "titleEn": "Enable built-in enhancements",
+      "descriptionEn": "Turning this off pauses all built-in enhancements (except standalone patches) and keeps service settings."
     },
     {
       "key": "codexAppNativeBrowserRequireIdentification",
@@ -482,22 +474,9 @@
       "descriptionEn": "After signing in to ChatGPT and then switching to an API key, the local service or an aggregate provider, Codex clears the project list on every launch. When on, Codex++ carries the most recent account's projects into the current mode before launch and hands them back when you return to the official login; a backup is written first. Takes effect after restarting Codex."
     },
     {
-      "key": "codexAppStepwiseEnabled",
-      "builtin": "stepwise",
-      "group": "stepwise",
-      "control": "bool",
-      "title": "下一步建议",
-      "description": "根据当前回答生成下一步建议。",
-      "surfaces": [
-        "codex"
-      ],
-      "titleEn": "Next-step suggestions",
-      "descriptionEn": "Generate next-step suggestions from the current answer."
-    },
-    {
       "key": "codexAppAnswerOutlineEnabled",
       "builtin": "answer-outline",
-      "group": "stepwise",
+      "group": "appearance",
       "control": "bool",
       "title": "回答大纲",
       "description": "整理当前回答的结构。",
@@ -506,19 +485,6 @@
       ],
       "titleEn": "Answer outline",
       "descriptionEn": "Organize the structure of the current answer."
-    },
-    {
-      "key": "codexAppStepwiseDirectSend",
-      "parent": "stepwise",
-      "group": "stepwise",
-      "control": "bool",
-      "title": "建议直接发送",
-      "description": "点击建议后直接发送到当前会话。",
-      "surfaces": [
-        "codex"
-      ],
-      "titleEn": "Send suggestions directly",
-      "descriptionEn": "Send a suggestion directly to the current conversation when clicked."
     },
     {
       "key": "codexAppStandaloneQuotaUnlock",

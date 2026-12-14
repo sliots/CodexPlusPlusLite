@@ -165,7 +165,7 @@ export function AppSidebar({
 }) {
   const gateway = useGatewayPayload(10_000);
   const [settingsQuery, setSettingsQuery] = useState("");
-  // 收起了页面列表的 Agent：再点一次当前 Agent 收起 / 展开它下面的页面（#2913）。切到别的 Agent 时清掉。
+  // Lite 只有 Codex。展开状态独立于选中页面，首次进入总览也能直接访问子菜单。
   const [collapsedAgent, setCollapsedAgent] = useState<string | null>(null);
   const settingsMode = settingsModeRoutes.has(route);
   const onGlobalPage = globalNavigationRoutes.includes(route);
@@ -324,10 +324,10 @@ export function AppSidebar({
           <div className="cx-side-heading">
             <span>{t("Agent")}</span>
           </div>
-          {/* 每个 Agent 一行；点一下切到它，回到上次看的页面（没有就是落脚页）。它的页面在内容区顶部的胶囊里。 */}
+          {/* 点 Codex 行只切换展开状态，点子菜单才切换页面。 */}
           {tools.map((tool) => {
             const current = tool.id === activeTool && !onGlobalPage;
-            const expanded = current && collapsedAgent !== tool.id;
+            const expanded = (tool.id === "codex" || current) && collapsedAgent !== tool.id;
             const displayName = tool.name;
             const title = tool.switchable
               ? tf("{0}｜{1}｜{2} 个供应商", [displayName, tool.homeDir || t("未配置目录"), tool.relayCount])
@@ -343,13 +343,12 @@ export function AppSidebar({
               <div className={`cx-side-agent ${tool.id === "codex" && tool.switchable ? "has-run" : ""}`.trim()}>
                 <button
                   aria-current={current ? "true" : undefined}
-                  aria-expanded={current ? expanded : undefined}
+                  aria-expanded={expanded}
                   aria-label={tool.switchable ? `${displayName} · ${access.label}` : `${displayName} · ${t("待接入")}`}
                   className={`cx-side-item ${current ? "active" : ""} ${expanded && agentTabGroups(navigationSections, routeTool, tool.id).flatMap((entry) => entry.routes).length > 1 ? "has-subnav" : ""}`.trim()}
                   disabled={!tool.switchable}
                   onClick={() => {
-                    // 再点当前 Agent：只收起 / 展开它的页面列表，不跳页；点别的 Agent 照常切过去并展开。
-                    if (current) {
+                    if (tool.id === "codex" || current) {
                       setCollapsedAgent((value) => (value === tool.id ? null : tool.id));
                       return;
                     }

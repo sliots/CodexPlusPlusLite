@@ -5,7 +5,7 @@
    *   - 每个内置功能是一个拓展实例（scriptKey = builtin:<id>）：实例在时功能可用，卸载时功能撤下；
    *   - 管理器「内置拓展」里可以单独停用（用户脚本配置里 scripts["builtin:<id>"] = false）；
    *   - 第三方拓展包在 codexpp.json 里声明 `replaces: ["<id>"]`，它启用时对应的内置拓展让位；
-   *   - 功能自己的设置开关（如「Agent 桌宠」）照旧生效：内置拓展是外面一层，两者都开功能才出现。
+   *   - 功能自己的设置开关（如「语音听写」）照旧生效：内置拓展是外面一层，两者都开功能才出现。
    *
    * 停用 / 顶替状态由 Codex++ 随用户脚本注入包下发（window.__codexPlusBuiltinExtensionState），
    * 热重载时更新。功能的开关检查在注入早期（本分片执行前）、以及只抽单个分片的测试里也会被调用，所以只记
@@ -29,8 +29,6 @@
    */
   function codexPlusBuiltinExtensionCatalog() {
     return [
-      // Agent 桌宠（含大肥鱼）、用量状态栏、请求状态条已改成随 Codex++ 发布的官方拓展包（bundled:agent-pet、
-      // bundled:usage-statusline、bundled:proxy-request-status），不再是内置拓展。
       { id: "dictation", name: "语音听写", apply: codexPlusDictationExtension },
       { id: "feature-lab", name: "Feature Lab", apply: codexPlusFeatureLabExtension },
       { id: "hooks-editor", name: "Hooks 编辑器", apply: codexPlusHooksEditorExtension },
@@ -54,9 +52,8 @@
       { id: "daily-ui", name: "界面与日常操作", apply: codexPlusDailyUiExtension },
       { id: "offline-auto-review", name: "拿不到远程开关时补开「替我审批」", apply: codexPlusOfflineAutoReviewExtension },
       { id: "statsig-overrides", name: "Statsig 界面增强", apply: codexPlusStatsigOverridesExtension },
-      // 悬浮球是独立运行时，自己按停用集合判断；这两项让它在装卸、改设置时重新算一次。
-      { id: "stepwise", name: "下一步建议", apply: codexPlusStepwiseExtension },
-      { id: "answer-outline", name: "回答大纲", apply: codexPlusStepwiseExtension },
+      // 悬浮球是独立运行时，装卸或改设置时同步大纲开关。
+      { id: "answer-outline", name: "回答大纲", apply: codexPlusAnswerOutlineExtension },
       // 以下由 Rust 侧（启动、注入、本地代理）按设置项生效，多数要重启 Codex，页面侧只登记。被顶替时 Rust 侧按
       // 「关」处理（builtin_takeover），顶替它的拓展用 preload（页面最早期脚本）、launch（启动前后）、网关中间件写等价功能。
       { id: "model-whitelist-unlock", name: "模型白名单解锁" },
@@ -87,9 +84,6 @@
     } catch {}
   });
   const codexPlusBuiltinExtensionHandles = window.__codexPlusBuiltinExtensionHandles = new Map();
-
-  // 用量状态栏、请求状态条的数据服务 codexpp.usage / codexpp.proxyStatus 改由对应的官方拓展包提供
-  // （assets/extensions/usage-statusline、proxy-request-status）。
 
   /** 按下发状态装上 / 卸下内置拓展。重复调用只处理有变化的项。 */
   function syncCodexPlusBuiltinExtensions() {
@@ -340,16 +334,10 @@
   }
 
   /**
-   * 下一步建议 / 回答大纲：悬浮球是独立运行时，这里在装卸、读到 / 改了设置时让它按当前设置重新算一次；
-   * 开关写进后端后让它重读自己的设置。两个内置拓展共用这一份，各自只管自己的开关。
+   * 回答大纲与悬浮面板共用同一个设置。
    */
-  function codexPlusStepwiseExtension(ctx) {
-    const backendKey = ctx.id === "builtin:answer-outline" ? "codexAppAnswerOutlineEnabled" : "codexAppStepwiseEnabled";
-    codexPlusAlignWith(ctx, () => syncStepwisePanel(), { settings: true });
-    ctx.on("settings/changed", (change) => {
-      if (change?.key !== backendKey || change.persisted !== true) return;
-      Promise.resolve(window.__codexStepwisePanel?.loadSettings?.()).then(() => syncStepwisePanel());
-    });
+  function codexPlusAnswerOutlineExtension(ctx) {
+    codexPlusAlignWith(ctx, () => syncAnswerOutlinePanel(), { settings: "heartbeat" });
   }
 
   /**

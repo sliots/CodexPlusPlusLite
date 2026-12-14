@@ -2910,14 +2910,14 @@ fn preserve_unmanaged_context_table(
 }
 
 /// 以目标（模板）为准、不被 live 同 id 旧副本覆盖的 `[mcp_servers.<id>]`：
-/// Codex 桌面版自己的 `codex_app`（端口随实例生成），以及 Codex++ 托管的 MCP 条目
-/// （dsh 插件 / 拓展创作 / 电脑控制，各自的 `ManagedMcp.server_id`）——
-/// 这些条目由生成方按当前实例补全，live 里的旧端口 / 旧路径是过期值（#3016）。
+/// Codex 桌面版自己的 `codex_app`（端口随实例生成），以及旧版本托管过的 MCP 条目。
+/// live 里的旧端口、旧路径不能覆盖当前配置（#3016）。
 const CODEX_PLUS_OWNED_MCP_SERVER_IDS: &[&str] = &[
     "codex_app",
-    crate::dsh_plugins::SERVER_ID,
-    crate::extension_creator::SERVER_ID,
-    crate::extension_creator::LEGACY_SERVER_ID,
+    // 旧版写入的托管条目仍需识别，不能随供应商配置传播。
+    "codex_plus_dsh",
+    "codex_plus_extensions",
+    "codex_plus_plugins",
     // 旧版写入的外部客户端适配项仍应识别为托管项，避免重新导入。
     "codex-plus-cu",
     "codex-plus-browser",

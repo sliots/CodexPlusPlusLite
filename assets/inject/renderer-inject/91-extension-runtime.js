@@ -523,7 +523,7 @@
         return (await client.sendRequest(method, { threadId: String(params.id), input, ...(params.options || {}) }))?.turn ?? null;
       }
       case "interrupt": {
-        // 没给 turnId 时取会话里正在跑的那一轮（dsh 的 agent.cancel 只知道会话）。
+        // 没给 turnId 时取会话里正在跑的那一轮。
         let turnId = String(params.turnId || "");
         if (!turnId) {
           const read = await client.sendRequest("thread/read", { threadId: String(params.id), includeTurns: true });
@@ -993,7 +993,7 @@
       "item/completed",
       "item/agentMessage/delta",
       "error",
-      // 用量与等待用户的通知（Agent 桌宠拓展的大肥鱼用它显示本轮用量、等待审批 / 提问）。
+      // 用量与等待用户的通知。
       "thread/tokenUsage/updated",
       "item/tool/requestUserInput",
       "item/commandExecution/requestApproval",
@@ -1101,7 +1101,7 @@
     if (typeof apply !== "function") throw new Error("拓展必须提供 apply(ctx) 函数");
     const scriptKey = codexPlusCurrentExtensionScriptKey(options);
     const packageManifest = codexPlusExtensionManifest(scriptKey);
-    // 清单声明了 instances：同一个拓展按实例各应用一次（同 dsh 同一插件开多份），配置是包配置叠上实例配置。
+    // 清单声明了 instances：同一个拓展按实例各应用一次，配置是包配置叠上实例配置。
     const instances = Array.isArray(packageManifest?.instances) ? packageManifest.instances : [];
     if (instances.length && !options.instance) {
       const handles = instances.map((instance) => codexPlusCreateExtension(definition, { ...options, scriptKey, instance }));

@@ -9,7 +9,6 @@ use codex_plus_core::routes::{
     BridgeContext, BridgeDataService, BridgeRuntimeService, BridgeSettingsService,
     CoreRuntimeService, evaluate_extension_cdp, handle_bridge_request,
 };
-use codex_plus_core::agent_pet;
 use codex_plus_core::settings::{BackendSettings, RelayProfile, RelayProtocol};
 use codex_plus_core::status::StatusStore;
 use codex_plus_core::user_scripts::UserScriptManager;
@@ -81,14 +80,6 @@ async fn bridge_routes_cover_all_current_paths() {
         ("/manager/open", json!({})),
         ("/manager/open-transient", json!({})),
         ("/backend/status", json!({})),
-        ("/whale/balance", json!({})),
-        ("/whale/session", json!({"session_id": "s1"})),
-        ("/whale/history", json!({})),
-        ("/whale/full", json!({"path":"/dsh-whale/size.json"})),
-        ("/agent-pet/catalog", json!({})),
-        ("/agent-pet/image", json!({})),
-        ("/agent-pet/sound", json!({})),
-        ("/agent-pet/import-sound", json!({})),
         ("/user-scripts/set-config", json!({})),
         ("/codex-model-catalog", json!({})),
         ("/codex-config-model", json!({})),
@@ -96,20 +87,6 @@ async fn bridge_routes_cover_all_current_paths() {
             "/llm-proxy",
             json!({"url": "http://example.com", "method": "POST"}),
         ),
-        ("/script-market/list", json!({})),
-        (
-            "/script-market/install",
-            json!({"id": "codex-relay-balance"}),
-        ),
-        ("/script-market/package/prepare", json!({"id": "request-toasts"})),
-        ("/script-market/package/install", json!({"token": "t1", "enable": true})),
-        ("/script-market/package/discard", json!({"token": "t1"})),
-        ("/stepwise/settings", json!({})),
-        (
-            "/stepwise/generate",
-            json!({"request": {"lastUserMessage": "请继续", "lastAssistantMessage": "已完成"}}),
-        ),
-        ("/stepwise/test", json!({})),
         (
             "/delete",
             json!({"session_id": "s1", "title": "First", "host_id": "local"}),
@@ -559,177 +536,6 @@ async fn public_model_catalog_route_drops_sources_and_paths() {
 }
 
 #[tokio::test]
-async fn whale_routes_only_work_while_an_extension_declares_them() {
-    // 桌宠改成了 Agent 桌宠拓展：没有启用中的拓展声明这些路由时一律不可用（不扫会话日志、不查余额、不读写图库）。
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::default()),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData),
-    );
-    for route in ["/whale/balance", "/whale/session", "/whale/history", "/whale/media"] {
-        let result = handle_bridge_request(ctx.clone(), route, json!({"session_id":"s1"})).await;
-        assert_eq!(result["status"], "disabled", "{route}");
-    }
-    let result = handle_bridge_request(
-        ctx,
-        "/whale/full",
-        json!({"path":"/dsh-whale/size.json","method":"PUT","body":{"scale":1.5}}),
-    )
-    .await;
-    assert_eq!(result["status"], 403);
-
-    // 声明了：与原来的内置大肥鱼一样可用，不看设置里的 agentPet，也不受「Codex 增强」总开关影响。
-    let settings = BackendSettings { enhancements_enabled: false, ..BackendSettings::default() };
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::with_settings(settings).declaring_pet_routes()),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData),
-    );
-    let result = handle_bridge_request(ctx.clone(), "/whale/session", json!({"session_id":"s1"})).await;
-    assert_eq!(result["status"], "ok");
-    assert_eq!(result["sessionId"], "s1");
-    let result = handle_bridge_request(ctx.clone(), "/whale/balance", json!({})).await;
-    assert_eq!(result["status"], "unsupported");
-    assert!(result["balances"].as_array().unwrap().is_empty());
-    // 余额设置来自拓展配置（请求里的 balance）：关掉余额查询就不再查。
-    let result = handle_bridge_request(ctx.clone(), "/whale/balance", json!({"balance": {"protocol": "off"}})).await;
-    assert_eq!(result["status"], "disabled");
-    let media = handle_bridge_request(ctx, "/whale/media", json!({})).await;
-    assert_eq!(media["status"], "ok");
-    assert!(media["image"].as_str().unwrap().starts_with("data:image/png;base64,"));
-    assert_eq!(media["assets"].as_object().unwrap().len(), 10);
-}
-
-#[tokio::test]
-async fn whale_local_statistics_toggle_stops_both_current_and_machine_log_routes() {
-    let service = Arc::new(FakeSettings::default().declaring_pet_routes());
-    let path = service.whale_ledger_path();
-    let ctx = BridgeContext::new(
-        service,
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData),
-    );
-    let history = handle_bridge_request(ctx.clone(), "/whale/history", json!({})).await;
-    assert_eq!(history["status"], "ok");
-    let result = handle_bridge_request(
-        ctx.clone(),
-        "/whale/full",
-        json!({"path":"/dsh-whale/size.json","method":"PUT","body":{"codexStatsOn":false}}),
-    )
-    .await;
-    assert_eq!(result["status"], 200);
-    assert!(path.exists());
-    for route in ["/whale/session", "/whale/history"] {
-        let result = handle_bridge_request(ctx.clone(), route, json!({"session_id":"s1"})).await;
-        assert_eq!(result["status"], "disabled");
-    }
-    let result = handle_bridge_request(
-        ctx,
-        "/whale/full",
-        json!({"path":"/dsh-whale/api-models.json"}),
-    )
-    .await;
-    assert_eq!(result["body"]["codexStatsOn"], false);
-}
-
-fn agent_pet_context() -> (BridgeContext, std::path::PathBuf, std::path::PathBuf) {
-    let service = Arc::new(FakeSettings::default().declaring_pet_routes());
-    let cache_dir = service.agent_pet_cache_dir();
-    let custom_dir = service.agent_pet_custom_dir();
-    let ctx = BridgeContext::new(
-        service,
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData),
-    );
-    (ctx, cache_dir, custom_dir)
-}
-
-#[tokio::test]
-async fn agent_pet_routes_are_disabled_until_an_extension_declares_them() {
-    let ctx = test_context();
-    for route in ["/agent-pet/catalog", "/agent-pet/image", "/agent-pet/sound", "/agent-pet/import-sound"] {
-        let result = handle_bridge_request(ctx.clone(), route, json!({"image": "fox"})).await;
-        assert_eq!(result, json!({"status": "disabled"}), "{route}");
-    }
-}
-
-#[tokio::test]
-async fn agent_pet_image_returns_cached_data_uri_without_network() {
-    let (ctx, cache_dir, _) = agent_pet_context();
-    // 预先放好缓存：路由命中缓存就不会联网。
-    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
-    let url = agent_pet::builtin_image_url("fox", agent_pet::CDN_HOSTS[0]).unwrap();
-    std::fs::create_dir_all(&cache_dir).unwrap();
-    std::fs::write(
-        cache_dir.join(agent_pet::cache_file_name(&url, agent_pet::ImageKind::Png)),
-        png,
-    )
-    .unwrap();
-    // 图片按拓展配置（请求参数）选择。
-    let result = handle_bridge_request(ctx.clone(), "/agent-pet/image", json!({"image": "fox"})).await;
-    assert_eq!(result["status"], "ok", "{result}");
-    assert_eq!(result["id"], "fox");
-    assert!(result["image"].as_str().unwrap().starts_with("data:image/png;base64,"));
-    // 不认识的图库 id 按原来的设置规则回落到默认图片，不会拿去拼下载地址。
-    let result = handle_bridge_request(ctx, "/agent-pet/image", json!({"image": "../../etc"})).await;
-    assert_eq!(result["id"], agent_pet::DEFAULT_IMAGE_ID);
-}
-
-#[tokio::test]
-async fn agent_pet_image_reports_invalid_custom_url() {
-    let (ctx, _, _) = agent_pet_context();
-    let result = handle_bridge_request(
-        ctx,
-        "/agent-pet/image",
-        json!({"image": "custom", "customImageUrl": "http://example.com/pet.png"}),
-    )
-    .await;
-    assert_eq!(result["status"], "failed");
-    assert!(result["message"].as_str().unwrap().contains("https://"), "{result}");
-}
-
-#[tokio::test]
-async fn agent_pet_sound_serves_imported_custom_files_and_reports_missing_ones() {
-    let (ctx, _, custom_dir) = agent_pet_context();
-    let press = agent_pet::import_custom_sound("press", b"OggS\0\x02", &custom_dir).unwrap();
-    let result = handle_bridge_request(
-        ctx.clone(),
-        "/agent-pet/sound",
-        json!({"soundSet": "custom", "customSoundPress": press}),
-    )
-    .await;
-    assert_eq!(result["status"], "ok", "{result}");
-    assert_eq!(result["key"], format!("custom:{press}:"));
-    assert!(result["press"].as_str().unwrap().starts_with("data:audio/ogg;base64,"));
-    assert!(result["release"].is_null());
-
-    let result = handle_bridge_request(ctx, "/agent-pet/sound", json!({"soundSet": "custom"})).await;
-    assert_eq!(result["status"], "failed");
-    assert!(result["message"].as_str().unwrap().contains("还没有选择"), "{result}");
-}
-
-#[tokio::test]
-async fn agent_pet_catalog_and_import_sound_serve_the_settings_ui() {
-    let (ctx, _, custom_dir) = agent_pet_context();
-    let catalog = handle_bridge_request(ctx.clone(), "/agent-pet/catalog", json!({})).await;
-    assert_eq!(catalog["status"], "ok", "{catalog}");
-    assert_eq!(catalog["images"].as_array().unwrap().len(), agent_pet::catalog().len());
-    assert!(catalog["whaleImage"].as_str().unwrap().starts_with("data:image/png;base64,"));
-    use base64::Engine;
-    let wav = base64::engine::general_purpose::STANDARD.encode(b"RIFF\x24\0\0\0WAVEfmt ");
-    let result = handle_bridge_request(ctx.clone(), "/agent-pet/import-sound", json!({"slot": "press", "data": wav})).await;
-    assert_eq!(result["status"], "ok", "{result}");
-    let file = result["file"].as_str().unwrap();
-    assert!(file.starts_with("press-") && file.ends_with(".wav"), "{file}");
-    assert!(custom_dir.join(file).is_file());
-    let text = base64::engine::general_purpose::STANDARD.encode(b"<html></html>");
-    for payload in [json!({"slot": "press", "data": text}), json!({"slot": "press", "data": "!!"}), json!({"slot": "other", "data": wav})] {
-        let result = handle_bridge_request(ctx.clone(), "/agent-pet/import-sound", payload.clone()).await;
-        assert_eq!(result["status"], "failed", "{payload}");
-    }
-}
-
-#[tokio::test]
 async fn llm_proxy_rejects_local_addresses() {
     let ctx = test_context();
 
@@ -961,11 +767,12 @@ async fn settings_get_preserves_arbitrary_custom_provider_id() {
 }
 
 #[tokio::test]
-async fn settings_get_does_not_expose_stepwise_api_key_to_renderer() {
-    let settings = BackendSettings {
-        codex_app_stepwise_api_key: "sk-secret".to_string(),
-        ..BackendSettings::default()
-    };
+async fn settings_get_ignores_legacy_suggestion_keys_and_keeps_outline() {
+    let settings: BackendSettings = serde_json::from_value(json!({
+        "codexAppStepwiseEnabled": true,
+        "codexAppStepwiseApiKey": "old-secret",
+        "codexAppAnswerOutlineEnabled": true
+    })).unwrap();
     let ctx = BridgeContext::new(
         Arc::new(FakeSettings::with_settings(settings)),
         Arc::new(FakeRuntime::default()),
@@ -975,10 +782,10 @@ async fn settings_get_does_not_expose_stepwise_api_key_to_renderer() {
     let result = handle_bridge_request(ctx, "/settings/get", json!({})).await;
 
     assert!(result.get("codexAppStepwiseApiKey").is_none());
-    assert_eq!(
-        result["codexAppStepwiseApiKeyEnv"],
-        json!("CODEX_STEPWISE_API_KEY")
-    );
+    assert!(result.get("codexAppStepwiseEnabled").is_none());
+    assert!(result.get("codexAppStepwiseApiKeyEnv").is_none());
+    assert_eq!(result["codexAppAnswerOutlineEnabled"], true);
+    assert!(!result.to_string().contains("old-secret"));
 }
 
 #[tokio::test]
@@ -1050,60 +857,20 @@ async fn bridge_context_core_with_app_dir_exposes_runtime_codex_app_version() {
 }
 
 #[tokio::test]
-async fn stepwise_routes_use_settings_service() {
-    let settings = BackendSettings {
-        codex_app_stepwise_enabled: false,
-        codex_app_stepwise_generation_mode: "manual".to_string(),
-        codex_app_stepwise_direct_send: true,
-        codex_app_stepwise_model: "settings-service-stepwise".to_string(),
-        codex_app_stepwise_max_items: 3,
-        ..BackendSettings::default()
-    };
-    let ctx = BridgeContext::new(
-        Arc::new(FakeSettings::with_settings(settings)),
-        Arc::new(FakeRuntime::default()),
-        Arc::new(FakeData::default()),
-    );
-
-    let public_settings = handle_bridge_request(ctx.clone(), "/stepwise/settings", json!({})).await;
-    assert_eq!(public_settings["settings"]["enabled"], json!(false));
-    assert_eq!(
-        public_settings["settings"]["generationMode"],
-        json!("manual")
-    );
-    assert_eq!(
-        public_settings["settings"]["answerOutlineEnabled"],
-        json!(false)
-    );
-    assert_eq!(public_settings["settings"]["directSend"], json!(true));
-    assert_eq!(
-        public_settings["settings"]["model"],
-        json!("settings-service-stepwise")
-    );
-    assert_eq!(public_settings["settings"]["maxItems"], json!(3));
-    assert_eq!(
-        handle_bridge_request(
-            ctx.clone(),
-            "/stepwise/generate",
-            json!({"request": {"lastUserMessage": "请继续", "lastAssistantMessage": "已完成"}}),
-        )
-        .await,
-        json!({
-            "status": "ok",
-            "disabled": true,
-            "protocol": "chat_completions",
-            "items": []
-        })
-    );
-    assert_eq!(
-        handle_bridge_request(ctx, "/stepwise/test", json!({})).await,
-        json!({
-            "status": "ok",
-            "disabled": true,
-            "protocol": "chat_completions",
-            "items": []
-        })
-    );
+async fn lite_rejects_retired_bridge_routes() {
+    let ctx = test_context();
+    for path in [
+        "/whale/balance", "/whale/history", "/whale/session", "/whale/full", "/whale/media",
+        "/agent-pet/catalog", "/agent-pet/image", "/agent-pet/sound", "/agent-pet/import-sound",
+        "/image-overlay/image", "/stepwise/settings", "/stepwise/generate", "/stepwise/test",
+        "/script-market/list", "/script-market/install", "/script-market/package/prepare",
+        "/script-market/package/install", "/script-market/package/discard", "/task-board",
+        "/extension-market/community", "/extension-market/published", "/extension-market/dsh",
+    ] {
+        let result = handle_bridge_request(ctx.clone(), path, json!({})).await;
+        assert_eq!(result["status"], "failed", "{path}: {result}");
+        assert_eq!(result["message"], "Unknown bridge path", "{path}: {result}");
+    }
 }
 
 #[tokio::test]
@@ -1176,7 +943,7 @@ async fn runtime_routes_keep_user_script_inventory_shape() {
 }
 
 #[tokio::test]
-async fn runtime_status_devtools_repair_and_ads_routes_are_dispatched() {
+async fn runtime_status_devtools_and_repair_routes_are_dispatched() {
     let runtime = Arc::new(FakeRuntime::default());
     let ctx = BridgeContext::new(
         Arc::new(FakeSettings::default()),
@@ -1188,7 +955,7 @@ async fn runtime_status_devtools_repair_and_ads_routes_are_dispatched() {
         handle_bridge_request(ctx.clone(), "/devtools/open", json!({})).await,
         json!({"status": "ok", "opened": true})
     );
-    let manager_payload = json!({"page": "settings", "section": "stepwise"});
+    let manager_payload = json!({"page": "settings", "section": "dictation"});
     assert_eq!(
         handle_bridge_request(ctx.clone(), "/manager/open", manager_payload.clone()).await,
         json!({"status": "ok", "opened": "manager"})
@@ -1504,6 +1271,26 @@ fn deleting_an_extension_package_moves_the_folder_to_trash() {
     assert!(manager.delete_user_script_with_trash("user:../builtin", &trash).is_err());
 }
 
+// Older installations may still have files and metadata from the original marketplace.
+fn write_legacy_market_script(root: &std::path::Path) {
+    std::fs::write(root.join("user/market-demo.js"), "window.demo = true;").unwrap();
+    let legacy = json!({
+        "enabled": true,
+        "scripts": {"user:market-demo.js": true},
+        "market": {
+            "user:market-demo.js": {
+                "id": "demo",
+                "name": "Demo",
+                "version": "1.0.0",
+                "homepage": "https://example.com/demo",
+                "script_url": "https://example.com/demo.js",
+                "installed_at": "1700000000"
+            }
+        }
+    });
+    std::fs::write(root.join("user_scripts.json"), legacy.to_string()).unwrap();
+}
+
 #[tokio::test]
 async fn user_script_manager_deletes_market_script_metadata_and_rejects_builtin_delete() {
     let temp = tempfile::tempdir().unwrap();
@@ -1517,27 +1304,7 @@ async fn user_script_manager_deletes_market_script_metadata_and_rejects_builtin_
         user_dir.clone(),
         temp.path().join("user_scripts.json"),
     );
-    let script = codex_plus_core::script_market::MarketScript {
-        id: "demo".to_string(),
-        name: "Demo".to_string(),
-        description: String::new(),
-        version: "1.0.0".to_string(),
-        author: String::new(),
-        tags: Vec::new(),
-        homepage: "https://example.com/demo".to_string(),
-        script_url: "https://example.com/demo.js".to_string(),
-        requirements: Vec::new(),
-        limitations: Vec::new(),
-        icon: String::new(),
-        updated_at: String::new(),
-    };
-
-    codex_plus_core::script_market::install_market_script_content(
-        &manager,
-        &script,
-        b"window.demo = true;",
-    )
-    .unwrap();
+    write_legacy_market_script(temp.path());
     manager
         .set_script_enabled("user:market-demo.js", false)
         .unwrap();
@@ -1740,63 +1507,16 @@ fn user_script_manager_tolerates_bad_config_fields_and_updates_atomically() {
 }
 
 #[test]
-fn script_market_manifest_filters_invalid_entries() {
-    let raw = serde_json::json!({
-        "version": 1,
-        "updated_at": "2026-05-21T00:00:00Z",
-        "scripts": [
-            {
-                "id": "demo",
-                "name": "Demo",
-                "description": "Useful demo",
-                "version": "1.0.0",
-                "author": "BigPizzaV3",
-                "tags": ["ui", 42],
-                "homepage": "https://example.com/demo",
-                "script_url": "https://example.com/demo.js",
-            },
-            { "id": "", "name": "Bad", "version": "1", "script_url": "https://example.com/bad.js" },
-            { "id": "missing-url", "name": "Bad", "version": "1" }
-        ]
-    });
-
-    let manifest = codex_plus_core::script_market::parse_market_manifest(raw).unwrap();
-
-    assert_eq!(manifest.version, 1);
-    assert_eq!(manifest.updated_at.as_deref(), Some("2026-05-21T00:00:00Z"));
-    assert_eq!(manifest.scripts.len(), 1);
-    assert_eq!(manifest.scripts[0].id, "demo");
-    assert_eq!(manifest.scripts[0].tags, vec!["ui"]);
-}
-
-#[test]
 fn user_script_inventory_includes_market_metadata() {
     let temp = tempfile::tempdir().unwrap();
     let user_dir = temp.path().join("user");
     std::fs::create_dir_all(&user_dir).unwrap();
-    std::fs::write(user_dir.join("market-demo.js"), "window.demo = true;").unwrap();
+    write_legacy_market_script(temp.path());
     let manager = UserScriptManager::new(
         temp.path().join("builtin"),
         user_dir,
         temp.path().join("user_scripts.json"),
     );
-
-    manager
-        .record_market_install(&codex_plus_core::script_market::MarketScript {
-            id: "demo".to_string(),
-            name: "Demo".to_string(),
-            description: "Useful demo".to_string(),
-            version: "1.0.0".to_string(),
-            author: "BigPizzaV3".to_string(),
-            tags: vec!["ui".to_string()],
-            homepage: "https://example.com/demo".to_string(),
-            script_url: "https://example.com/demo.js".to_string(),
-            requirements: Vec::new(),
-            limitations: Vec::new(),
-            icon: String::new(),
-            updated_at: String::new(),
-        })
-        .unwrap();
 
     let inventory = manager.inventory().unwrap();
 
@@ -1811,79 +1531,6 @@ fn user_script_inventory_includes_market_metadata() {
     assert_eq!(
         inventory["scripts"][0]["homepage"],
         "https://example.com/demo"
-    );
-}
-
-#[test]
-fn install_market_script_writes_file_and_records_metadata() {
-    let temp = tempfile::tempdir().unwrap();
-    let manager = UserScriptManager::new(
-        temp.path().join("builtin"),
-        temp.path().join("user"),
-        temp.path().join("user_scripts.json"),
-    );
-    let script = codex_plus_core::script_market::MarketScript {
-        id: "demo".to_string(),
-        name: "Demo".to_string(),
-        description: String::new(),
-        version: "1.0.0".to_string(),
-        author: String::new(),
-        tags: Vec::new(),
-        homepage: "https://example.com/demo".to_string(),
-        script_url: "https://example.com/demo.js".to_string(),
-        requirements: Vec::new(),
-        limitations: Vec::new(),
-        icon: String::new(),
-        updated_at: String::new(),
-    };
-
-    codex_plus_core::script_market::install_market_script_content(
-        &manager,
-        &script,
-        b"window.demo = true;",
-    )
-    .unwrap();
-
-    assert_eq!(
-        std::fs::read_to_string(temp.path().join("user").join("market-demo.js")).unwrap(),
-        "window.demo = true;"
-    );
-    let inventory = manager.inventory().unwrap();
-    assert_eq!(inventory["scripts"][0]["market_id"], "demo");
-}
-
-#[test]
-fn install_market_script_ignores_checksum_mismatch_and_replaces_existing_file() {
-    let temp = tempfile::tempdir().unwrap();
-    let user_dir = temp.path().join("user");
-    std::fs::create_dir_all(&user_dir).unwrap();
-    std::fs::write(user_dir.join("market-demo.js"), "old").unwrap();
-    let manager = UserScriptManager::new(
-        temp.path().join("builtin"),
-        user_dir.clone(),
-        temp.path().join("user_scripts.json"),
-    );
-    let script = codex_plus_core::script_market::MarketScript {
-        id: "demo".to_string(),
-        name: "Demo".to_string(),
-        description: String::new(),
-        version: "1.0.0".to_string(),
-        author: String::new(),
-        tags: Vec::new(),
-        homepage: String::new(),
-        script_url: "https://example.com/demo.js".to_string(),
-        requirements: Vec::new(),
-        limitations: Vec::new(),
-        icon: String::new(),
-        updated_at: String::new(),
-    };
-
-    codex_plus_core::script_market::install_market_script_content(&manager, &script, b"new")
-        .unwrap();
-
-    assert_eq!(
-        std::fs::read_to_string(user_dir.join("market-demo.js")).unwrap(),
-        "new"
     );
 }
 
@@ -1946,9 +1593,7 @@ fn test_context() -> BridgeContext {
 struct FakeSettings {
     settings: Mutex<BackendSettings>,
     codex_app_version: Mutex<String>,
-    agent_pet_cache: tempfile::TempDir,
-    /// 当作有启用中的拓展（Agent 桌宠）声明了桌宠 / 大肥鱼的数据路由。
-    pet_routes_declared: bool,
+    temp_dir: tempfile::TempDir,
 }
 
 impl Default for FakeSettings {
@@ -1956,8 +1601,7 @@ impl Default for FakeSettings {
         Self {
             settings: Mutex::new(BackendSettings::default()),
             codex_app_version: Mutex::new(String::new()),
-            agent_pet_cache: tempfile::TempDir::new().unwrap(),
-            pet_routes_declared: false,
+            temp_dir: tempfile::TempDir::new().unwrap(),
         }
     }
 }
@@ -1976,32 +1620,18 @@ impl FakeSettings {
             ..Self::default()
         }
     }
-
-    fn declaring_pet_routes(mut self) -> Self {
-        self.pet_routes_declared = true;
-        self
-    }
 }
 
 #[async_trait]
 impl BridgeSettingsService for FakeSettings {
     fn codex_home_dir(&self) -> std::path::PathBuf {
-        self.agent_pet_cache.path().join("codex")
+        self.temp_dir.path().join("codex")
     }
     fn gateway_store(&self) -> codex_plus_core::gateway::store::GatewayStore {
-        codex_plus_core::gateway::store::GatewayStore::at(self.agent_pet_cache.path().join("gateway.json"))
-    }
-    fn agent_pet_cache_dir(&self) -> std::path::PathBuf {
-        self.agent_pet_cache.path().join("agent-pet-cache")
-    }
-    fn agent_pet_custom_dir(&self) -> std::path::PathBuf {
-        self.agent_pet_cache.path().join("agent-pet-custom")
-    }
-    fn whale_ledger_path(&self) -> std::path::PathBuf {
-        self.agent_pet_cache.path().join("whale.sqlite3")
+        codex_plus_core::gateway::store::GatewayStore::at(self.temp_dir.path().join("gateway.json"))
     }
     fn extension_route_declared(&self, _route: &str) -> bool {
-        self.pet_routes_declared
+        false
     }
     async fn get_settings(&self) -> anyhow::Result<BackendSettings> {
         Ok(self.settings.lock().unwrap().clone())
@@ -2164,13 +1794,6 @@ impl Default for FakeData {
 
 #[async_trait]
 impl BridgeDataService for FakeData {
-    async fn whale_history(&self, _payload: Value) -> anyhow::Result<Value> {
-        Ok(json!({"status":"ok","complete":true,"models":[],"days":[],"records":[]}))
-    }
-    async fn whale_session(&self, session: SessionRef) -> anyhow::Result<Value> {
-        Ok(json!({"status": "ok", "sessionId": session.session_id}))
-    }
-
     async fn delete(&self, session: SessionRef) -> anyhow::Result<DeleteResult> {
         Ok(DeleteResult {
             status: DeleteStatus::LocalDeleted,
@@ -2406,23 +2029,22 @@ async fn retired_remote_routes_are_unavailable() {
     }
 }
 
-/// 管理器登记的宿主路由（Codex 拓展页的社区 / 我发布的 / dsh 插件）：登记后按路径分发，错误转成 failed；
-/// 没登记的路径仍是未知路径。
+/// 未登记的宿主路径不可调用，处理器返回的错误映射为 failed。
 #[tokio::test]
 async fn host_routes_dispatch_registered_handlers_and_map_errors() {
     use codex_plus_core::routes::{HostRouteHandler, register_host_route};
     let ctx = test_context();
-    let unregistered = handle_bridge_request(ctx.clone(), "/extension-market/test-host-missing", json!({})).await;
+    let unregistered = handle_bridge_request(ctx.clone(), "/test-host/missing", json!({})).await;
     assert_eq!(unregistered["message"], "Unknown bridge path");
 
     let echo: HostRouteHandler = Arc::new(|payload| Box::pin(async move { Ok(json!({ "status": "ok", "echo": payload })) }));
-    register_host_route("/extension-market/test-host-echo", echo);
-    let ok = handle_bridge_request(ctx.clone(), "/extension-market/test-host-echo", json!({ "action": "list" })).await;
+    register_host_route("/test-host/echo", echo);
+    let ok = handle_bridge_request(ctx.clone(), "/test-host/echo", json!({ "action": "list" })).await;
     assert_eq!(ok["echo"]["action"], "list");
 
     let failing: HostRouteHandler = Arc::new(|_| Box::pin(async { anyhow::bail!("gh 未登录") }));
-    register_host_route("/extension-market/test-host-failing", failing);
-    let failed = handle_bridge_request(ctx, "/extension-market/test-host-failing", json!({})).await;
+    register_host_route("/test-host/failing", failing);
+    let failed = handle_bridge_request(ctx, "/test-host/failing", json!({})).await;
     assert_eq!(failed["status"], "failed");
     assert!(failed["message"].as_str().unwrap_or_default().contains("gh 未登录"));
 }

@@ -67,19 +67,7 @@ const demoSettings = {
   protocolProxyMapUnlistedModels: false,
   helperMaxRequestBodyMib: 128,
   codexAppCapacityAutoRetry: false,
-  codexAppStepwiseEnabled: false,
   codexAppAnswerOutlineEnabled: false,
-  codexAppStepwiseDirectSend: false,
-  codexAppStepwiseProtocol: "chat_completions",
-  codexAppStepwiseGenerationMode: "auto",
-  codexAppStepwiseBaseUrl: "",
-  codexAppStepwiseApiKey: "",
-  codexAppStepwiseApiKeyEnv: "CODEX_STEPWISE_API_KEY",
-  codexAppStepwiseModel: "",
-  codexAppStepwiseMaxItems: 4,
-  codexAppStepwiseMaxInputChars: 6000,
-  codexAppStepwiseMaxOutputTokens: 500,
-  codexAppStepwiseTimeoutMs: 8000,
   codexGoalsEnabled: false,
   relayBaseUrl: "",
   relayApiKey: "",
@@ -172,24 +160,6 @@ const demoSettings = {
   activeAggregateRelayId: "",
   relayTestModel: "gpt-5.4-mini",
   tools: {},
-  codexAppWhaleBalanceProtocol: "auto",
-  codexAppWhaleBalancePath: "",
-  codexAppWhaleBalanceField: "",
-  codexAppWhaleBalanceCurrency: "USD",
-  codexAppWhaleBalanceScale: 1,
-  agentPet: {
-    enabled: false,
-    kind: "image",
-    agents: ["codex"],
-    image: "whale",
-    customImageUrl: "",
-    size: 112,
-    soundEnabled: true,
-    soundSet: "duck",
-    customSoundPress: "",
-    customSoundRelease: "",
-    volume: 0.6,
-  },
 };
 
 // `?codexMode=aggregate`：Codex 已经经本地服务（聚合），「连接与供应商」落在聚合视图；截 README 配图用。
@@ -197,49 +167,6 @@ const demoSettings = {
 if (new URLSearchParams(window.location.search).get("codexMode") === "aggregate") {
   demoSettings.relayProfiles.push({ ...demoSettings.relayProfiles[0], id: "codex-plus-gateway", name: "Codex++", baseUrl: "http://127.0.0.1:63130/v1", upstreamBaseUrl: "http://127.0.0.1:63130/v1" });
   demoSettings.activeRelayId = "codex-plus-gateway";
-}
-
-// 网页预览不走后端缓存，直接引用 jsDelivr 上的同一份图片。
-const agentPetCatalog: Array<[string, string, string]> = [
-  ["whale", "鲸鱼", "Spouting whale/3D/spouting_whale_3d.png"],
-  ["cat", "小猫", "Cat/3D/cat_3d.png"],
-  ["dog", "小狗", "Dog face/3D/dog_face_3d.png"],
-  ["fox", "狐狸", "Fox/3D/fox_3d.png"],
-  ["panda", "熊猫", "Panda/3D/panda_3d.png"],
-  ["penguin", "企鹅", "Penguin/3D/penguin_3d.png"],
-  ["hamster", "仓鼠", "Hamster/3D/hamster_3d.png"],
-  ["rabbit", "兔子", "Rabbit face/3D/rabbit_face_3d.png"],
-  ["frog", "青蛙", "Frog/3D/frog_3d.png"],
-  ["octopus", "章鱼", "Octopus/3D/octopus_3d.png"],
-  ["chick", "小鸡", "Baby chick/3D/baby_chick_3d.png"],
-  ["duck", "鸭子", "Duck/3D/duck_3d.png"],
-  ["dolphin", "海豚", "Dolphin/3D/dolphin_3d.png"],
-  ["otter", "水獭", "Otter/3D/otter_3d.png"],
-  ["unicorn", "独角兽", "Unicorn/3D/unicorn_3d.png"],
-  ["dino", "恐龙", "Sauropod/3D/sauropod_3d.png"],
-  ["robot", "机器人", "Robot/3D/robot_3d.png"],
-  ["ghost", "小幽灵", "Ghost/3D/ghost_3d.png"],
-];
-// 二次元图库是 Commons 直链，预览直接引用。
-const agentPetAnimeCatalog: Array<[string, string, string, string]> = [
-  ["chibi-bow", "蝴蝶结", "https://upload.wikimedia.org/wikipedia/commons/c/c1/Chibiw.png", "asrafil · CC0"],
-  ["chibi-girl", "Q版少女", "https://upload.wikimedia.org/wikipedia/commons/4/4c/Cute_girl.png", "dcatcherex · CC0"],
-  ["anime-girl", "马尾少女", "https://upload.wikimedia.org/wikipedia/commons/e/e7/Anime_girl_publicdomainq.png", "oksmith · CC0"],
-  ["anime-angry", "炸毛少女", "https://upload.wikimedia.org/wikipedia/commons/c/c5/Angry_anime_girl.png", "snoopingasusual · CC0"],
-];
-
-function agentPetPreviewImage(image: string, customImageUrl: string) {
-  if (image === "custom") {
-    return /^https:\/\//.test(customImageUrl)
-      ? { status: "ok", image: customImageUrl }
-      : { status: "failed", message: "自定义图片只支持 https:// 地址" };
-  }
-  const anime = agentPetAnimeCatalog.find(([id]) => id === image);
-  if (anime) return { status: "ok", image: anime[2] };
-  const entry = agentPetCatalog.find(([id]) => id === image);
-  if (!entry) return { status: "failed", message: `未知的内置桌宠图片：${image}` };
-  const path = entry[2].split("/").map(encodeURIComponent).join("/");
-  return { status: "ok", image: `https://cdn.jsdelivr.net/gh/microsoft/fluentui-emoji@1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/${path}` };
 }
 
 const overview = ok({
@@ -566,7 +493,7 @@ const demoPluginMarket = {
 
 // 本地拓展演示数据：一个单文件脚本、一个已加载的拓展包、一个清单有误的拓展包。
 const demoBuiltins = [
-  ["agent-pet", "Agent 桌宠", true, null], ["dictation", "语音听写", false, null],
+  ["dictation", "语音听写", false, null],
   ["turn-rewind", "轮次回退", true, "user:pomodoro_timer"],
   ["side-chat-save", "侧聊保存", true, null], ["history-turn-recovery", "历史轮次补全", true, null],
   ["capacity-auto-retry", "容量不足自动重试", true, null],
@@ -634,21 +561,6 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "start_gateway_subscription_login": return ok({ start: { message: "", state: {} } }) as T;
     case "scan_agent_cache": return ok({ report: agentCacheReport }) as T;
     case "fetch_provider_models": return ok({ models: ["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"], endpoint: "https://api.anthropic.com/v1/models" }) as T;
-    case "agent_pet_catalog": return [
-      ...agentPetCatalog.map(([id, name]) => ({ id, name })),
-      ...agentPetAnimeCatalog.map(([id, name, , credit]) => ({ id, name, credit })),
-    ] as T;
-    // 演示模式没有内嵌音频，返回空表；页面照常显示，试听静音。
-    case "agent_pet_sounds": return {} as T;
-    case "agent_pet_sound_catalog": return [
-      { id: "nya", name: "猫娘「にゃ」", author: "Mike_bes", license: "CC0", sourceUrl: "https://freesound.org/people/Mike_bes/sounds/336012/" },
-      { id: "sparkle", name: "魔法闪光", author: "Hemplock / MLaudio", license: "CC0", sourceUrl: "https://freesound.org/people/Hemplock/sounds/618961/" },
-    ] as T;
-    case "agent_pet_sound": return { status: "failed", message: "网页预览不提供音效下载" } as T;
-    case "agent_pet_import_sound": return { status: "ok", file: `${String(args.slot ?? "press")}-0123456789abcdef.mp3` } as T;
-    // 网页预览不内嵌大肥鱼素材，页面会显示占位。
-    case "agent_pet_whale_image": return "" as T;
-    case "agent_pet_image": return agentPetPreviewImage(String(args.image ?? ""), String(args.customImageUrl ?? "")) as T;
     case "lookup_model_prices": return ok({ source: "models.dev", fetchedAtMs: Date.now(), prices: ((args.models as string[]) ?? []).map((model) => ({ model, price: { providerId: "anthropic", providerName: "Anthropic", modelId: model, currency: "USD", input: 3, cachedInput: 0.3, output: 15, context: 200000 } })) }) as T;
     case "list_installed_skills":
     case "refresh_skill_catalog": return demoSkills as T;
@@ -702,14 +614,6 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "load_pending_provider_import": return ok({ pending: null }) as T;
     case "load_watcher_state": return ok({ enabled: false, running: false, status: "disabled", message: "演示模式" }) as T;
     case "load_auto_takeover_state": return ok({ running: false, enabled: false, message: "演示模式" }) as T;
-    case "refresh_script_market": return ok({ market: { status: "ok", message: "演示模式", updatedAt: "2026-10-26T12:51:00Z", scripts: [
-      { id: "relay-balance", name: "Codex Relay Balance", description: "通用中转站余额与模型用量监控，支持自动读取或手动填写接口、日期范围、Token 明细和实际扣费倍率。", version: "0.3.7", author: "Codex++ Community", tags: ["codex", "relay", "balance", "usage", "quota"], homepage: "https://github.com/demo/relay-balance", script_url: "", installed: false, installedVersion: "", updateAvailable: false },
-      { id: "model-matrix", name: "Codex Model Matrix", description: "紧凑且适配主题的 Codex 模型选择器，配备可拖动吸附的推理强度滑块。", version: "1.0.0", author: "lx", tags: ["codex", "models", "reasoning"], homepage: "https://github.com/demo/model-matrix", script_url: "", installed: true, installedVersion: "1.0.0", updateAvailable: false },
-      { id: "context-meter", name: "Codex Context Used Meter", description: "在 Codex App 对话界面显示当前会话上下文余量。", version: "101", author: "Minghou-Lei", tags: ["context", "tokens"], homepage: "", script_url: "", installed: false, installedVersion: "", updateAvailable: false },
-    ], packages: [
-      { kind: "package", id: "session-search", name: L("会话搜索", "Session search"), description: L("在侧边栏搜索全部历史会话，回车跳到命中的那一轮。", "Search all past sessions from the sidebar and jump to the matching turn."), version: "1.0.0", author: "Codex++", tags: ["history"], homepage: "", icon: "", updatedAt: "2026-10-30", repo: "BigPizzaV3/codexpp-session-search", tag: "v1.0.0", sha: "9c1e0b7d3a5f6e8c9d0a1b2c3d4e5f6a7b8c4f2a", official: true, channel: "official", installed: false, installedVersion: "", installedSha: "", updateAvailable: false },
-      { kind: "package", id: "word-guard", name: L("命令守卫", "Command guard"), description: L("拦截危险的 shell 命令，并给出更安全的替代写法。", "Block dangerous shell commands and suggest safer alternatives."), version: "1.2.0", author: "alice", tags: ["hooks"], homepage: "", icon: "", updatedAt: "2026-10-28", repo: "alice/codexpp-word-guard", tag: "v1.2.0", sha: "4f2a9c1e0b7d3a5f6e8c9d0a1b2c3d4e5f6a7b8c", official: false, channel: "curated", installed: true, installedVersion: "1.1.0", installedSha: "0b7d3a5f6e8c9d0a1b2c3d4e5f6a7b8c4f2a9c1e", updateAvailable: true },
-    ], blockedInstalled: [] }, user_scripts: demoUserScripts }) as T;
     case "load_ccs_providers": return ok({ providers: [] }) as T;
     case "load_local_sessions":
     case "list_local_sessions": return ok({ dbPath: "演示模式", dbPaths: [], sessions: demoCodexSessions(), offset: 0, limit: 50, hasMore: false, totalCount: 4 }) as T;
@@ -765,70 +669,6 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
         autoChoice: "ChatGPT / gpt-image-2",
       } as T;
     }
-    case "extension_creator_request": return {
-      status: args.action === "connect" ? "connected" : args.action === "disconnect" ? "disconnected" : "not_connected",
-      message: "", configPath: "~/.codex/config.toml", extensionsDirectory: "~/.config/Codex++/user_scripts",
-    } as T;
-    // 社区拓展演示数据：一个带钩子与后台的、一个只有页面脚本且已安装的、一个需要新版 Codex++ 的。
-    case "extension_publish_request": {
-      const report = { id: args.payload?.id, name: L("字数统计", "Word count"), version: args.action === "bump" ? "1.0.1" : "1.0.0", description: L("统计输入框字数", "Count characters"), errors: [], warnings: [L("没有 README，发布时会按清单生成一份", "No README; one will be generated from the manifest")], secrets: [], files: 4, bytes: 5120, hasReadme: false, hasLicense: false, publishedRepo: null, suggestedRepoName: `codexpp-${args.payload?.id}`, gh: { ready: true, account: "demo-user" } };
-      if (args.action === "publish") return { ok: true, repo: `demo-user/codexpp-${args.payload?.id}`, url: "https://github.com/", version: "1.0.0", steps: ["发布前检查", "确认 GitHub 账号", "确认 git 身份", "创建仓库", "初始化工作副本", "整理文件", "提交", "打标签", "推送", "创建 release", "添加 topic"].map((step) => ({ step, ok: true, output: "" })) } as T;
-      return report as T;
-    }
-    case "extension_community_request": {
-      const perms = (extra: Record<string, unknown> = {}) => ({ backend: null, hooks: [], gatewayRequest: 0, gatewayResponse: 0, tools: [], routes: [], renderer: ["main.js"], ...extra });
-      const entry = (repo: string, extra: Record<string, unknown>) => ({
-        repo, url: `https://github.com/${repo}`, owner: repo.split("/")[0], ownerAvatar: "", description: "", stars: 0, license: "MIT",
-        pushedAt: "2026-10-28T09:00:00Z", id: repo.split("/")[1], name: repo.split("/")[1], version: "1.0.0", author: "", homepage: "",
-        icon: "", keywords: [], engine: 1, compatible: true, permissions: perms(), installed: null, ...extra,
-      });
-      if (args.action === "prepare" || args.action === "preparePackage") return {
-        channel: args.action === "preparePackage" ? "curated" : "community",
-        token: "demo", repo: args.payload?.repo ?? "alice/codexpp-word-guard", id: "word-guard", name: L("命令守卫", "Command guard"), version: "1.2.0", tag: "v1.2.0",
-        sha: "4f2a9c1e0b7d3a5f6e8c9d0a1b2c3d4e5f6a7b8c", fromDefaultBranch: false, fromAsset: true,
-        permissions: perms({ backend: "backend/main.mjs", hooks: [{ event: "PreToolUse", matcher: "^Bash$" }], gatewayRequest: 1, tools: ["guard_status"], routes: ["/settings/get"] }),
-        conflict: null,
-      } as T;
-      if (args.action === "install") return { hooks: true, hooksAdded: true } as T;
-      if (args.action === "discard") return {} as T;
-      return {
-        enabled: true, fetchedAt: Math.floor(Date.now() / 1000) - 180, stale: false, problems: [], message: "",
-        entries: [
-          entry("alice/word-guard", { name: L("命令守卫", "Command guard"), stars: 128, version: "1.3.0", description: L("拦下危险的 shell 命令，并在后台记录审计日志。", "Blocks dangerous shell commands and keeps an audit log."), permissions: perms({ backend: "backend/main.mjs", hooks: [{ event: "PreToolUse", matcher: "^Bash$" }], gatewayRequest: 1, tools: ["guard_status"] }) }),
-          entry("bob/word-count", { name: L("字数统计", "Word count"), stars: 37, description: L("在输入框旁显示字数。", "Shows a word count next to the composer."), installed: { version: "1.0.0", tag: "v1.0.0", sha: "1111111", fromDefaultBranch: false } }),
-          entry("carol/future-panel", { name: L("实验面板", "Experimental panel"), stars: 5, engine: 2, compatible: false, description: L("需要下一版拓展 API。", "Needs the next extension API.") }),
-        ],
-      } as T;
-    }
-    // dsh 插件演示数据：一个按教程写的组合包（工具 + skill + MCP 行 + 不兼容行）。
-    case "dsh_plugins_request": if (args.action === "browse_index") return {
-      entries: [
-        { name: "@deepseek-ai/dsh-persona", title: L("人设", "Persona"), description: L("给模型加一段人设提示词", "Adds a persona prompt"), version: "0.2.0", source: "@deepseek-ai/dsh-persona@0.2.0", note: null },
-        { name: "dsh-git-demo", title: "Git demo", description: L("从 git 仓库导入", "Imported from git"), version: "1.0.0", source: "https://github.com/x/y.git#abc123&path:packages/demo", note: null },
-      ],
-    } as T; else return {
-      message: "",
-      plugins: [{
-        id: "dsh-greet-bundle", name: "dsh-greet-bundle", version: "0.1.0",
-        source: { type: "npm", spec: "dsh-greet-bundle" }, root: "", managed: true, enabled: true,
-        disabledRows: [], configs: { greet: { greeting: "Hi there" } }, importedSkills: ["greet-skill"], toolCount: 1,
-        mcpJson: JSON.stringify({ mcpServers: { demo: { command: "npx", args: ["-y", "@modelcontextprotocol/server-everything"] } } }, null, 2),
-        companion: { id: "dsh-dsh-greet-bundle", hooks: ["PreToolUse", "Stop"], instructions: true, staticPrompt: true, installed: true, enabled: true, scriptsEnabled: true },
-        report: {
-          kind: "bundle", title: L("问候工具", "Greeting tools"), description: L("给 dsh 用的问候工具。", "Greeting tools for dsh."), client: false, diagnostics: [],
-          skills: [{ name: "greet-skill", description: "How to greet people politely." }],
-          rows: [
-            { id: "greet", module: "dsh-greet-bundle", status: "compatible", kind: "plugin", reasons: [], notes: [], mappings: ["instructions", "PreToolUse", "Stop"], tools: [{ name: "greet", description: "Greet someone by name." }],
-              configSchema: { type: "object", dict: { greeting: { type: "string", meta: { default: "Hello", description: L("问候语", "Greeting") } }, punctuation: { type: "union", list: [{ type: "const", value: "!" }, { type: "const", value: "." }], meta: { default: "!" } }, times: { type: "number", meta: { default: 1, min: 1, max: 5 } } } } },
-            { id: "session-tool", module: "./session.js", status: "incompatible", kind: "plugin", reasons: [L("依赖 Codex++ 不提供的服务：sessions（属于 dsh 的 agent 循环 / 会话 / 模型等运行时）", "Needs services Codex++ does not provide: sessions")], notes: [], tools: [] },
-            { id: "demo-mcp", module: "@deepseek-ai/dsh-mcp-client", status: "compatible", kind: "mcp", reasons: [], notes: [L("MCP 配置可导入 Codex；reconnect、toolCallTimeoutMs 等 dsh 专属字段会被丢弃", "The MCP config can be imported into Codex; dsh-only fields are dropped")], tools: [] },
-          ],
-        },
-      }],
-      integration: { status: "registered", registered: true, message: "" },
-      toolchain: { node: "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node", npm: "/usr/local/bin/npm", git: "/usr/bin/git" },
-      pluginDir: "",
-    } as T;
     default: return ok() as T;
   }
 }

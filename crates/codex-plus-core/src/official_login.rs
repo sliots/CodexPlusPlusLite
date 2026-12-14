@@ -196,10 +196,19 @@ fn has_last_refresh(object: &serde_json::Map<String, Value>) -> bool {
 
 /// `last_refresh` 的 RFC 3339 时间戳：给了签发时间用它，否则用现在。
 pub(crate) fn last_refresh_stamp(issued_at_secs: Option<u64>) -> String {
-    match issued_at_secs {
-        Some(secs) => crate::extension_curation::utc_iso(secs),
-        None => crate::extension_curation::now_iso(),
-    }
+    let stamp = issued_at_secs
+        .and_then(|secs| i64::try_from(secs).ok())
+        .and_then(|secs| time::OffsetDateTime::from_unix_timestamp(secs).ok())
+        .unwrap_or_else(time::OffsetDateTime::now_utc);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.000Z",
+        stamp.year(),
+        u8::from(stamp.month()),
+        stamp.day(),
+        stamp.hour(),
+        stamp.minute(),
+        stamp.second()
+    )
 }
 
 fn jwt_exp_ms(token: &str) -> Option<i64> {

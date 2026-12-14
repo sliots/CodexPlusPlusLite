@@ -9,7 +9,7 @@ import type { ExtensionConfigField, LocalizedText } from "./extension-config-sch
 export type { ExtensionConfigField, LocalizedText, SchemasteryJson } from "./extension-config-schema";
 export { schemasteryFields } from "./extension-config-schema";
 
-// 拓展清单 config 与 dsh 插件 Config 共用的设置表单（从 App.tsx 拆出，「dsh 插件」分栏也用它）。
+// 根据本地拓展的 config 清单生成设置表单。
 
 function ToggleVisual() {
   return (

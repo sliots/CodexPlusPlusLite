@@ -32,7 +32,8 @@ test("导览沿用侧栏顺序，仅介绍 Codex 入口", () => {
   assert.doesNotMatch(TOUR_STEPS[0].body, /网关/);
   const step = TOUR_STEPS.find((item) => item.id === "agents")!;
   assert.equal(step.title, "Codex");
-  assert.match(step.body, /连接与供应商.*拓展/);
+  assert.match(step.body, /连接.*供应商.*本地拓展/);
+  assert.doesNotMatch(step.body, /展开 Codex|安装拓展|市场/);
   for (const item of TOUR_STEPS) assert.doesNotMatch(item.body, /各个 Agent|每个 Agent|Claude|Grok/);
   // 使用模式已经取消，文案里不再有按 Agent 名字填的占位符。
   for (const step of TOUR_STEPS) assert.doesNotMatch(step.title + step.body, /\{\d+\}/);

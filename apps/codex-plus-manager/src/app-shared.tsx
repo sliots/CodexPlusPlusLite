@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { parseContextEntries, splitContextConfigText, type CodexContextEntries } from "./context-config-text";
 import { appConfirm } from "./app-dialog";
 import { enhancementPlatformFromUserAgent } from "./enhancement-catalog";
-import { defaultWhaleBalanceSettings, normalizeWhaleBalanceSettings } from "./whale-settings";
 import { defaultDictationSettings, normalizeDictationSettings } from "./dictation-settings";
 import { providerAvatarText } from "./provider-name";
 import { normalizeUpstreamHeaderTimeoutSecs } from "./upstream-header-timeout";
@@ -43,8 +42,6 @@ import type {
   RequestLogEntry,
   RuntimeServiceState,
   Status,
-  StepwiseGenerationMode,
-  StepwiseProtocol,
   TaskProgress,
 } from "./app-types";
 
@@ -59,7 +56,6 @@ export const APP_LOGO_URL = new URL("./assets/codex-plus-logo.png", import.meta.
 export const defaultSettings: BackendSettings = {
   sessionSourceRules: [],
   sessionRetentionPolicies: [],
-  ...defaultWhaleBalanceSettings(),
   codexAppPath: "",
   codexAppAutoTakeover: false,
   codexAppAutoTakeoverWhenActive: "defer",
@@ -118,19 +114,7 @@ export const defaultSettings: BackendSettings = {
   upstreamStreamHeaderTimeoutSecs: null,
   codexAppCapacityAutoRetry: false,
   codexAppTurnRewind: false,
-  codexAppStepwiseEnabled: false,
   codexAppAnswerOutlineEnabled: false,
-  codexAppStepwiseDirectSend: false,
-  codexAppStepwiseProtocol: "chat_completions",
-  codexAppStepwiseGenerationMode: "auto",
-  codexAppStepwiseBaseUrl: "",
-  codexAppStepwiseApiKey: "",
-  codexAppStepwiseApiKeyEnv: "CODEX_STEPWISE_API_KEY",
-  codexAppStepwiseModel: "",
-  codexAppStepwiseMaxItems: 4,
-  codexAppStepwiseMaxInputChars: 6000,
-  codexAppStepwiseMaxOutputTokens: 500,
-  codexAppStepwiseTimeoutMs: 8000,
   codexGoalsEnabled: false,
   relayBaseUrl: "",
   relayApiKey: "",
@@ -746,7 +730,6 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
     sessionSourceRules: settings.sessionSourceRules ?? [],
     sessionRetentionPolicies: settings.sessionRetentionPolicies ?? [],
     usageHistoryEnabled: settings.usageHistoryEnabled === true,
-    ...normalizeWhaleBalanceSettings(settings),
     ccsDbPath: (settings.ccsDbPath || "").trim(),
     dictation: normalizeDictationSettings(settings.dictation),
     relayProfilesEnabled: settings.relayProfilesEnabled !== false,
@@ -767,25 +750,11 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
     helperMaxRequestBodyMib: clampNumber(settings.helperMaxRequestBodyMib ?? 128, 32, 512),
     // 未设置（null / 缺失）沿用后端默认（流式 120 / 非流式 600）；0 表示关闭超时；正数按 120~86400 夹取。
     upstreamStreamHeaderTimeoutSecs: normalizeUpstreamHeaderTimeoutSecs(settings.upstreamStreamHeaderTimeoutSecs),
-    codexAppStepwiseProtocol: normalizeStepwiseProtocol(settings.codexAppStepwiseProtocol),
-    codexAppStepwiseGenerationMode: normalizeStepwiseGenerationMode(settings.codexAppStepwiseGenerationMode),
-    codexAppStepwiseMaxItems: clampNumber(settings.codexAppStepwiseMaxItems ?? 4, 0, 6),
-    codexAppStepwiseMaxInputChars: clampNumber(settings.codexAppStepwiseMaxInputChars || 6000, 1000, 24000),
-    codexAppStepwiseMaxOutputTokens: clampNumber(settings.codexAppStepwiseMaxOutputTokens || 500, 100, 4000),
-    codexAppStepwiseTimeoutMs: clampNumber(settings.codexAppStepwiseTimeoutMs || 8000, 1000, 60000),
     relayCommonConfigContents,
     relayContextConfigContents,
     relayProfiles: profiles,
     activeRelayId,
   });
-}
-
-function normalizeStepwiseProtocol(value: StepwiseProtocol | undefined): StepwiseProtocol {
-  return value === "auto"
-    || value === "responses"
-    || value === "anthropic_messages"
-    ? value
-    : "chat_completions";
 }
 
 /** 与 Rust `normalize_protocol_proxy_auto_retry_status_codes` 保持一致：400~599、去重升序、最多 20 个。 */
@@ -800,10 +769,6 @@ export function normalizeRetryStatusCodes(value: unknown): number[] {
 export function clampNumber(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, Math.round(value)));
-}
-
-function normalizeStepwiseGenerationMode(value: StepwiseGenerationMode | undefined): StepwiseGenerationMode {
-  return value === "manual" ? "manual" : "auto";
 }
 
 /// 列表标签用的短协议名：卡片空间小，「转 Responses」留在编辑页里说明。

@@ -2,7 +2,6 @@
 fn runtime_fragments_expose_the_expected_contract() {
     let state = include_str!("../../../../assets/inject/floating-panel/runtime/state.js");
     let dom = include_str!("../../../../assets/inject/floating-panel/runtime/dom.js");
-    let bridge = include_str!("../../../../assets/inject/floating-panel/runtime/bridge-client.js");
     let context = include_str!("../../../../assets/inject/floating-panel/runtime/answer-context.js");
     let lifecycle = include_str!("../../../../assets/inject/floating-panel/runtime/lifecycle.js");
     let settings = include_str!("../../../../assets/inject/floating-panel/runtime/settings.js");
@@ -13,8 +12,6 @@ fn runtime_fragments_expose_the_expected_contract() {
     assert!(state.contains("runtimeGeneration: 0"));
     assert!(dom.contains("function stripOwnUi"));
     assert!(dom.contains("function elementText"));
-    assert!(bridge.contains("function bridgeCall"));
-    assert_eq!(bridge.matches("window[PAGE_BRIDGE]").count(), 2);
     assert!(context.starts_with("/* Shared answer-context"));
     assert!(context.contains("function contextSnapshot"));
     assert!(context.contains("function findLatestAssistantMessage"));
@@ -25,9 +22,11 @@ fn runtime_fragments_expose_the_expected_contract() {
     assert!(lifecycle.contains("state.runtimeGeneration += 1"));
     assert!(settings.contains("function syncSettings"));
     assert!(settings.contains("function destroy"));
-    assert!(settings.contains("async function start"));
+    assert!(settings.contains("function start"));
 
-    for source in [state.as_str(), dom, bridge, context, lifecycle, settings] {
+    for source in [state.as_str(), dom, context, lifecycle, settings] {
+        assert!(!source.contains("bridgeCall("));
+        assert!(!source.contains("/stepwise/"));
         assert!(!source.contains("import "));
         assert!(!source.contains("export "));
         assert!(!source.contains("new WebSocket"));

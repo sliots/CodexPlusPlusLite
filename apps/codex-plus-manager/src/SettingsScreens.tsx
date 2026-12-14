@@ -1,6 +1,6 @@
 // 设置页：整体设置、关于与更新、Codex 设置与安装维护、网关共用服务设置。
 import { invoke } from "@tauri-apps/api/core";
-import { Copy, Download, Github, ExternalLink, Play, MessageCircle, RefreshCw, Search, Upload, X } from "lucide-react";
+import { Copy, Download, Github, ExternalLink, Play, RefreshCw, Search, Upload, X } from "lucide-react";
 import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -569,15 +569,9 @@ export function AboutScreen({
             </CxRow>
           </CxCard>
         </CxSection>
-        <CxSection title={t("反馈与社区")}>
+        <CxSection title={t("反馈")}>
           <CxCard>
             <CxRow detail={t("在 GitHub Issues 报告问题或提建议")} icon={<Github />} onClick={() => openUrl("https://github.com/BigPizzaV3/CodexPlusPlus/issues")} title={t("反馈问题")}>
-              <ExternalLink aria-hidden="true" className="cx-set-chevron" />
-            </CxRow>
-            <CxRow detail="discord.gg/y96kX7A76v" icon={<MessageCircle />} onClick={() => openUrl("https://discord.gg/y96kX7A76v")} title="Discord">
-              <ExternalLink aria-hidden="true" className="cx-set-chevron" />
-            </CxRow>
-            <CxRow detail="t.me/CodexPlusPlus" icon={<MessageCircle />} onClick={() => openUrl("https://t.me/CodexPlusPlus")} title="Telegram">
               <ExternalLink aria-hidden="true" className="cx-set-chevron" />
             </CxRow>
           </CxCard>

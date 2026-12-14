@@ -1,12 +1,11 @@
   /**
    * 更多视图接口：悬浮球页签、工具调用视图、Codex 设置页分区。
    *
-   * - registerFloatingTab：右下角悬浮球面板里加一个页签（悬浮球的「下一步建议」或「回答大纲」至少开着一个时可见）。
+   * - registerFloatingTab：右下角悬浮球面板里加一个页签（开启「回答大纲」时可见）。
    *   悬浮球是单独注入的脚本，这里把注册项同步到 window.__codexPlusFloatingTabs，再请它重画。
    * - registerToolView：对话里的工具调用 / 命令条目末尾挂一块自己的内容（在 activity.after 插槽上），
    *   按工具名或条目类型匹配；render 收到的 call 带工具名、参数、结果（从会话日志里按调用 id 找）。
    * - registerSettingsSection：Codex++ 设置页左栏加一组（排在内置分组之后、「工具与关于」之前），选中时画拓展自己的内容。
-   * - registerSettingsPanel：「拓展」页面里本拓展详情下方的设置面板，由 40-backend-settings.js 挂载。
    */
 
   // ---------------------------------------------------------------- 悬浮球页签
@@ -27,7 +26,7 @@
     }
     window.__codexPlusFloatingTabs = tabs;
     try {
-      window.__codexStepwisePanel?.renderFloat?.({ preserveMorph: true });
+      window.__codexPlusFloatingPanel?.renderFloat?.({ preserveMorph: true });
     } catch {}
   }
 
@@ -167,7 +166,6 @@
     const dispose = registerCodexPlusExtension("settingsPanel", codexPlusRegistry.settingsPanels, id, instanceId ? { ...definition, instanceId } : definition, scriptKey);
     // 详情页宿主在 40-backend-settings.js；单独切出这一段测试时没有它。
     const changed = () => {
-      if (typeof codexPlusSettingsPanelChanged === "function") codexPlusSettingsPanelChanged(scriptKey);
     };
     changed();
     return () => {

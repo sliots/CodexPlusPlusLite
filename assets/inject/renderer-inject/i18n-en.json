@@ -47,7 +47,6 @@
     "Codex 启动时总是把它推成关闭；要开必须在这里写入（写进 config.toml 的值优先）。": "Codex always pushes this off on startup; to enable it, write it here (config.toml takes precedence).",
     "Codex 和工作使用额度已用完": "Codex and work usage limit reached",
     "Codex 实验开关": "Codex Feature Flags",
-    "Codex 对话": "Codex chats",
     "Codex 已经经共享供应商接入。": "Codex is already connected via Shared Providers.",
     "Codex 当前进程尚未加载此模型的上下文配置。请重启 Codex 后再应用或发送": "The current Codex process has not loaded the context configuration for this model. Restart Codex before applying or sending",
     "Codex 插件市场列表格式错误": "Invalid Codex plugin marketplace list format",
@@ -63,29 +62,23 @@
     "Codex 自带、但设置里没有入口的几项。保存后新会话立即生效，已打开的会话保持原样；同时写进 Codex++ 通用配置，切换供应商不会丢。": "Built-in Codex options without native settings UI. Takes effect immediately for new chats while open chats stay unchanged; saved to Codex++ common config so switching providers won't lose them.",
     "Codex 请求使用 macOS / Windows 的系统代理设置。": "Route Codex requests through macOS / Windows system proxy settings.",
     "Codex 跑任务时让电脑不进入睡眠。": "Keep your computer awake while Codex is running tasks.",
-    "Codex 配置里新增了「Codex++ 拓展钩子」，请在 Codex 的 Hooks 设置里信任一次，新开对话生效": "Added \"Codex++ Extension Hooks\" to Codex config. Trust it once in Codex Hooks settings; it takes effect in new chats.",
     "Codex 页面尚未连接": "Codex page is not connected",
     "Codex 页面尚未连接，请稍后重试": "Codex page is not connected yet. Please try again shortly",
     "Codex 首页会根据项目文件和已连接应用生成「下一步做什么」的建议，会在后台持续调用模型、消耗 token。中转模式下 Codex 设置页隐藏了这个开关，可以在这里关闭。": "The Codex home screen generates \"What to do next\" suggestions from project files and connected apps, calling models in the background and consuming tokens. In relay mode, this toggle is hidden in Codex settings—you can turn it off here.",
     "Codex 默认模型": "Codex default model",
     "Codex++ 后端没有响应": "Codex++ backend did not respond",
     "Codex++ 后端还没就绪": "Codex++ backend is not ready yet",
-    "Codex++ 官方拓展": "Official Codex++ extensions",
     "Codex++ 拓展中间件超时": "Codex++ extension middleware timed out",
     "Codex++ 是通过外部 launcher 注入的增强菜单，不修改 Codex App 原始安装文件。": "Codex++ is an enhancement menu injected by an external launcher without modifying the original Codex app files.",
     "Codex++ 设置分组": "Codex++ settings sections",
     "Codex++ 设置还没就绪": "Codex++ settings are not ready yet",
-    "Codex++ 里快捷键在拓展里改": "Customize Codex++ shortcuts in Extensions",
     "Computer History / Chronicle（电脑活动历史）": "Computer History / Chronicle",
     "Computer Use（原生桌面操控）": "Computer Use (Native Desktop Control)",
     "Deep Research（多轮深度研究报告）": "Deep Research (Multi-Round Reports)",
-    "Discord 社区": "Discord community",
     "Fast 模式": "Fast Mode",
     "GCP 配置向导": "GCP Setup Wizard",
     "Gateway 配置向导": "Gateway Setup Wizard",
     "Hooks 编辑器": "Hooks editor",
-    "JSON 格式不对": "Invalid JSON format",
-    "JSON 格式，失焦后保存。": "JSON format; saves on blur.",
     "JSON 给了 deny，但没有 permissionDecisionReason：Codex 要求 deny 必须带原因。": "JSON returned deny without permissionDecisionReason: Codex requires a reason for deny.",
     "Key 只显示首尾几位；多个 Key 会自动轮换。": "Keys show only the first and last few characters; multiple keys rotate automatically.",
     "LaTeX 编辑时自动编译": "Auto-Compile LaTeX on Edit",
@@ -93,7 +86,6 @@
     "LaTeX（内置 Tectonic 编译）": "LaTeX (Built-in Tectonic)",
     "Linux 上改用 bubblewrap 做沙箱。": "Use bubblewrap (bwrap) as the Sandbox on Linux.",
     "Linux 用 bwrap 沙箱": "Linux Bubblewrap Sandbox",
-    "MCP JSON 已复制": "MCP JSON copied",
     "MCP OAuth 刷新协调": "MCP OAuth Refresh Coordination",
     "MCP 共享 REPL 工作目录": "Shared MCP REPL Working Directory",
     "MCP 工具一律延迟暴露": "Always Defer MCP Tools",
@@ -101,7 +93,6 @@
     "MCP 工具可在调用中向你追问。": "Allow MCP tools to ask follow-up questions during execution.",
     "MCP 懒启动": "MCP Lazy Startup",
     "MCP 服务动态增删工具时即时刷新工具清单。": "Refresh the tool list immediately when an MCP server adds or removes tools.",
-    "MCP 服务器": "MCP servers",
     "Markdown 导出": "Markdown export",
     "Messages（macOS 信息集成）": "Messages (macOS Integration)",
     "Mini / 刘海浮窗控制": "Mini / Notch Overlay Control",
@@ -117,8 +108,6 @@
     "PR 合并或触发彩蛋时在窗口内播放彩带炮动效。": "Play confetti effects in the window when a PR merges or an Easter egg triggers.",
     "Plan 等协作模式。": "Collaboration modes such as Plan.",
     "Plan（官方规划技能）": "Plan (Official Planning Skill)",
-    "README 太长，只显示了前 512 KB。": "README is too large; showing only the first 512 KB.",
-    "README 读取失败": "Failed to load README",
     "Record & Replay（录屏生成 Skill）": "Record & Replay (Screen-to-Skill)",
     "SenseVoiceSmall 在本机 CPU 上运行，音频不会离开本机。": "SenseVoiceSmall runs locally on your CPU; audio never leaves your machine.",
     "Statsig 开关": "Statsig Gates",
@@ -129,7 +118,6 @@
     "TUI 多后端切换": "TUI Multi-Backend Switching",
     "TUI 工作区模式": "TUI Workspace Mode",
     "TUI 自定义状态栏": "TUI Custom Statusline",
-    "Telegram 频道": "Telegram channel",
     "Toys 与界面体验": "Toys & UI Experience",
     "UI 配置已刷新，enable_i18n=false": "UI config refreshed, enable_i18n=false",
     "UI 配置已刷新，enable_i18n=true": "UI config refreshed, enable_i18n=true",
@@ -197,14 +185,11 @@
     "· 有未保存的修改": "· Unsaved changes",
     "· 输出已截断": "· Output truncated",
     "…（只显示最后一段）": "… (showing last section only)",
-    "⚠ 未经 Codex++ 审核，作者可以在新版本里加入任意代码。只安装你信任的作者的拓展。": "⚠ Not reviewed by Codex++. Authors can add arbitrary code in future updates. Only install extensions from authors you trust.",
-    "【新增】": "[New]",
     "一次任务扇出到多个代理。": "Fan out a single task across multiple agents.",
     "一行一个": "One per line",
     "一行一个模型名。": "One model name per line.",
     "一行一个，多个 Key 自动轮换": "One per line; multiple keys rotate automatically",
     "一轮结束时上下文用量超过模型窗口的这个比例，就先压缩再等下一条消息，避免下一轮做到一半才压缩。和供应商里的「自动压缩阈值」（回合中途触发）是两个机制。": "Compacts at the end of a turn if context usage exceeds this share of the model window, avoiding mid-turn compaction next turn. Separate from the provider's auto-compact threshold (which triggers mid-turn).",
-    "一键安装链接已复制": "One-click install link copied",
     "一键解锁全部套件": "Unlock all bundles",
     "一键解锁内置插件套件": "Unlock Bundled Plugin Suite",
     "上下文与压缩": "Context & compaction",
@@ -215,19 +200,12 @@
     "上下文管理": "Context Management",
     "上游请求失败": "Upstream request failed",
     "上行请求体压缩，弱网下更省带宽。": "Compress outbound request bodies to save bandwidth on slow networks.",
-    "下一步建议": "Next-step suggestions",
-    "下一步建议 API Key": "Next-step suggestions API Key",
-    "下一步建议服务": "Reply Suggestions Service",
     "下发技能清单时不带描述，省 token。": "Exclude descriptions from the Skill list to save tokens.",
-    "下架只是去掉标签，仓库保留；删除仓库不可恢复。": "Unlisting only removes the topic tag and keeps the repository; deleting the repository cannot be undone.",
-    "下面是按清单生成的通用设置。": "Generic settings generated from the manifest are shown below.",
-    "不做了，记录保留": "Dropped, record kept",
     "不可信内容隔离为工具输出": "Isolate Untrusted Content as Tool Output",
     "不可用": "Unavailable",
     "不带 cpx- 前缀的请求（旧会话、自动压缩带的模型名等）会原样交给它；带 cpx- 前缀但解析不出来的 ID 一律报错，不回落。": "Requests without a cpx- prefix (older sessions, auto-compaction model names, etc.) are forwarded as-is; unresolved cpx- prefixed IDs always return an error without fallback.",
     "不强行给 MCP 工具名加服务器前缀，工具调用更简洁。": "Omit forced server prefixes on MCP tool names for cleaner tool calls.",
     "不扫描宿主机全局技能目录，加快启动或隔离环境。": "Skip scanning global host Skill directories for faster startup or isolation.",
-    "不指定": "Unspecified",
     "不覆盖": "Default",
     "不覆盖（用原值）": "Default (no override)",
     "不设置（关闭）": "Not set (off)",
@@ -254,7 +232,6 @@
     "交接摘要：文件与命令": "Handoff summary: files & commands",
     "亮色": "Light",
     "人格": "Personality",
-    "仅在界面运行脚本或样式，不启动后台或改写网关流量": "Runs UI scripts or styles only; does not launch background processes or rewrite gateway traffic.",
     "仅支持另一种模式的供应商": "Providers only supported in the other mode",
     "仅新标签页（new-tab）": "New tab only (new-tab)",
     "仍然开启": "Enable Anyway",
@@ -262,10 +239,8 @@
     "从上游获取模型": "Fetch models from upstream",
     "从共享供应商删除": "Remove from Shared Providers",
     "从共享供应商删除供应商": "Remove provider from Shared Providers",
-    "从插件市场索引导入": "Import from marketplace index",
     "从模板开始…": "Start from template…",
     "从远端目录加载插件。": "Load Plugins from a remote catalog.",
-    "仓库信息": "Repository info",
     "代理可在回合之外主动给用户发消息。": "Allow agents to message the user asynchronously outside an active turn.",
     "代理收到消息时唤醒休眠中的会话。": "Wake sleeping sessions when an agent receives a message.",
     "代理留言板": "Agent Message Board",
@@ -274,12 +249,6 @@
     "代码导航与 Worktree": "Code Navigation & Worktree",
     "价格、代理、限速、模型组": "Pricing, proxy, rate limits, model groups",
     "任务": "Tasks",
-    "任务分类": "Task categories",
-    "任务列表": "Task list",
-    "任务文件会被删掉，编号不会再用。不想做了可以改成「已取消」，记录会保留。": "The task file will be deleted and its ID will not be reused. Set the status to Canceled instead if you want to keep the record.",
-    "任务详情": "Task details",
-    "任务面板": "Task Board",
-    "任务面板操作失败": "Task board action failed",
     "优先速度的模型与服务档位。": "Speed-prioritized model and service tier.",
     "会话": "Session",
     "会话 ID 标识": "Session ID badge",
@@ -316,10 +285,8 @@
     "低": "Low",
     "低风险": "Low risk",
     "你在为同一任务的下一段工作写交接摘要。读者是接手的模型，它看不到之前的对话。": "You are writing a handoff summary for the next phase of the same task. The reader is the incoming model, which cannot see prior messages.",
-    "你在本机编写并发布的拓展，在「本地」里管理": "Manage extensions you wrote and published locally under Local.",
     "使用": "Use",
     "使用更严格隔离的图片解码管线处理用户与工具图片。": "Process user and tool images through a more strictly isolated decoding pipeline.",
-    "使用要求": "Requirements",
     "使用说明": "Usage guide",
     "使用量": "Usage",
     "使用随应用自带的 codex-code-mode-host 独立进程运行 Code mode。": "Run Code mode in the bundled standalone codex-code-mode-host process.",
@@ -358,7 +325,6 @@
     "修复历史会话与移动会话目录": "Repair past sessions & move session folders",
     "修复已中止": "Repair aborted",
     "修复警告": "Repair warnings",
-    "做完了，等你确认": "Done, awaiting your review",
     "停止回退": "Stop rollback",
     "停止并发送": "Stop and send",
     "停止并插入": "Stop and insert",
@@ -388,7 +354,6 @@
     "共享 MCP 连接": "Shared MCP Connections",
     "共享供应商已更新": "Shared Providers updated",
     "关": "Off",
-    "关掉的内置网关环节": "Disabled built-in gateway stages",
     "关键路径计时": "Critical Path Timing",
     "关闭": "Close",
     "关闭命令结果": "Close command output",
@@ -406,19 +371,17 @@
     "内置": "Built-in",
     "内置 LSP 代码导航": "Built-in LSP Code Navigation",
     "内置 shell 命令工具。": "Built-in shell command tool.",
-    "内置拓展总开关。": "Master switch for built-in extensions.",
+    "内置增强总开关。": "Master switch for built-in enhancements.",
     "内置插件套件": "Bundled Plugins",
     "内置浏览器书签栏显示": "Built-in Browser Bookmarks Bar",
     "内置浏览器固定扩展按钮": "Pin Extensions Button in Built-in Browser",
     "内置浏览器新标签页显示设备栏": "Show Device Bar on New Browser Tabs",
     "内置浏览器面板。": "Built-in browser panel.",
     "内置读取图片的工具。": "Built-in tool for reading images.",
-    "再开一个 Codex 对话": "Open another Codex chat",
     "再登录一个账号加进这一家，轮着用各个账号的额度。会打开浏览器登录。": "Sign in with another account to add to this provider and rotate across quotas. Opens your browser to sign in.",
     "写 stdin 需审批": "Approve Stdin Writes",
     "决定将网页批注发给模型时何时自动附带对应区域截图。": "Choose when to automatically attach a region screenshot when sending web annotations to the model.",
     "决定点击其他应用时，Mini 浮窗是始终保持可见还是按需自动隐身。": "Choose whether the Mini overlay stays always visible or auto-hides when clicking other apps.",
-    "准备中": "Preparing",
     "凭据打码": "Credential Redaction",
     "切换为列表视图": "Switch to list view",
     "切换为图标视图": "Switch to grid view",
@@ -427,9 +390,7 @@
     "切换模型后旧会话跟随新默认": "Existing sessions follow the new default model",
     "切换模型时不再在会话中插入模型变更公告。": "Stop inserting model-change notices into the thread when switching models.",
     "刚刚": "Just now",
-    "刚记下，还没决定要不要做": "Just captured, not yet triaged",
     "删除": "Delete",
-    "删除任务": "Delete task",
     "删除会话时不再确认": "Delete sessions without confirmation",
     "删除供应商": "Delete provider",
     "删除成功": "Deleted",
@@ -439,19 +400,14 @@
     "删除这条 hook？": "Delete this hook?",
     "刷新": "Refresh",
     "刷新 UI 配置": "Refresh UI config",
-    "刷新拓展": "Refresh extensions",
     "剩余": "Remaining",
     "功能": "Features",
     "功能已关闭": "Feature disabled",
-    "加入 Discord 获取更新消息、反馈问题或交流使用体验。": "Join Discord for updates, bug reports, and community discussion.",
-    "加入 Telegram 获取更新消息和交流使用体验。": "Join Telegram for updates and community discussion.",
     "动态探测当前运行环境支持的工具与能力。": "Dynamically probe tools and capabilities supported by the current runtime.",
-    "包里有 MCP 配置，复制后可在 MCP 设置里用 JSON 导入。": "This package includes an MCP config. Copy it and import via JSON in MCP settings.",
     "匹配": "matching",
     "协作模式": "Collaboration Modes",
     "协作模式说明": "Collaboration mode instructions",
     "协议": "Protocol",
-    "单文件脚本没有 README，说明见上方简介。": "Single-file scripts do not have a README; see the summary above.",
     "卡住": "Blocked",
     "危险操作": "Danger zone",
     "历史轮次补载": "History Turn Recovery",
@@ -476,7 +432,6 @@
     "取消": "Cancel",
     "取消即中断": "Cancel as Interrupt",
     "取消请求直接触发中断，不再等当前步骤跑完。": "Treat cancel requests as immediate interrupts instead of waiting for the current step.",
-    "取消选中（Esc）": "Deselect (Esc)",
     "受控标签页的目标网站可收到包含会话标识的 x-browser-agent 请求头。原生扩展会保留开启状态；关闭此兼容选项或恢复服务文件不会关闭扩展已保存的标识设置。\n\n此选项不代替站点授权、企业策略或浏览器操作审批。仅适配指定 Windows 原生运行时的 Edge / Chrome 稳定版扩展。\n\n保存后需由你关闭并重新启动 Codex / Codex++ 才能完成验收，不会自动重启。": "Target sites in controlled tabs may receive an x-browser-agent header containing a session identifier. The native extension retains its enabled state; turning off this compatibility option or restoring service files does not disable the extension's saved setting.\n\nThis option does not replace site authorization, enterprise policies, or browser action approvals. It only applies to stable Edge / Chrome extensions on supported Windows native runtimes.\n\nAfter saving, manually quit and restart Codex / Codex++ to verify—it will not restart automatically.",
     "受管理": "Managed",
     "受管理的 hook 不能在这里切换": "Managed hooks cannot be toggled here",
@@ -486,9 +441,7 @@
     "只看常用": "Common only",
     "可在 WSL 中把 ~/.codex 软链到共享目录（例如 /mnt/<盘>/Codex），或在此工作位置单独配置 hooks。": "In WSL, symlink ~/.codex to a shared folder (e.g. /mnt/<drive>/Codex), or configure hooks separately for this workspace.",
     "可安装": "Available",
-    "可更新": "Update available",
     "可用推理强度档位": "Available Reasoning Effort Tiers",
-    "可调用的数据路由": "Accessible data routes",
     "可选 API 供应商或已完成 ChatGPT 登录的官方账号；聚合供应商不会作为成员。": "Choose API providers or signed-in ChatGPT official accounts; aggregated providers cannot be members.",
     "可选：Windows 上改用这条命令": "Optional: command override for Windows",
     "可选：运行时界面上显示的文字": "Optional: status text shown while running",
@@ -500,8 +453,6 @@
     "后台分页迁移会话记录": "Background Paginated Rollout Migration",
     "后台已截断会话，但界面同步失败。请重新打开此聊天；恢复记录仍保留。": "Conversation truncated in the background, but UI sync failed. Reopen this chat; the recovery log is still saved.",
     "后台已截断会话，正在刷新当前窗口。": "Conversation truncated in the background; refreshing current window.",
-    "后台脚本": "Background script",
-    "后台脚本（处理 HTTP 请求）": "Background script (handles HTTP requests)",
     "后端可达，桥接降级，正在自动修复": "Backend reachable, bridge degraded, auto-repairing",
     "后端已连接": "Backend connected",
     "后端检查超时": "Backend check timed out",
@@ -517,11 +468,10 @@
     "启用 Google Cloud / Vertex AI 原生接入向导。": "Enable the native setup wizard for Google Cloud / Vertex AI.",
     "启用 MCP Apps": "Enable MCP Apps",
     "启用代理独立身份": "Distinct Agent Identity",
-    "启用内置拓展": "Enable built-in extensions",
+    "启用内置增强": "Enable built-in enhancements",
     "启用原生 Edge / Chrome 请求标识兼容？": "Enable native Edge / Chrome request header compatibility?",
     "启用消息书签": "Enable message bookmarks",
     "启用自定义网关 OAuth 原生接入向导。": "Enable the native OAuth setup wizard for custom gateways.",
-    "启用这个拓展后，这里会显示它自己的设置界面。": "Enable this extension to view its custom settings UI here.",
     "启用这条 hook": "Enable this hook",
     "呼出原生悬浮小窗（默认全局快捷键": "to toggle the native floating mini window (default global shortcut",
     "命令不能为空": "Command cannot be empty",
@@ -541,7 +491,6 @@
     "回滚等待超时，原对话保留。": "Rollback timed out; original conversation kept.",
     "回滚结果格式不完整，已保留会话记录。": "Rollback result format is incomplete; conversation kept unchanged.",
     "回答大纲": "Answer outline",
-    "回车保存；⌘/Ctrl+回车保存并打开详情": "Enter to save; ⌘/Ctrl+Enter to save and open details",
     "回退到本轮之前 · Codex++": "Roll back before this turn · Codex++",
     "回退响应的会话不匹配。": "Rollback response conversation mismatch.",
     "回退完成": "Rollback complete",
@@ -555,7 +504,6 @@
     "图片被缩放时告知模型。": "Inform the model when an image has been resized.",
     "在 /analytics 里看五小时与每周额度历史。": "View 5-hour and weekly quota history in /analytics.",
     "在 Code mode 中向模型下发完整工具参数 Schema。": "Send full tool parameter schemas to the model in Code mode.",
-    "在 Codex 中开始": "Start in Codex",
     "在 Codex 的回合事件上挂命令：会话开始、工具调用前后、回合结束等。改的是 hooks.json，开关和信任与原生「Hooks」页共用；保存后新会话立即生效，已打开的会话下一轮生效。": "Run commands on Codex turn events (session start, before/after tool calls, turn end, etc.). Edits hooks.json and shares toggles and trust with the native Hooks page; applies immediately to new chats and on the next turn for open chats.",
     "在 Codex 设置页列出原生实验开关（阶段 / 默认值 / 说明），可直接启停": "Lists native experimental features in Codex settings, with stage, default value and description, and lets you toggle them",
     "在 Codex 设置页按模板新建、编辑、启停 hooks.json 里的 hook，并能喂示例事件试运行": "Create hooks from templates, edit and toggle the hooks in hooks.json from Codex settings, and test-run them with a sample event",
@@ -579,7 +527,6 @@
     "在对话内直接生成可交互图表（折线/柱状/热力/桑基/火焰图/瀑布图）、地图、3D 模型与 UI 预览。": "Generate interactive charts (line, bar, heatmap, Sankey, flame, waterfall), maps, 3D models, and UI previews directly in chat.",
     "在工具结果中附带执行耗时与来源元数据。": "Attach execution duration and source metadata to tool results.",
     "在工具调用、会话开始结束等节点挂脚本。": "Run custom scripts on hooks such as tool calls and session start/end.",
-    "在左边列表里点一个任务，或用 ↑ ↓ 切换。": "Click a task in the left list, or use ↑ ↓ to navigate.",
     "在本地实时语音/视觉会话中推送本地画面帧。": "Stream local video frames in Local realtime Voice/vision sessions.",
     "在本机按计划起会话。": "Launch sessions on a local schedule.",
     "在本机运行这条命令？": "Run this command locally?",
@@ -591,7 +538,6 @@
     "在输入框模型推理滑块里露出 Ultra 档位选项。": "Expose the Ultra option on the composer's reasoning slider.",
     "在页面上圈选批注并回传给模型。": "Select and annotate page regions to send back to the model.",
     "基本": "Basic",
-    "填的仓库名不一致，没有删除。": "Repository name did not match; nothing was deleted.",
     "增强开启时此能力已自动生效；此开关只在关闭增强后生效。": "This capability is already active while enhancements are on; the switch only applies after enhancements are turned off.",
     "增强总开关、供应商、本地服务与会话维护在管理工具里设置。": "Master toggles, providers, Local Service, and session maintenance are configured in Manager.",
     "增强总开关关闭后仍会生效的补丁。": "Patches that still apply after the enhancement master switch is turned off.",
@@ -697,7 +643,6 @@
     "工具清单与结果按增量下发，减少整包重传。": "Stream tool lists and results incrementally to reduce full payload resends.",
     "工具调用前": "Before tool call",
     "工具调用后": "After tool call",
-    "工具调用管线": "Tool call pipeline",
     "工具调用视图需要 render({ container, call })": "Tool call view requires render({ container, call })",
     "工具调用触发追问": "Tool Call Elicitation",
     "工具输出上限": "Tool output limit",
@@ -734,20 +679,15 @@
     "已生效": "Active",
     "已生效：当前 Codex 版本已适配。": "Active: compatible with this Codex version.",
     "已知开关": "Known Flags",
-    "已知限制": "Known limitations",
-    "已确认完成": "Confirmed complete",
-    "已禁用": "Disabled",
     "已移除": "Removed",
     "已移除书签": "Bookmark removed",
     "已结束。": "Finished.",
     "已自定义": "Customized",
     "已被拓展拦截": "Blocked by extension",
-    "已跑完": "Finished",
     "已配对": "Paired",
     "已配置（留空不改）": "Configured (leave blank to keep)",
     "已隐藏 Mini 浮窗。": "Hid Mini overlay.",
     "市场": "Directory",
-    "市场里没有可安装的拓展。": "No installable extensions in the marketplace.",
     "帮我看看这个仓库": "Help me look through this repository",
     "常规": "General",
     "并发推理摘要": "Concurrent Reasoning Summaries",
@@ -756,7 +696,6 @@
     "应用内对话": "In-App Chat",
     "应用内嵌的对话视图。": "Embedded chat view inside the app.",
     "应用内更新": "In-App Updates",
-    "应用内检查并安装更新。": "Check for and install app updates in-app.",
     "应用内浏览器": "In-App Browser",
     "应用内语音": "In-App Voice",
     "应用（连接器）使用说明": "App (connector) usage instructions",
@@ -765,7 +704,6 @@
     "延迟执行的工具按同一份环境快照运行。": "Run deferred tools against a shared environment snapshot.",
     "延迟生图工具暴露": "Defer Image Generation Tool",
     "延迟邮箱抢占": "Deferred Mailbox Preemption",
-    "建议直接发送": "Send suggestions directly",
     "开": "On",
     "开发中": "In Development",
     "开发中 / 已弃用的 feature 可能让会话异常或丢失数据；已移除的写入后不一定生效，面板会回读并如实提示。中文说明由 Codex++ 补充，服务端带了说明时以服务端为准。服务端校验的能力（云端任务、真实配额）不受这里影响。": "In-development or deprecated features may destabilize sessions or cause data loss; removed ones may have no effect when written—the panel reads back and reports actual status. Descriptions are supplemented by Codex++, with server-provided descriptions taking priority. Server-enforced capabilities (Cloud tasks, real quotas) are unaffected.",
@@ -801,7 +739,6 @@
     "当前权限配置不支持安全恢复连接": "Current permission settings do not support safely restoring the connection.",
     "当前没有可用于聚合的供应商。仅支持直连模式的供应商不会经本地服务转发，切到「直连」后可点「使用」。": "No aggregate-capable providers available. Direct-only providers bypass Local Service—switch to Direct and click Use.",
     "当前没有可直接直连的供应商。仅支持聚合模式的供应商需经本地服务转发或转换协议，切到「聚合」后即可启用。": "No direct-capable providers available. Aggregate-only providers require Local Service for forwarding or protocol conversion—switch to Aggregate to enable them.",
-    "当前版本不兼容": "Incompatible with current version",
     "当前版本不支持这种类型，Codex 会跳过": "Unsupported hook type in this version; Codex will skip it",
     "当前环境不支持麦克风录音": "Microphone recording is not supported in this environment",
     "当前环境无法转换本地 SenseVoice 音频": "Unable to convert local SenseVoice audio in this environment",
@@ -814,7 +751,6 @@
     "待办": "To do",
     "待解锁前置": "Prerequisites Needed",
     "待重载物化": "Reload to Materialize",
-    "待验收": "In review",
     "必须包含：": "Must include:",
     "快捷键需要 run()": "Shortcut requires run()",
     "总开关：Statsig 界面增强": "Master Switch: Statsig UI Enhancements",
@@ -831,10 +767,8 @@
     "打开": "Open",
     "打开 / 切换": "Open / Toggle",
     "打开 DevTools": "Open DevTools",
-    "打开 Discord": "Open Discord",
     "打开 GitHub Issues 反馈问题或建议。": "Open GitHub Issues to report bugs or share suggestions.",
     "打开 MCP 设置": "Open MCP settings",
-    "打开 Telegram": "Open Telegram",
     "打开会话维护": "Open session maintenance",
     "打开历史会话时提前预热上下文与缓存，降低首轮等待。": "Pre-warm context and cache when reopening a past session to cut first-turn latency.",
     "打开当前 Codex 页面开发者工具，方便查看用户拓展报错。": "Open DevTools for the current Codex page to inspect user extension errors.",
@@ -851,24 +785,17 @@
     "技能清单按增量下发。": "Deliver Skill catalog updates incrementally.",
     "技能目录增量": "Incremental Skill Catalog",
     "把事件 JSON 追加到 CODEX_HOME 下的 prompt-log.jsonl，不输出任何内容。": "Appends event JSON to prompt-log.jsonl under CODEX_HOME without outputting anything.",
-    "把任务拖到状态上即可改状态": "Drag a task onto a status to update it",
     "把命令执行收敛到一个工具里。": "Consolidate command execution into a single tool.",
     "把工具执行推迟到批次末尾统一调度。": "Defer tool execution and schedule calls together at the end of a batch.",
     "把插件分享给他人（plugin/share/*）。": "Share Plugins with others (plugin/share/*).",
     "把模型目录随上下文一起下发，模型按目录选型。": "Include the model catalog in context so the model can pick from available models.",
     "把留言板以 MCP 工具的形式暴露给代理。": "Expose the agent message board as MCP tools.",
     "把这段对话总结成交接说明，读者是接手的模型，它看不到之前的对话。": "Summarize this conversation as handoff notes for an incoming model that cannot see prior messages.",
-    "拓展": "Extensions",
     "拓展分区加载失败": "Failed to load extension section",
-    "拓展加载失败": "Failed to load extension",
-    "拓展已安装，尚未启用，可在「本地」里启用。": "Extension installed but not enabled yet. Enable it under Local.",
     "拓展必须提供 apply(ctx) 函数": "Extension must provide an apply(ctx) function",
     "拓展想问你": "Extension asks",
-    "拓展权限": "Extension permissions",
-    "拓展来源": "Extension sources",
-    "拓展设置": "Extension settings",
-    "拓展详情": "Extension details",
-    "拓展配置没有保存": "Extension settings were not saved",
+    "本地数据权限": "Local data permissions",
+    "自定义操作": "Custom actions",
     "拓展页面加载失败": "Failed to load extension page",
     "拓展项 id 不能为空": "Extension ID cannot be empty",
     "拦截危险命令": "Block dangerous commands",
@@ -891,11 +818,9 @@
     "按需显示（on-demand）": "On demand (on-demand)",
     "按项目分组时，仍把项目内的会话同步展示在「最近」列表里。": "Keep project threads visible in the Recents list even when grouping by project.",
     "按风险过滤": "Filter by risk",
-    "换个关键词试试，编号写 T-12 或 12 都行。": "Try another keyword—IDs work as T-12 or 12.",
     "授权后读取和发送本机 macOS 信息（需要电脑操控前置开关）。": "Read and send local macOS Messages after granting permission (requires Computer Use).",
     "接口地址": "API base URL",
     "接近配额时提示工作区管理员。": "Notify workspace admins when approaching quota limits.",
-    "控制下一步建议与回答大纲。": "Configure next-step suggestions and the answer outline.",
     "控制内置浏览器顶部书签栏的显示方式。": "Control how the built-in browser's top bookmarks bar is displayed.",
     "控制模型选择器里开放的推理强度列表（26.1201 新增 ultra 与 persistent 两档）。": "Controls which reasoning effort tiers appear in the model picker (26.1201 adds ultra and persistent).",
     "推荐插件": "Recommended Plugins",
@@ -915,22 +840,16 @@
     "插件已安装，新开聊天或重启 Codex 后加载。": "Plugin installed. Start a new chat or restart Codex to load it.",
     "插件市场、模型列表、原生 Fast 与 Codex 实验开关。": "Plugin marketplace, model list, native Fast and Codex experiment flags.",
     "插件市场回包处理超时": "Timed out processing Plugin Marketplace response",
-    "插件市场索引地址": "Plugin marketplace index URL",
     "插件市场解锁": "Plugin marketplace unlock",
-    "插件没有打开这个流": "Plugin did not open this stream",
-    "插件没有返回结果": "Plugin returned no result",
     "插件系统。": "Plugin system.",
     "插件索引缺少安装标识，请刷新目录后重试。": "Plugin index is missing an install ID. Please refresh the catalog and try again.",
     "搜索": "Search",
     "搜索 Statsig 开关": "Search Statsig flags",
     "搜索 feature": "Search features",
-    "搜索任务": "Search tasks",
     "搜索名称或说明": "Search name or description",
     "搜索工具": "Search Tool",
     "搜索开关名称、ID 或说明": "Search flag name, ID, or description",
     "搜索引擎结果优先命中缓存，省流量、更快。": "Prefer cached search results for faster responses and lower bandwidth.",
-    "搜索拓展": "Search extensions",
-    "搜索编号、标题、内容、项目": "Search ID, title, content, or project",
     "搜索隐藏设置": "Search hidden settings",
     "搜索隐藏设置名称或 key": "Search hidden setting name or key",
     "撤销": "Undo",
@@ -940,10 +859,8 @@
     "操控应用内置持久化浏览器标签页，配合网页批注模式直接在页面圈选问题回传模型。": "Control persistent in-app browser tabs and circle page issues in annotation mode to send straight to the model.",
     "操控本机已安装的 Chrome 等外部浏览器。": "Control installed external browsers such as Chrome.",
     "收藏的模型": "Starred models",
-    "收集": "Backlog",
     "改好了。": "Done.",
     "改完重启 Codex 后生效。": "Restart Codex for changes to take effect.",
-    "改状态": "Change status",
     "放弃修改": "Discard changes",
     "放弃实时改动": "Discard live changes",
     "放弃未保存的修改？": "Discard unsaved changes?",
@@ -960,7 +877,6 @@
     "新会话立即生效，已打开的会话下一轮生效。": "Applies immediately to new chats and on the next turn for open chats.",
     "新会话默认工作区全视图": "Default Full Workspace View for New Threads",
     "新供应商": "New provider",
-    "新对话的输入框里会填好任务内容，你确认后发送。对话开始跑，任务进「进行中」；跑完进「待验收」。": "The task details will be prefilled in a new chat for you to confirm and send. The task moves to In progress when the chat starts, and to In review when it finishes.",
     "新建 hook": "New hook",
     "新建任务": "New task",
     "新建任务时默认以工作区完整视图展开。": "Open new tasks in full workspace view by default.",
@@ -1001,13 +917,10 @@
     "旧供应商会话尚未卸载，请稍后重试": "The previous provider session has not unloaded yet. Please try again shortly.",
     "旧版 Landlock": "Legacy Landlock",
     "时间每轮都变，去掉后提示前缀更稳定，更容易命中缓存": "Time changes every turn; removing it stabilizes the prompt prefix for better cache hits",
-    "星数": "Stars",
     "星标是默认模型；窗口选「默认」表示沿用 Codex 默认长度。Agent 请求这些模型名时会路由到这个供应商。": "The starred model is the default; selecting \"Default\" for the window keeps Codex's default length. Requests for these model names are routed to this provider.",
-    "显示社区拓展": "Show community extensions",
     "显示网页批注标记": "Show Web Annotation Pins",
     "普通对话模式下模型也可以弹选项卡片向你确认细节。": "Allow the model to show option cards to clarify details in normal chat mode.",
     "暂时无法确认安装结果，请刷新已安装目录查看；后台任务可能仍在运行。": "Unable to confirm installation status right now. Refresh the installed list to check; the background task may still be running.",
-    "暂时没法继续": "Unable to proceed for now",
     "暗": "Dark",
     "暗色": "Dark",
     "暴露 Codex Desktop 26.1201 已内置但默认隐藏的客户端配置（写入": "Exposes built-in client settings hidden by default in Codex Desktop 26.1201 (written to",
@@ -1022,23 +935,19 @@
     "最近一次检查": "Last check",
     "最近使用": "Recently used",
     "最近列表同时显示项目会话": "Show Project Threads in Recents",
-    "最近更新": "Recently updated",
     "有": "Yes",
     "有消息即唤醒": "Wake on Message",
     "服务文件已恢复；扩展保留的请求标识不受此操作影响": "Service file restored; the extension's saved request header setting is unaffected",
     "服务端会话历史已变化或仍有任务执行，原对话保留。": "Server conversation history changed or a task is still running; original conversation kept.",
     "服务端会话历史已变化，原对话保留。": "Server conversation history changed; original conversation kept.",
     "服务端会话已变化，无法刷新窗口。": "Server conversation changed; unable to refresh window.",
-    "未了结": "Open",
     "未信任，不会运行": "Untrusted, won't run",
     "未加载": "Not loaded",
     "未加载（项目未受信任）": "Not loaded (project untrusted)",
-    "未发现已安装的拓展。": "No installed extensions found.",
     "未取得用量库存储信息": "Failed to fetch usage DB storage info",
     "未启用": "Disabled",
     "未命名供应商": "Unnamed provider",
     "未命名项目": "Untitled project",
-    "未声明敏感后台或网关权限": "No sensitive background or gateway permissions declared",
     "未应用旧版兼容补丁：当前运行时版本不匹配": "Legacy compatibility patch not applied: runtime version mismatch",
     "未开始": "Not started",
     "未打开": "Closed",
@@ -1048,7 +957,6 @@
     "未找到目标轮次，未执行回滚。": "Target turn not found; rollback skipped.",
     "未找到麦克风": "No microphone found",
     "未知": "Unknown",
-    "未知作者": "Unknown author",
     "未知开关": "Unknown Flag",
     "未知错误": "Unknown error",
     "未获取到默认模型": "Could not retrieve default model",
@@ -1075,7 +983,6 @@
     "权限": "Permissions",
     "权限申请工具": "Permission Request Tool",
     "条目类型细分": "Granular Item Types",
-    "来自 GitHub 社区，未经 Codex++ 审核": "From the GitHub community, not reviewed by Codex++",
     "极低": "Minimal",
     "极致": "Ultra",
     "极高": "Extra high",
@@ -1102,7 +1009,6 @@
     "模型名": "Model name",
     "模型名，例如 deepseek-v4-pro": "Model name, e.g. deepseek-v4-pro",
     "模型容量不足 · 自动重试中": "Model at capacity · Auto-retrying",
-    "模型工具": "Model tools",
     "模型滑块显示 Ultra 档位": "Show Ultra Tier on Model Slider",
     "模型白名单解锁": "Model whitelist unlock",
     "模型目录进上下文": "Model Catalog in Context",
@@ -1116,36 +1022,26 @@
     "正在做": "In progress",
     "正在停止。已经撤销的操作不会自动重做，原对话会保留。": "Stopping. Already undone actions will not be redone, and the original conversation will be kept.",
     "正在写入前置 Statsig 与实验开关…": "Writing prerequisite Statsig and experimental flags…",
-    "正在准备…": "Preparing…",
-    "正在准备安装…": "Preparing installation…",
     "正在切换…": "Switching…",
     "正在回退": "Rolling back",
-    "正在导入…": "Importing…",
     "正在导出…": "Exporting…",
-    "正在接入…": "Connecting…",
     "正在查询本地内置插件状态…": "Checking local bundled Plugin status…",
     "正在检查后端": "Checking backend",
     "正在检查后端…": "Checking backend…",
     "正在检测…": "Checking…",
     "正在检测浏览器连接": "Checking browser connection",
-    "正在测试…": "Testing…",
     "正在等待插件安装结果": "Waiting for plugin installation result",
     "正在记录…在 Codex 里切几个页面试试。": "Recording… navigate across a few pages in Codex.",
     "正在请求麦克风…": "Requesting microphone…",
     "正在读取": "Loading",
-    "正在读取 README…": "Loading README…",
-    "正在读取 dsh 插件…": "Loading dsh plugins…",
     "正在读取 feature 列表…": "Loading feature list…",
     "正在读取客户端隐藏设置…": "Loading hidden client settings…",
-    "正在读取拓展…": "Loading extensions…",
     "正在读取本地内置插件与开关状态…": "Loading bundled Plugins and flag status…",
     "正在读取本地模型状态…": "Checking local model status…",
-    "正在读取用户拓展…": "Loading user extensions…",
     "正在读取设置项…": "Loading settings…",
     "正在转写…": "Transcribing…",
     "正在通知 Codex 主进程…": "Notifying Codex main process…",
     "正在通知主进程重载内置插件…": "Notifying main process to reload bundled Plugins…",
-    "正文里的 - [ ] 清单": "- [ ] checklist in description",
     "此会话仍使用旧供应商连接，请重新启动 Codex 后重试": "This session is still using the previous provider connection. Restart Codex and try again.",
     "此会话格式不支持可靠截断，未执行回滚。": "This conversation format does not support reliable truncation; rollback skipped.",
     "此会话正在检查连接，请稍后重新发送": "This session is checking its connection. Please resend shortly.",
@@ -1162,32 +1058,23 @@
     "每轮都会随请求发出去的说明。官方模型建议保留；第三方模型上下文小、或者不认这些说明时再去掉。": "Instructions sent with every turn. Recommended to keep for official models; disable for third-party models with smaller context or incompatible handling.",
     "沙箱与审批说明": "Sandbox and approval instructions",
     "没填 API Key 时从这个环境变量读取。": "Read from this environment variable when API Key is blank.",
-    "没填项目时，用 Codex 当前选中的项目": "Uses Codex's currently selected project if left blank",
-    "没填项目，用 Codex 当前选中的项目": "No project set; using Codex's current project",
     "没有匹配的 Statsig 开关。": "No matching Statsig flags.",
     "没有匹配的 feature": "No matching features",
-    "没有匹配的任务": "No matching tasks",
-    "没有匹配的已安装拓展。": "No matching installed extensions.",
     "没有匹配的隐藏设置": "No matching hidden settings",
     "没有可编辑的 hooks 文件。": "No editable hooks files.",
-    "没有可选项": "No options available",
-    "没有在 Codex 页面里找到 React（Codex 版本不兼容）": "React not found on Codex page (incompatible Codex version)",
     "没有已保存的 Key。": "No saved keys.",
     "没有找到 Codex 的 app-server 连接（Codex 版本不兼容）": "Codex app-server connection not found (incompatible Codex version)",
     "没有拿到开关清单（Codex++ 注入配置缺失）。": "Could not load flag catalog (Codex++ inject config missing).",
-    "没有选中任务": "No task selected",
     "没装连接器时本来就很短": "Already short when no connectors are installed",
     "派生研究子代理执行多轮检索与证据核对，交付带引用且经视觉校验的 DOCX 研究报告。": "Spawn research Subagents for multi-round search and fact-checking to deliver cited, visually verified DOCX reports.",
     "浅": "Light",
     "测试": "Test",
-    "测试失败": "Test failed",
     "测试用模型": "Test model",
     "浏览器完整 CDP 权限": "Full Browser CDP Access",
     "浏览器操控": "Browser Control",
     "浏览器未连接": "Browser not connected",
     "浏览器标注 API": "Browser Annotation API",
     "浏览器状态检测失败": "Browser status check failed",
-    "浏览拓展": "Browse extensions",
     "消息书签": "Message bookmarks",
     "消息结构超出当前支持的安全识别范围，未执行回退。": "Message structure is outside the currently supported safe detection range; rollback skipped.",
     "添加 ChatGPT 账号": "Add ChatGPT account",
@@ -1197,7 +1084,6 @@
     "清空记录": "Clear Log",
     "清除": "Clear",
     "清除 API Key": "Clear API Key",
-    "清除后下一步建议改用环境变量里的 Key（如果设置了）。": "After clearing, next-step suggestions will fall back to the environment variable key if set.",
     "清除后语音输入改用环境变量里的 Key（如果设置了）。": "After clearing, voice input will fall back to the environment variable key if set.",
     "源文件": "Source file",
     "滚动位置恢复": "Restore scroll position",
@@ -1220,13 +1106,9 @@
     "生成下一条预测时沿用父会话的工具集。": "Reuse the parent session's toolset when generating next-turn predictions.",
     "生成可预览、可导出的文档 / 表格 / 幻灯片。": "Generate previewable, exportable documents, spreadsheets, and slides.",
     "生成图片": "Image Generation",
-    "生成建议与大纲用的模型服务地址，与代码模型的供应商分开。": "Model endpoint used for suggestions and outlines, separate from your coding provider.",
-    "生成方式": "Generation mode",
     "生成过程的动态预览。": "Animated preview during image generation.",
-    "用 Codex 当前选中的项目": "Use Codex's current project",
     "用 fork 方式起 zsh，减少启动开销。": "Launch zsh via fork to reduce startup overhead.",
     "用于从头创建本地项目。清空并保存可恢复桌面默认目录。": "Used when creating new local projects from scratch. Clear and save to restore the Desktop default.",
-    "用已保存的配置请求一次建议。": "Request a sample suggestion using the saved configuration.",
     "用户": "User",
     "用示例事件在本机跑一次命令（真的会执行），不经过 Codex，不影响会话。stdin 可以改。": "Runs the command locally once with sample event data (actually executes), bypassing Codex and without affecting any chat. stdin is editable.",
     "用量库占用": "Usage DB size",
@@ -1255,9 +1137,6 @@
     "省略技能描述": "Omit Skill Descriptions",
     "看图工具": "Image Viewer Tool",
     "示例事件 JSON（stdin）": "Sample event JSON (stdin)",
-    "社区": "Community",
-    "社区拓展未经 Codex++ 审核，安装前会列出它声明的全部权限。": "Community extensions are not reviewed by Codex++. All declared permissions are listed before installation.",
-    "社区拓展读取失败。": "Failed to load community extensions.",
     "私密本地记录近期应用与网页活动，回答「刚才在做什么 / 从哪停下」，并支持从活动记录一键生成 Skill。": "Privately log recent app and web activity locally to answer \"what was I doing / where did I leave off\", and turn history into Skills in one click.",
     "移除": "Remove",
     "移除账号？": "Remove account?",
@@ -1276,13 +1155,11 @@
     "等待会话供应商准备超时，请重试": "Timed out waiting for the session provider to get ready. Please try again.",
     "等待原生插件生成运行时": "Waiting for native plugin to generate runtime",
     "简洁，不要寒暄，不要贴完整的工具输出。": "Be concise. No pleasantries, and do not paste full tool outputs.",
-    "管理器面板": "Manager panels",
     "管理工具": "Manager",
     "管理工具已打开": "Manager opened",
     "粘贴修复": "Paste fix",
     "精简文件系统上下文": "Compact Filesystem Context",
     "精简系统提示": "Trim system prompt",
-    "精选": "Featured",
     "系统代理不可用时回退到直连或环境变量。": "Fall back to direct connection or environment variables when the system proxy is unavailable.",
     "系统代理回退": "System Proxy Fallback",
     "约 229 MiB，需手动下载；下载并校验完成后才能录音转写。": "About 229 MiB, manual download required; recording and transcription are available after download and verification.",
@@ -1329,10 +1206,6 @@
     "自定义 prompt 参数": "Custom prompt arguments",
     "获取": "Fetch",
     "补丁流式事件": "Patch Streaming Events",
-    "要做什么、为什么、做到什么程度算完。支持 Markdown，- [ ] 写清单。": "What to do, why, and what done looks like. Supports Markdown and - [ ] checklists.",
-    "要做，还没开始": "Planned, not started yet",
-    "要填一个 JSON 对象": "Must be a JSON object",
-    "要填一个 JSON 数组": "Must be a JSON array",
     "覆盖推理强度": "Override Reasoning Effort",
     "解锁前置开关": "Unlock Prerequisites",
     "解锁界面与导航增强": "Unlock UI & Navigation Enhancements",
@@ -1378,11 +1251,9 @@
     "请先结束原生语音输入": "Please stop native Dictation first",
     "请先选择可用的供应商配置": "Select an available provider configuration first.",
     "请在拥有此聊天执行权的窗口操作。": "Perform this action in the window that owns this chat.",
-    "请填一个数字": "Please enter a number",
     "请填写供应商名称。": "Please enter a provider name.",
     "请填写语音模型。": "Please enter a speech model.",
     "请填整数": "Enter an integer",
-    "请安装 Codex App（自带 Node）或 Node.js 后再导入。": "Install the Codex app (includes Node) or Node.js before importing.",
     "请检查 hook 配置是否合法、app-server 是否加载成功；app-server 若在使用另一份 CODEX_HOME，请直接在它使用的 CODEX_HOME 里配置 hooks。": "Check that your Hooks config is valid and app-server loaded it. If app-server uses another CODEX_HOME, configure hooks there directly.",
     "请求压缩": "Request Compression",
     "请求权限": "Permission request",
@@ -1404,8 +1275,6 @@
     "读取供应商的 /models，可一键填入上面的列表。": "Fetch the provider's /models endpoint to populate the list above in one click.",
     "读取共享供应商失败": "Failed to load Shared Providers",
     "读取失败": "Failed to load",
-    "读取失败。": "Failed to load.",
-    "读取失败：需要本机装好 gh 并登录。": "Failed to load: gh CLI must be installed and signed in locally.",
     "读取期间出现新任务，原对话保留。": "A new task started while reading history; original conversation kept.",
     "读取本地服务连接状态失败，请稍后重试": "Failed to read Local Service connection status. Please try again shortly.",
     "读取本地桌面设置失败，请重试。": "Failed to read local Desktop settings. Please try again.",
@@ -1413,7 +1282,6 @@
     "账号与订阅": "Accounts & subscriptions",
     "走 Realtime 后端的语音对话，需要官方登录。": "Voice conversation via the Realtime backend (requires official sign-in).",
     "超时必须为正整数（秒）": "Timeout must be a positive integer (seconds)",
-    "超时（毫秒）": "Timeout (ms)",
     "超时（秒）": "Timeout (sec)",
     "超高": "Very high",
     "越界操作交给审批助手判断，只在检测到风险时才问你。": "Let the approval guardian evaluate out-of-bounds actions and only prompt you when risk is detected.",
@@ -1446,22 +1314,14 @@
     "运行电脑操控时不弹出画中画监控浮窗。": "Suppress the picture-in-picture monitor overlay while Computer Use is running.",
     "运行，以后不再询问": "Run and don't ask again",
     "返回供应商列表": "Back to providers",
-    "返回拓展列表": "Back to extensions",
     "还没指定默认供应商": "No default provider set",
     "还没有 Key。": "No keys yet.",
     "还没有供应商。添加后可在直连和聚合模式中使用。": "No providers yet. Added providers work in both Direct and Aggregate modes.",
-    "还没有发布过拓展。在管理工具「本地」里点拓展包的「…」→「发布到 GitHub」。": "No published extensions yet. In Manager under Local, click \"…\" on an extension package → \"Publish to GitHub\".",
-    "还没有在 Codex 里用过的项目": "No projects used in Codex yet",
-    "还没有导入 dsh 插件。在下面填 npm 包名、git 地址或本地目录。": "No dsh plugins imported yet. Enter an npm package name, Git URL, or local directory below.",
     "还没有检查记录。": "No check records yet.",
     "还没有模型。": "No models yet.",
     "还没有记录。": "No records yet.",
     "还没有连上 Codex 的 app-server": "Not connected to Codex App Server yet",
     "这一项由 Codex 原生登录或拓展提供，在 Codex 里只能启停、排序和测试。": "Provided by native Codex sign-in or an extension; in Codex you can only enable/disable, reorder, and test it.",
-    "这个功能需要新版 Codex++ 管理工具在运行": "This feature requires a newer version of Codex++ Manager to be running.",
-    "这个拓展加载后，这里会显示它自己的设置界面。": "This extension's custom settings UI will appear here once loaded.",
-    "这个拓展没有提供 README。在拓展包目录里放一个 README.md，就会显示在这里。": "This extension has no README. Place a README.md in the extension package directory to display it here.",
-    "这个拓展没有更多说明。": "No additional details for this extension.",
     "这个文件里还没有 hook。点「新建 hook」从模板开始。": "No hooks in this file yet. Click \"New hook\" to start from a template.",
     "这个项目没有在 Codex 里被信任，项目层 hooks.json 不会加载。在 Codex 里打开该项目并选择信任后才生效。": "This project is not trusted in Codex, so project-level hooks.json won't load. Open the project in Codex and trust it to activate.",
     "这个项目还没被 Codex 信任，hooks 不会加载。": "This project is not trusted in Codex yet, so hooks will not load.",
@@ -1490,9 +1350,7 @@
     "退出码 2：Codex 会让 agent 继续这一轮，hook 每次都返回 2 就会死循环。": "Exit code 2: Codex keeps the agent running this turn; returning 2 every time causes an infinite loop.",
     "选「虚拟账号」可以用 API Key 解锁 ChatGPT 专属入口。": "Select \"Virtual account\" to unlock ChatGPT-only entries with an API Key.",
     "选择 hooks 文件": "Select hooks file",
-    "选择其他文件夹…": "Choose another folder…",
     "选择左侧的供应商，或新建一个。": "Select a provider on the left, or create a new one.",
-    "选择项目": "Select project",
     "选择默认模型": "Select default model",
     "通用": "General",
     "通知主进程重载内置插件": "Reload Bundled Plugins in Main Process",
@@ -1506,28 +1364,23 @@
     "配置键不合法": "Invalid config key",
     "采集运行时性能指标。": "Collect runtime performance metrics.",
     "重录": "Record again",
-    "重新分析": "Re-analyze",
     "重新加入 Plus": "Rejoin Plus",
     "重新加载 Codex 页面": "Reload Codex Page",
     "重新加载 Codex 页面后生效": "take effect after reloading the Codex page",
-    "重新安装": "Reinstall",
     "重新显示所有被隐藏的侧栏项目。": "Show all hidden sidebar items again.",
     "重新读取": "Reload",
-    "重装": "Reinstall",
     "重试": "Retry",
     "重试转写": "Retry transcription",
     "重试间隔（秒）": "Retry interval (seconds)",
     "重试间隔（秒），0 表示立刻重试": "Retry interval (seconds), 0 for immediate retry",
     "鉴权追问": "Auth Elicitation",
     "钩子编辑器": "Hooks Editor",
-    "锁定提交": "Pinned commit",
     "长上下文压缩不阻塞下一轮，边压边跑。": "Compact long contexts asynchronously without blocking the next turn.",
     "闲置超过指定天后自动归档本地会话（0 表示关闭自动归档）。": "Auto-archive Local threads after this many idle days (0 disables auto-archive).",
     "间隔": "Interval",
     "阅读辅助模式（Learning Mode）": "Learning Mode",
     "限制 Code mode 宿主返回的单次输出体积，避免撑爆上下文。": "Cap single output size from the Code mode host to prevent context overflow.",
     "限制整段会话轨迹的预算。": "Cap the budget for an entire session rollout.",
-    "除完成和已取消以外的全部任务": "All tasks except completed and canceled",
     "隐藏（never）": "Hidden (never)",
     "需在「Statsig 开关」开启 Toys 彩蛋套件（1485025891）后生效。": "Requires enabling the Toys Easter Egg suite (1485025891) in Statsig Flags.",
     "需要重新登录时在会话里直接追问。": "Prompt directly in-thread when re-authentication is needed.",
@@ -1538,7 +1391,6 @@
     "面板": "Panels",
     "页面": "Pages",
     "页面查询过的其他开关": "Other Flags Queried by Page",
-    "顶替的内置拓展": "Replaced built-in extensions",
     "项目": "Project",
     "项目列表": "Project list",
     "预测保留父会话工具": "Keep Parent Tools in Predictions",
@@ -1571,7 +1423,6 @@
     "，当前使用": ", in use",
     "，通过原生桥接即时同步到所有窗口，无需修改安装包）。": ", synced immediately to all windows via the native bridge without modifying the app bundle).",
     "，重启 Codex 后生效。": ", and take effect after restarting Codex.",
-    "：界面、命令、模型工具、钩子、网关与后台都能由拓展接管，在对话里说一句就能造一个。": ": UI, commands, model tools, hooks, gateway, and background services can all be handled by extensions—just ask in chat to build one.",
     "；刘海切换": "; notch toggle",
     "；刘海语音": "; notch voice",
     "；同一个对话固定用一个，它答不了才换。": "; a conversation stays pinned to one account and only switches if it fails to respond."
@@ -1636,30 +1487,6 @@
     [
       "^无法从 Codex\\+\\+ 后端读取设置项清单。确认后端已连接后重试。$",
       "Unable to read settings from the Codex++ backend. Confirm the backend is connected and retry."
-    ],
-    [
-      "^相比本机已装的版本，这一版新增了 (\\d+) 项能力（上面标了【新增】）。$",
-      "Compared to the installed version, this release adds $1 new capability(ies) (marked [New] above)."
-    ],
-    [
-      "^(.+?) · 作者未发布版本，将安装默认分支的提交 (.+)$",
-      "$1 · No release published; will install commit $2 from the default branch"
-    ],
-    [
-      "^(.+?) · 版本 (.+?)，锁定提交 (.+)$",
-      "$1 · Version $2, pinned to commit $3"
-    ],
-    [
-      "^拓展重载失败：(.+)，重启 Codex 后生效$",
-      "Extension reload failed: $1. Restart Codex to take effect"
-    ],
-    [
-      "^没有匹配「(.+)」的拓展。$",
-      "No extensions matching \"$1\"."
-    ],
-    [
-      "^有新版本 (.+) 可更新$",
-      "Update available: $1"
     ],
     [
       "^UI 配置刷新部分完成：(.+)$",
@@ -1730,14 +1557,6 @@
       "Provider groups"
     ],
     [
-      "^任务看板分组$",
-      "Task Board groups"
-    ],
-    [
-      "^拓展分组$",
-      "Extension groups"
-    ],
-    [
       "^实验开关分组$",
       "Feature Lab groups"
     ],
@@ -1768,62 +1587,6 @@
     [
       "^不能大于 (.+)$",
       "Cannot be greater than $1"
-    ],
-    [
-      "^执行前 (\\d+) 个$",
-      "Pre-execution: $1"
-    ],
-    [
-      "^接管执行 (\\d+) 个$",
-      "Takeover: $1"
-    ],
-    [
-      "^结果改写 (\\d+) 个$",
-      "Result rewrite: $1"
-    ],
-    [
-      "^请求 (\\d+) 个$",
-      "Request: $1"
-    ],
-    [
-      "^响应流 (\\d+) 个$",
-      "Response stream: $1"
-    ],
-    [
-      "^失败重试 (\\d+) 个$",
-      "Error retry: $1"
-    ],
-    [
-      "^将永久删除这个 GitHub 仓库（含所有提交、release 和 star），无法恢复；本机的拓展包不会被删除。\\n\\n确认请把仓库名填到下面：\\n(.+)$",
-      "This will permanently delete this GitHub repository (including all commits, releases, and stars) and cannot be undone; local extension packages will not be deleted.\n\nType the repository name below to confirm:\n$1"
-    ],
-    [
-      "^下架后 (.+) 不再出现在社区拓展里，已安装的用户不受影响；仓库和 release 都保留，之后可以重新上架。$",
-      "After unlisting, $1 will no longer appear in Community Extensions. Existing users are unaffected; the repository and releases remain intact and can be relisted later."
-    ],
-    [
-      "^配套拓展「(.+?)」：(.+?)。(.+)$",
-      "Companion extension \"$1\": $2. $3"
-    ],
-    [
-      "^配套拓展「(.+?)」：(.+)。$",
-      "Companion extension \"$1\": $2."
-    ],
-    [
-      "^(\\d+) 个仓库暂时读不到，下次刷新再试$",
-      "$1 repositories temporarily unreadable; try again on next refresh"
-    ],
-    [
-      "^社区列表更新于 (\\d+) 分钟前$",
-      "Community list updated $1 min ago"
-    ],
-    [
-      "^安全体检 · (.+)$",
-      "Security check · $1"
-    ],
-    [
-      "^删除仓库 (.+)$",
-      "Delete repository $1"
     ],
     [
       "^「(.+)」在 config\\.toml / auth\\.json 里的地址或 Key 和保存的不一致，可能是你或别的工具手动改过。要怎么处理？$",
@@ -2118,124 +1881,12 @@
       "Downloading and verifying… $1%"
     ],
     [
-      "^连接正常 · (\\d+) 条建议$",
-      "Connected · $1 suggestion(s)"
-    ],
-    [
       "^(.+) 浏览器可用$",
       "$1 browser available"
     ],
     [
       "^保存失败：(.+)$",
       "Save failed: $1"
-    ],
-    [
-      "^(\\d+) 个 Codex 对话正在跑$",
-      "$1 Codex chat(s) running"
-    ],
-    [
-      "^(\\d+) 个 Codex 对话$",
-      "$1 Codex chat(s)"
-    ],
-    [
-      "^新建任务到「(.+)」，回车保存$",
-      "New task in \"$1\", press Enter to save"
-    ],
-    [
-      "^(.+)，发送后自动跟进状态$",
-      "$1, status will be tracked automatically after sending"
-    ],
-    [
-      "^在「(.+)」里新开对话$",
-      "Start a new chat in \"$1\""
-    ],
-    [
-      "^「(.+)」里没有任务$",
-      "No tasks in \"$1\""
-    ],
-    [
-      "^清单完成 (\\d+) / (\\d+)$",
-      "Checklist $1 / $2 completed"
-    ],
-    [
-      "^清单 (\\d+)/(\\d+)$",
-      "Checklist $1/$2"
-    ],
-    [
-      "^进入「(.+?)」：(.+)$",
-      "Entered \"$1\": $2"
-    ],
-    [
-      "^显示全部 (\\d+) 个$",
-      "Show all $1"
-    ],
-    [
-      "^打开这个对话（(.+)）$",
-      "Open this chat ($1)"
-    ],
-    [
-      "^打开这个对话$",
-      "Open this chat"
-    ],
-    [
-      "^删除 (.+?)「(.+)」？$",
-      "Delete $1 \"$2\"?"
-    ],
-    [
-      "^未了结 (\\d+)$",
-      "Open $1"
-    ],
-    [
-      "^进行中 (\\d+)$",
-      "In progress $1"
-    ],
-    [
-      "^待验收 (\\d+)$",
-      "In review $1"
-    ],
-    [
-      "^卡住 (\\d+)$",
-      "Blocked $1"
-    ],
-    [
-      "^保存在 (.+)$",
-      "Saved in $1"
-    ],
-    [
-      "^刚刚进入$",
-      "Entered just now"
-    ],
-    [
-      "^(\\d+) 分钟前进入$",
-      "Entered $1m ago"
-    ],
-    [
-      "^(\\d+) 小时前进入$",
-      "Entered $1h ago"
-    ],
-    [
-      "^(\\d+) 天前进入$",
-      "Entered $1d ago"
-    ],
-    [
-      "^(\\d{1,4}[/.\\-]\\d{1,2}[/.\\-]\\d{1,4})进入$",
-      "Entered $1"
-    ],
-    [
-      "^刚刚创建$",
-      "Created just now"
-    ],
-    [
-      "^(\\d+) 分钟前创建$",
-      "Created $1m ago"
-    ],
-    [
-      "^(\\d+) 小时前创建$",
-      "Created $1h ago"
-    ],
-    [
-      "^(\\d+) 天前创建$",
-      "Created $1d ago"
     ],
     [
       "^(\\d{1,4}[/.\\-]\\d{1,2}[/.\\-]\\d{1,4})创建$",
@@ -2644,90 +2295,6 @@
     [
       "^下载中…$",
       "Downloading…"
-    ],
-    [
-      "^输入触发源 (.+) 用的是 Codex 自己的 / 或 @ 菜单，Codex\\+\\+ 不接管，不会出现$",
-      "Input trigger source $1 uses Codex's native / or @ menu; Codex++ does not take it over so it will not appear"
-    ],
-    [
-      "^插槽 (.+) 在 Codex 里没有对应位置，也没有别的 dsh 组件渲染它，不会显示$",
-      "Slot $1 has no matching mount point in Codex and is not rendered by another dsh component, so it will not be shown"
-    ],
-    [
-      "^dsh 前端插件 require 了 (.+)，Codex\\+\\+ 只提供 React 与 ReactDOM$",
-      "dsh frontend plugin required $1, but Codex++ only provides React and ReactDOM"
-    ],
-    [
-      "^(.+?) 依赖 (.+)，Codex 里没有这些前端服务，不加载$",
-      "$1 depends on $2, which are not available as frontend services in Codex; skipping"
-    ],
-    [
-      "^快捷键命令 (.+) 的默认绑定 Codex 里表达不了，没有注册$",
-      "Default keybinding for shortcut command $1 cannot be represented in Codex and was not registered"
-    ],
-    [
-      "^setLocale\\((.+)\\) 不生效：界面语言跟随 Codex 的设置$",
-      "setLocale($1) has no effect: UI language follows Codex settings"
-    ],
-    [
-      "^插槽 (.+) 注册的不是 React 组件$",
-      "Item registered in slot $1 is not a React component"
-    ],
-    [
-      "^插槽 (.+?) 的 select 出错：(.+)$",
-      "select error in slot $1: $2"
-    ],
-    [
-      "^插槽 (.+?) 的 inject 出错：(.+)$",
-      "inject error in slot $1: $2"
-    ],
-    [
-      "^插槽 (.+?) 的注册出错：(.+)$",
-      "Registration error in slot $1: $2"
-    ],
-    [
-      "^factory (.+?) 的 inject 出错：(.+)$",
-      "inject error in factory $1: $2"
-    ],
-    [
-      "^固定按键输入的监听器出错：(.+)$",
-      "Pinned key input listener error: $1"
-    ],
-    [
-      "^读取会话列表失败：(.+)$",
-      "Failed to load session list: $1"
-    ],
-    [
-      "^快捷键 (.+?) 注册失败：(.+)$",
-      "Failed to register shortcut $1: $2"
-    ],
-    [
-      "^命令 /(.+?) 注册失败：(.+)$",
-      "Failed to register command /$1: $2"
-    ],
-    [
-      "^/(.+) 现在不可用$",
-      "/$1 is currently unavailable"
-    ],
-    [
-      "^加载 (.+?) 失败：(.+)$",
-      "Failed to load $1: $2"
-    ],
-    [
-      "^(.+) 没有导出 apply$",
-      "$1 does not export apply"
-    ],
-    [
-      "^(.+?) 的 apply 出错：(.+)$",
-      "apply error in $1: $2"
-    ],
-    [
-      "^ready 监听器出错：(.+)$",
-      "ready listener error: $1"
-    ],
-    [
-      "^组件出错：(.+)$",
-      "Component error: $1"
     ],
     [
       "^开关 (.+) 不在已知清单里，作用不明，可能让界面出现半成品功能或报错。确定要强制打开吗？$",

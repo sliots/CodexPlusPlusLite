@@ -7,7 +7,6 @@
     state.scans += 1;
     installStyle();
     installFloat();
-    const stepwiseActive = stepwiseEnabled();
     const outlineActive = outlineEnabled();
 
     if (!chatSurfaceReady()) {
@@ -32,19 +31,12 @@
       return;
     }
 
-    const stepwisePayload = stepwiseActive
-      ? extractStepwisePayload(message)
-      : { payload: null, prompts: [], textWithoutPayload: "" };
-    if (stepwiseActive) hideStepwisePayload(message.node);
-
     const nextAssistantMessageId = assistantMessageId(message);
     if (state.activeContext.assistantMessageId !== nextAssistantMessageId) {
       state.activeContext.assistantMessageId = nextAssistantMessageId;
     }
 
-    const assistantText = shortText(stepwiseActive
-      ? stepwisePayload.textWithoutPayload || message.text
-      : message.text);
+    const assistantText = shortText(message.text);
     const hash = hashText(assistantText);
     const now = Date.now();
 
@@ -55,11 +47,7 @@
       scheduleExpressionRefresh(NEW_ANSWER_EXPRESSION_MS);
       setScanStatus("assistant-changed", { hash, textLength: assistantText.length });
       if (outlineActive) invalidateOutline(message, hash);
-      if (stepwiseActive) {
-        clearPromptsForNewAssistant(hash);
-      } else {
-        renderFloat();
-      }
+      if (state.activeTab !== "outline") renderFloat();
       scheduleScan(STREAM_IDLE_MS + 120);
       return;
     }
@@ -73,68 +61,8 @@
     if (outlineActive && state.outlineSourceHash !== hash && !state.outlineRefreshPromise) {
       void refreshOutline({ message, assistantHash: hash });
     }
-    if (!stepwiseActive) {
-      const statusChanged = setScanStatus("ready", {
-        hash,
-        outlineOnly: true,
-        outlineCount: state.outlineItems.length,
-      });
-      if (statusChanged) renderFloat();
-      return;
-    }
-
-    const userText = findPreviousUserText(message);
-    const bridgeKey = bridgeRequestKey(userText, assistantText);
-    const generationMode = stepwiseGenerationMode();
-    const manualRequestPending = generationMode === "manual"
-      && state.bridgeStatus === "pending"
-      && state.bridgePendingHash === bridgeKey;
-    state.bridgeActiveKey = bridgeKey;
-    const bridgeResult = state.bridgeCache.get(bridgeKey);
-    const hasSuccessfulCache = bridgeResult?.status === "ok";
-    let prompts = [];
-
-    const manualResultVisible = generationMode === "manual"
-      && state.bridgeStatus === "ok"
-      && state.bridgeActiveKey === bridgeKey;
-
-    if (generationMode === "manual" && !manualResultVisible && !manualRequestPending) {
-      state.bridgeStatus = "manual-ready";
-      state.bridgeError = "";
-      state.promptContext = contextSnapshot();
-    } else if (manualRequestPending) {
-      state.bridgeError = "";
-      state.promptContext = contextSnapshot();
-    } else if (hasSuccessfulCache) {
-      prompts = Array.isArray(bridgeResult.prompts) ? bridgeResult.prompts : [];
-      state.bridgeStatus = "ok";
-      state.bridgeError = "";
-      state.promptContext = contextSnapshot();
-    } else {
-      prompts = bridgeResult ? [] : stepwisePayload.prompts;
-      if (bridgeResult) {
-        state.bridgeStatus = bridgeResult.status || (bridgeResult.error ? "failed" : bridgeResult.disabled ? "disabled" : "ok");
-        state.bridgeError = bridgeResult.error || "";
-        state.promptContext = contextSnapshot();
-      } else {
-        requestBridgeStepwise(bridgeKey, userText, assistantText, "auto");
-      }
-    }
-    setScanStatus("ready", {
-      hash,
-      bridgeCached: Boolean(bridgeResult),
-      promptCount: prompts.length,
-    });
-
-    const nextHash = hashText(`${generationMode}:${state.bridgeStatus}:${prompts.map((item) => `${item.label}\n${item.prompt}`).join("\n\n")}`);
-    const renderedHash = `${hash}:${nextHash}`;
-    if (state.currentHash !== renderedHash) {
-      state.currentHash = renderedHash;
-      state.prompts = prompts;
-      state.promptContext = contextSnapshot();
-      state.promptPreviewIndex = 0;
-      renderFloat();
-    }
+    const statusChanged = setScanStatus("ready", { hash, outlineCount: state.outlineItems.length });
+    if (statusChanged) renderFloat();
   }
 
   function scheduleScan(delay = SCAN_DELAY_MS) {
@@ -179,7 +107,6 @@
     if (state.keepAliveTimer) window.clearTimeout(state.keepAliveTimer);
     if (state.flashTimer) window.clearTimeout(state.flashTimer);
     if (state.materialAnimTimer) window.clearTimeout(state.materialAnimTimer);
-    if (state.completionBeamTimer) window.clearTimeout(state.completionBeamTimer);
     if (state.snapTimer) window.clearTimeout(state.snapTimer);
     if (state.eyeRaf) window.cancelAnimationFrame(state.eyeRaf);
     state.timer = 0;
@@ -187,13 +114,9 @@
     state.keepAliveTimer = 0;
     state.flashTimer = 0;
     state.materialAnimTimer = 0;
-    state.completionBeamTimer = 0;
     state.snapTimer = 0;
     state.eyeRaf = 0;
     state.surpriseUntil = 0;
-    state.bridgeActiveKey = "";
-    state.bridgePendingHash = "";
-    state.bridgePendingRequestId = 0;
     state.viewTransitioning = false;
     state.pendingTab = "";
     state.pendingRender = false;
@@ -203,7 +126,6 @@
     cancelMorphAnimations();
     state.dragCleanup?.();
     state.resizeCleanup?.();
-    state.viewReorderCleanup?.();
     state.contentFadeCleanup?.();
     state.eyeCleanup?.();
     state.eyeCleanup = null;
@@ -222,8 +144,8 @@
     state.themeObserver = null;
     state.typographyObserver?.disconnect();
     state.typographyObserver = null;
-    clearPromptInteractionTimers();
-    clearStepwisePayloadMarks();
+    cleanupExtensionView();
+    state.outlineEpoch += 1;
     outlineClearMarks();
     state.outlineItems = [];
     state.outlineRefreshPromise = null;
@@ -240,7 +162,6 @@
     state.popover = null;
     state.glass = null;
     state.rim = null;
-    state.completionBeam = null;
     state.clearFilter = null;
     state.clearDisplacement = null;
     state.clearDistortion = null;
@@ -253,8 +174,6 @@
     state.resizeDrag = null;
     state.dragCleanup = null;
     state.resizeCleanup = null;
-    state.viewReorderCleanup = null;
-    state.suppressViewTabClickUntil = 0;
     state.focusAfterMorph = "";
     state.pinnedThreadRoot = null;
     state.pinnedThreadAt = 0;
@@ -286,7 +205,6 @@
         if (!isCurrentRuntime(generation)) return;
         installObserver();
         installFloat();
-        void ensureSettings();
         scheduleScan(0);
       };
       state.domReadyHandler = domReadyHandler;

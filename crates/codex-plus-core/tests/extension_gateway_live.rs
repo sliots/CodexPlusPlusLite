@@ -77,7 +77,7 @@ async fn wait_for_catalog_model(path: &std::path::Path, model: &str, available: 
 
 #[tokio::test]
 async fn gateway_extensions_on_the_real_request_path() {
-    if codex_plus_core::dsh_plugins::locate_node().is_none() {
+    if codex_plus_core::extension_node::locate_node().is_none() {
         eprintln!("跳过：本机没有 Node");
         return;
     }

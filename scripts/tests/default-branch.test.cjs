@@ -80,10 +80,17 @@ test("工作流不固定本仓库分支，发版仍只监听版本标签", () =>
   assert.doesNotMatch(release, /branches:/);
 });
 
+test("Lite 不自动运行已移除模块的上游工作流", () => {
+  for (const file of ["check-claude-local.yml", "image-overlay-regressions.yml"]) {
+    const source = read(file);
+    assert.match(source, /^on:\n  workflow_dispatch:\n\npermissions:/m, file);
+    assert.match(source, /^    if: github\.repository == 'BigPizzaV3\/CodexPlusPlus'$/m, file);
+  }
+});
+
 for (const [file, jobs] of [
   ["pr-build.yml", ["windows-artifacts", "macos-dmg"]],
   ["release-cache.yml", ["windows", "macos"]],
-  ["image-overlay-regressions.yml", ["image-overlay-regressions"]],
   ["pages.yml", ["deploy"]],
 ]) {
   test(file + " 的自动任务跟随默认分支，其他事件保留原有入口", () => {
@@ -100,7 +107,7 @@ for (const [file, jobs] of [
       assert.equal(matches(condition, "refs/heads/codex/lite", { deleted: true }), false);
       assert.equal(matches(condition, "refs/heads/codex/lite", { pages: false }), job !== "deploy");
       assert.equal(matches(condition, "refs/heads/dev", { event: "workflow_dispatch" }), true);
-      if (file === "pr-build.yml" || file === "image-overlay-regressions.yml") {
+      if (file === "pr-build.yml") {
         assert.match(source, /^  pull_request:/m);
         assert.equal(matches(condition, "refs/pull/1/merge", { event: "pull_request" }), true);
       }

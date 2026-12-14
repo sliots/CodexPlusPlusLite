@@ -10,7 +10,6 @@ import { mergeRotatedAuthContents, rebaseSettingsEdits } from "./settings-rebase
 import { contextEntriesByKind, dedupeContextEntryList, type CodexContextEntries, type CodexContextEntry, type ContextKind } from "./context-config-text";
 import { MAIN_WINDOW_READY_EVENT, parseTrayRequest, TRAY_REQUEST_EVENT, TRAY_RESULT_EVENT, type TrayRequest, type TrayResult } from "./tray-panel-model";
 import { AppDialogHost, appConfirm } from "./app-dialog";
-import type { Prepared as PreparedCommunityExtension } from "./CommunityExtensionsPanel";
 import { GatewayNavContext, publishGatewayPayload } from "./gateway-store";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
 import { draftFromBinding, bindingFromDraft, maskAccountName, validateDraft, type GatewayPayload, type GatewayResult } from "./gateway-model";
@@ -83,7 +82,6 @@ import type {
   RelayEnvironmentResult,
   RelayFilesResult,
   RelayProfile,
-  ScriptMarketResult,
   SessionIndexCleanupCandidate,
   SessionIndexRepairReport,
   SettingsPayload,
@@ -166,13 +164,6 @@ const OnboardingTour = lazyNamed(() => import("./OnboardingTour"), "OnboardingTo
 const RequestLogScreen = lazyNamed(() => import("./RequestLogScreen"), "RequestLogScreen");
 const RelayCommonConfigScreen = lazyNamed(() => import("./RelayEditor"), "RelayCommonConfigScreen");
 const SessionRepairPanel = lazyNamed(() => import("./SessionRepairPanel"), "SessionRepairPanel");
-const CommunityInstallDialog = lazyNamed(() => import("./CommunityExtensionsPanel"), "InstallDialog");
-
-async function extensionCommunityRequest<T = Record<string, unknown>>(action: string, params?: Record<string, unknown>): Promise<T> {
-  const mod = await import("./CommunityExtensionsPanel");
-  return mod.request<T>(action, params);
-}
-
 type LaunchCommandResult = CommandResult<{
   launchStartedAtMs?: number;
   nativeBrowserRestoreFailed?: boolean;
@@ -313,31 +304,6 @@ function providerSyncProgressMessage(result: CommandResult<ProviderSyncPayload>)
   ]);
 }
 
-function syncMarketInstalledState(current: ScriptMarketResult | null, userScripts: UserScriptInventory): ScriptMarketResult | null {
-  if (!current) return current;
-  const installed = new Map(
-    (userScripts.scripts ?? [])
-      .filter((script) => script.market_id)
-      .map((script) => [script.market_id || "", script.version || ""]),
-  );
-  return {
-    ...current,
-    user_scripts: userScripts,
-    market: {
-      ...current.market,
-      scripts: current.market.scripts.map((script) => {
-        const installedVersion = installed.get(script.id) || "";
-        return {
-          ...script,
-          installed: Boolean(installedVersion),
-          installedVersion,
-          updateAvailable: Boolean(installedVersion) && installedVersion !== script.version,
-        };
-      }),
-    },
-  };
-}
-
 const MANAGER_NAVIGATION_EVENT = "manager-navigation-requested";
 /** 后端存下网页导入待确认项后发出（`src-tauri/src/lib.rs`）。 */
 const PENDING_IMPORT_CHANGED_EVENT = "manager-pending-import-changed";
@@ -424,8 +390,6 @@ export function App() {
   const [logs, setLogs] = useState<LogsResult | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsResult | null>(null);
   const [watcher, setWatcher] = useState<WatcherResult | null>(null);
-  const [pendingExtensionPrepared, setPendingExtensionPrepared] = useState<PreparedCommunityExtension | null>(null);
-  const pendingExtensionBusyRef = useRef(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** 正在看的拓展页面（route === "extension" 时）。 */
   const [extensionPageKey, setExtensionPageKey] = useState<string | null>(null);
@@ -469,7 +433,6 @@ export function App() {
   useEffect(() => {
     if (wizardOpen || tourOpen) setPaletteOpen(false);
   }, [wizardOpen, tourOpen]);
-  const [scriptMarket, setScriptMarket] = useState<ScriptMarketResult | null>(null);
   const [launchForm, setLaunchForm] = useState({
     appPath: "",
     debugPort: "9229",
@@ -671,63 +634,40 @@ export function App() {
     return null;
   };
 
-  /// force 只在「刷新列表」时为 true：后端跳过清单缓存重新下载；其余时候用缓存。
-  const refreshScriptMarket = async (silent = false, preserveRuntime = false, force = false) => {
-    const result = await run(() => call<ScriptMarketResult>("refresh_script_market", { force }));
-    if (result) {
-      setScriptMarket(result);
-      setSettings((current) => (current ? {
-        ...current,
-        user_scripts: preserveRuntime ? current.user_scripts : result.user_scripts,
-      } : current));
-      if (!silent || !isSuccessStatus(result.status)) showResultNotice(t("拓展"), result, { silentSuccess: true });
-    }
-  };
-
   const refreshUserScriptInventory = async () => {
     const result = await run(() => call<SettingsResult>("refresh_user_script_inventory"));
     if (result) {
       // 这份清单带页面运行状态（Codex 没开时就是实打实的「未加载」）：整份替换，不沿用旧状态。
       setSettingsWithRuntime(result);
-      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
     }
     return result;
   };
 
+  // 进程已停止且调试端点断开时只改本地配置。状态未知或端点仍可用时照常尝试热重载。
+  const codexStopped = overview?.runtime_health?.codex_app?.status === "stopped"
+    && overview.runtime_health.debugger?.status === "disconnected";
   const reloadUserScripts = async (silent = false) => {
     const result = await run(() => call<SettingsResult>("reload_user_scripts"));
     if (result) {
       // 热重载的结果就是最新的运行状态（失败时是「未加载」/「状态待确认」）：整份替换。
       setSettingsWithRuntime(result);
-      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
       showResultNotice(t("本地拓展"), result, { silentSuccess: silent });
     }
     return result?.status;
-  };
-
-  const installMarketScript = async (id: string) => {
-    const result = await run(() => call<ScriptMarketResult>("install_market_script", { id }));
-    if (result) {
-      setScriptMarket(result);
-      setSettings((current) => (current ? { ...current, user_scripts: result.user_scripts } : current));
-      showResultNotice(t("拓展"), result);
-    }
   };
 
   const setUserScriptsEnabled = async (enabled: boolean) => {
     const result = await run(() => call<SettingsResult>("set_user_scripts_enabled", { enabled }));
     if (!result) return;
     setSettings(result);
-    setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
     showResultNotice(t("本地拓展"), result);
-    if (isSuccessStatus(result.status)) await reloadUserScripts();
+    if (isSuccessStatus(result.status) && !codexStopped) await reloadUserScripts();
   };
 
   const setUserScriptsSkipNextStart = async (skip: boolean) => {
     const result = await run(() => call<SettingsResult>("set_user_scripts_skip_next_start", { skip }));
     if (!result) return;
     setSettings(result);
-    setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
     showResultNotice(t("本地拓展"), result);
   };
 
@@ -737,9 +677,10 @@ export function App() {
     const result = await run(() => call<SettingsResult>("set_extension_config", { key, values, merge: options.merge === true }));
     if (!result) return false;
     setSettings(result);
-    // 自动保存（Agent 桌宠页）成功时不弹提示，失败照常提示。
+    // 拓展配置自动保存成功时不弹提示，失败照常提示。
     showResultNotice(t("本地拓展"), result, { silentSuccess: options.silent === true });
     if (!isSuccessStatus(result.status)) return false;
+    if (codexStopped) return true;
     // 拓展用 ctx.onConfigUpdate 接住新配置时原地生效，不必整体热重载。
     const live = await call<string>("update_extension_config_live", { key }).catch(() => "reload");
     if (live !== "applied") await reloadUserScripts(options.silent === true);
@@ -754,14 +695,13 @@ export function App() {
     const result = await run(() => call<SettingsResult>("set_user_script_enabled", { key, enabled }));
     if (result) {
       setSettings(result);
-      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
-      if (isSuccessStatus(result.status)) {
-        const reloadStatus = await reloadUserScripts();
-        if (reloadStatus !== "warning") await refreshUserScriptInventory();
-      } else {
+      if (!isSuccessStatus(result.status) || codexStopped) {
         showResultNotice(t("本地拓展"), result);
-        await refreshUserScriptInventory();
+        if (!codexStopped) await refreshUserScriptInventory();
+        return;
       }
+      const reloadStatus = await reloadUserScripts();
+      if (reloadStatus !== "warning") await refreshUserScriptInventory();
     }
   };
 
@@ -776,7 +716,6 @@ export function App() {
     const result = await run(() => call<SettingsResult>("delete_user_script", { key }));
     if (result) {
       setSettings(result);
-      setScriptMarket((current) => syncMarketInstalledState(current, result.user_scripts));
       showResultNotice(t("本地拓展"), result);
       await refreshUserScriptInventory();
     }
@@ -986,57 +925,6 @@ export function App() {
   const undoDeleteAction = (token: string | null | undefined): NoticeAction | undefined => {
     const normalized = token?.trim();
     return normalized ? { label: t("撤销"), run: () => void undoDeleteLocalSessions(normalized) } : undefined;
-  };
-
-  /// 网页拓展一键安装链接（codexplusplus://v1/extension/install?repo=...）：
-  /// 消费待确认链接后切到拓展页、执行 prepare 校验并弹出权限确认框，绝不静默安装。
-  const refreshPendingExtensionInstall = async () => {
-    if (pendingExtensionBusyRef.current) return;
-    pendingExtensionBusyRef.current = true;
-    try {
-      const response = await extensionCommunityRequest<{
-        pending?: { repo?: string; id?: string; channel?: string; source?: string } | null;
-      }>("takePendingLink");
-      const link = response?.pending;
-      if (!link || (!link.repo && !link.id)) return;
-      setRoute("userScripts");
-      showNotice(t("拓展安装"), tf("正在准备安装 {0}，请稍候…", [link.repo || link.id || ""]), "ok");
-      const prepared = (link.channel === "curated" || link.channel === "official") && link.id
-        ? await extensionCommunityRequest<PreparedCommunityExtension>("preparePackage", { id: link.id })
-        : await extensionCommunityRequest<PreparedCommunityExtension>("prepare", { repo: link.repo });
-      setPendingExtensionPrepared(prepared);
-    } catch (error) {
-      showNotice(t("拓展安装失败"), stringifyError(error), "failed");
-    } finally {
-      pendingExtensionBusyRef.current = false;
-    }
-  };
-
-  const cancelPendingExtensionInstall = () => {
-    if (pendingExtensionPrepared) {
-      void extensionCommunityRequest("discard", { token: pendingExtensionPrepared.token }).catch(() => undefined);
-    }
-    setPendingExtensionPrepared(null);
-  };
-
-  const confirmPendingExtensionInstall = async (enable: boolean) => {
-    const target = pendingExtensionPrepared;
-    if (!target) return;
-    setPendingExtensionPrepared(null);
-    try {
-      const result = await extensionCommunityRequest<{ hooksAdded?: boolean; hooksError?: string | null }>("install", {
-        token: target.token,
-        enable,
-        replace: target.conflict !== null,
-      });
-      const parts = [enable ? t("拓展已安装并启用。") : t("拓展已安装，尚未启用，可在「本地拓展」里启用。")];
-      if (result.hooksError) parts.push(tf("Codex 钩子配置未能同步：{0}", [result.hooksError]));
-      else if (result.hooksAdded) parts.push(t("Codex 配置里新增了「Codex++ 拓展钩子」，请在 Codex 的 Hooks 设置里信任一次，新开对话生效。"));
-      showNotice(tf("已安装 {0}", [target.name]), parts.join(""), "ok");
-      await refreshSettings(true);
-    } catch (error) {
-      showNotice(t("拓展安装失败"), stringifyError(error), "failed");
-    }
   };
 
   const selectSessionIndexCleanupCandidates = (candidates: SessionIndexCleanupCandidate[]) =>
@@ -1269,14 +1157,7 @@ export function App() {
         loads.push(refreshLiveContextEntries(true));
         break;
       case "userScripts":
-        loads.push((async () => {
-          // 市场和本地清单一起读；清单是最新的本地状态，两个都回来后以它为准。
-          const [, inventory] = await Promise.all([refreshScriptMarket(true), refreshUserScriptInventory()]);
-          if (inventory) {
-            setSettingsWithRuntime(inventory);
-            setScriptMarket((current) => syncMarketInstalledState(current, inventory.user_scripts));
-          }
-        })());
+        loads.push(refreshUserScriptInventory());
         break;
       case "agentSettings":
         loads.push(refreshOverview(true), refreshWatcher(true), refreshAutoTakeover(true));
@@ -2196,7 +2077,6 @@ export function App() {
       refreshEnvConflicts(true),
       refreshProviderSyncTargets(true),
       refreshPendingProviderImport(true),
-      refreshPendingExtensionInstall(),
     ]);
     void (async () => {
       await consumePendingManagerNavigation();
@@ -2230,7 +2110,6 @@ export function App() {
       void consumeNavigationRef.current();
       // 窗口被唤起或获得焦点：顺带读一次待确认的网页导入。
       void refreshPendingProviderImport(true);
-      void refreshPendingExtensionInstall();
     }).then((unlisten) => {
       if (disposed) {
         unlisten();
@@ -2327,7 +2206,6 @@ export function App() {
     void listen(PENDING_IMPORT_CHANGED_EVENT, () => {
       if (disposed) return;
       void refreshPendingProviderImport(true);
-      void refreshPendingExtensionInstall();
     }).then((unlisten) => {
       if (disposed) unlisten();
       else stopListening = unlisten;
@@ -2523,10 +2401,8 @@ export function App() {
       importMagpieProviders,
       refreshLiveContextEntries,
       syncLiveContextEntries,
-      refreshScriptMarket,
       refreshUserScriptInventory,
       reloadUserScripts: async () => { await reloadUserScripts(); },
-      installMarketScript,
       setUserScriptsEnabled,
       setUserScriptsSkipNextStart,
       setUserScriptEnabled,
@@ -3293,7 +3169,7 @@ export function App() {
               actions={actions}
             />
           ) : null}
-          {route === "userScripts" ? <UserScriptsScreen settings={settings} market={scriptMarket} onOpenRescue={() => void navigate("enhance")} onOpenPluginMarket={() => void switchTool("codex", "pluginMarket")} actions={actions} managerPages={extensionPages} managerPageConflicts={pageOverrideConflicts} /> : null}
+          {route === "userScripts" ? <UserScriptsScreen settings={settings} codexStopped={codexStopped} onOpenRescue={() => void navigate("enhance")} actions={actions} managerPages={extensionPages} managerPageConflicts={pageOverrideConflicts} /> : null}
           {route === "pluginMarket" ? (
             <PluginMarketScreen
               configEntries={pluginConfigEntries}
@@ -3465,27 +3341,10 @@ export function App() {
           onDismiss={() => void dismissPendingProviderImport()}
         />
       ) : null}
-      {pendingExtensionPrepared ? (
-        <Suspense fallback={null}>
-          <CommunityInstallDialog
-            onCancel={cancelPendingExtensionInstall}
-            onInstall={(enable) => void confirmPendingExtensionInstall(enable)}
-            prepared={pendingExtensionPrepared}
-          />
-        </Suspense>
-      ) : null}
     </div>
     </OpenAgentConfig.Provider>
     </GatewayNavContext.Provider>
   );
-}
-
-/// 清单时间是 ISO 字符串（UTC），按本地时区显示成「2026-10-17 17:46」；解析失败原样返回。
-function formatMarketUpdatedAt(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /** 某张设置卡片所在的分类（深链「滚到关于」之类）。 */

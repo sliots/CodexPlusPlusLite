@@ -124,7 +124,7 @@ function functionBody(source: string, name: string): string {
   return source.slice(start, end);
 }
 
-test("unified enhancements use the master switch and Chinese suggestion labels", () => {
+test("unified enhancements respect the master switch and exclude retired settings", () => {
   // 开关统一经 EnhancementSettingControl 渲染：受总开关控制的项在增强关闭时禁用。
   const control = component("EnhancementSettingControl");
   const disabled = descendants(control).find((node) => ts.isVariableDeclaration(node) && node.name.getText(app) === "disabled");
@@ -145,23 +145,14 @@ test("unified enhancements use the master switch and Chinese suggestion labels",
 
   assert.ok(!enhancementCatalog.groups.some((group) => group.id === "pet"));
   assert.ok(!enhancementCatalog.items.some((item) => item.group === "pet" || /PetRealMouseLook|ActivityOverlayRight/.test(item.key)));
-  // Agent 桌宠是独立页面，原「Codex 用量挂件」也已移出增强页，清单里不能再出现。
-  assert.ok(!component("EnhanceScreen").getText(app).includes("agentPet"), "Agent 桌宠是独立页面，不再放在 Codex 增强里");
+  assert.ok(!component("EnhanceScreen").getText(app).includes("agentPet"));
   assert.ok(!enhancementCatalog.items.some((item) => /WhaleWidget|AgentPet/.test(item.key)));
 
-  const visibleEnglish = descendants(app).filter((node) => ts.isStringLiteral(node)
-    || ts.isNoSubstitutionTemplateLiteral(node) || ts.isJsxText(node)).filter((node) => /Stepwise/.test(node.getText(app)));
-  assert.deepEqual(visibleEnglish.map((node) => node.getText(app)), [], "internal Stepwise fields stay compatible but visible names must use Chinese");
-  for (const text of enhancementCatalogStrings()) assert.doesNotMatch(text, /Stepwise/);
-  assert.match(servicePage, /<h2 class="codex-plus-settings-section-title">下一步建议服务<\/h2>/);
-  // 页面上看得到的字符串（带空格或中文的字面量）不出现 Stepwise；字段名、函数名不算。
-  const pageSource = ts.createSourceFile("46-service-settings.js", servicePage, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const pageTexts = descendants(pageSource).filter((node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
-    || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)).map((node) => (node as ts.LiteralLikeNode).text);
-  assert.ok(pageTexts.length > 50);
-  assert.deepEqual(pageTexts.filter((text) => /[\s\u4e00-\u9fff]/.test(text) && /Stepwise/.test(text.replace(/data-codex-plus-stepwise-[\w-]+|codexAppStepwise\w+/g, ""))), []);
-  assert.equal(enhancementGroup("stepwise").title, "下一步建议");
-  assert.equal(enhancementItem("codexAppStepwiseDirectSend").title, "建议直接发送");
+  assert.doesNotMatch(appSource, /codexAppStepwise|下一步建议/);
+  assert.doesNotMatch(servicePage, /stepwise|下一步建议/i);
+  for (const text of enhancementCatalogStrings()) assert.doesNotMatch(text, /Stepwise|下一步建议/);
+  assert.ok(!enhancementCatalog.groups.some((group) => group.id === "stepwise"));
+  assert.equal(enhancementItem("codexAppAnswerOutlineEnabled").group, "appearance");
 });
 
 test("enhancement switches come only from the settings catalog", () => {
@@ -270,17 +261,16 @@ test("the injected Codex settings page ignores data settings and preserves its e
   });
 });
 
-test("voice and Stepwise service settings live in the Codex settings page, not the manager", () => {
+test("voice service settings live in the Codex settings page", () => {
   for (const name of ["EnhanceScreen", "GlobalSettingsScreen", "AgentSettingsScreen"]) {
     const screen = component(name);
     assert.ok(!descendants(screen).some((node) => ts.isPropertyAccessExpression(node)
       && (/^form\.dictation(?:\.|$)/.test(node.getText(app)) || /^form\.codexApp(?:Stepwise|AnswerOutline)/.test(node.getText(app)))), name);
   }
   assert.ok(!appSource.includes("testStepwiseSettings"));
-  // Codex 设置页里两节跟在对应清单分组后面。
+  // 语音服务跟在输入分组后面。
   const afterGroup = functionBody(servicePage, "renderCodexPlusServiceSettingsAfterGroup");
   assert.match(afterGroup, /groupId === "input"[\s\S]*renderCodexPlusDictationServiceSection\(\)/);
-  assert.match(afterGroup, /groupId === "stepwise"\) return renderCodexPlusStepwiseServiceSection\(\)/);
   assert.match(catalogPage, /typeof renderCodexPlusServiceSettingsAfterGroup === "function" \? renderCodexPlusServiceSettingsAfterGroup\(group\.id\) : ""/);
 });
 
@@ -295,7 +285,7 @@ test("local speech download requires a button click and rendering only reads sta
   }
 });
 
-test("the Codex service sections keep every service field, private key input and the Stepwise connection test", () => {
+test("the dictation section retains all fields and keeps the key private", () => {
   const dictation = functionBody(servicePage, "renderCodexPlusDictationServiceSection");
   for (const field of ["baseUrl", "apiKeyEnv", "model", "language", "timeoutSeconds"]) {
     assert.match(dictation, new RegExp(`renderCodexPlusServiceInput\\("dictation", "${field}"`), field);
@@ -305,24 +295,7 @@ test("the Codex service sections keep every service field, private key input and
   assert.match(functionBody(servicePage, "renderCodexPlusServiceSecret"), /type="password" value=""/);
   // 页面从不读 Key 本身（删本地副本那一处除外）。
   assert.doesNotMatch(servicePage, /(?<!delete )dictation\.apiKey(?![CE])/);
-  assert.doesNotMatch(servicePage, /settings\.codexAppStepwiseApiKey(?![CE])|codexPlusBackendSettings\.codexAppStepwiseApiKey(?![CE])/);
-
-  // 「下一步建议」「回答大纲」是 Codex 设置页里的两个内置拓展开关，「建议直接发送」是前者的子选项。
-  assert.deepEqual(enhancementCatalog.items.filter((item) => item.group === "stepwise").map((item) => item.key),
-    ["codexAppStepwiseEnabled", "codexAppAnswerOutlineEnabled", "codexAppStepwiseDirectSend"]);
-  assert.equal(enhancementItem("codexAppStepwiseDirectSend").parent, "stepwise");
-  const stepwise = functionBody(servicePage, "renderCodexPlusStepwiseServiceSection");
-  for (const field of ["codexAppStepwiseBaseUrl", "codexAppStepwiseModel", "codexAppStepwiseApiKeyEnv"]) {
-    assert.match(stepwise, new RegExp(`field\\("${field}"`), field);
-  }
-  for (const field of ["codexAppStepwiseMaxItems", "codexAppStepwiseMaxInputChars", "codexAppStepwiseMaxOutputTokens", "codexAppStepwiseTimeoutMs"]) {
-    assert.match(stepwise, new RegExp(`number\\("${field}"`), field);
-  }
-  for (const field of ["codexAppStepwiseProtocol", "codexAppStepwiseGenerationMode"]) {
-    assert.match(stepwise, new RegExp(`data-codex-plus-stepwise-select="${field}"`), field);
-  }
-  assert.match(stepwise, /renderCodexPlusServiceSecret\("stepwise", "codexAppStepwiseApiKey", settings\.codexAppStepwiseApiKeyConfigured === true/);
-  assert.match(functionBody(servicePage, "testCodexPlusStepwiseConnection"), /postJson\("\/stepwise\/test", \{\}\)/);
+  assert.doesNotMatch(servicePage, /codexAppStepwise|stepwise\/test/);
 });
 
 test("manager deep links only pick the route", () => {

@@ -37,7 +37,6 @@ async function start() {
     import("../src/ProviderQuotaPanel.css"),
     import("../src/ProviderFormDialog.css"),
     import("../src/NativeAuthControls.css"),
-    import("../src/CommunityExtensionsPanel.css"),
     import("../src/ManagementPages.css"),
   ]);
   await import("../src/cursor-ui.css");

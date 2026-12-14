@@ -51,7 +51,7 @@
     // 显式开放：给拓展注入 overlay 等独立 Codex 页面，不暴露任意 CDP 方法。
     "/cdp/targets",
     "/cdp/evaluate",
-    // 只读：系统鼠标位置，写「桌宠跟随鼠标」这类功能用。
+    // 只读：系统鼠标位置。
     "/system/cursor-position",
     // 只读：最近已完成的模型请求（模型、耗时、供应商、token、成败），写「请求提示」这类功能用。
     "/request-log/recent",
@@ -67,18 +67,6 @@
     "/provider-prices/public",
     // 只读：模型目录（模型列表与每模型元数据，含上下文窗口），去掉了来源地址与本机路径。
     "/model-catalog/public",
-    // Agent 桌宠（官方拓展包）的数据服务：图片 / 音效下载、大肥鱼的素材、挂件数据、本机用量。
-    // 只有启用中的拓展在清单里声明了才干活；供应商 Key 只在 Codex++ 里用。
-    "/agent-pet/catalog",
-    "/agent-pet/image",
-    "/agent-pet/sound",
-    "/agent-pet/import-sound",
-    "/whale/media",
-    "/whale/full",
-    "/whale/history",
-    "/whale/session",
-    // 背景图（官方拓展包）的读图路由：只读这个拓展配置里的那张本机图片。
-    "/image-overlay/image",
   ]);
 
   /** 单次调用的默认超时，略短于桥接自身的 26s，让拓展先拿到可读的错误。 */
@@ -322,7 +310,7 @@
     if (!panel) return;
     panel.querySelector("[data-codex-plus-ext-menu]")?.remove();
     const markup = renderCodexPlusExtensionMenuRows();
-    // 设置页按分组分页后，拓展项放在「拓展设置」那一组里；有没有拓展项决定左栏里有没有这一组。
+    // 设置页按分组分页后，拓展项放在「自定义操作」那一组里；有没有拓展项决定左栏里有没有这一组。
     const host = panel.querySelector("[data-codex-plus-ext-menu-host]") || panel;
     if (markup) host.insertAdjacentHTML("beforeend", markup);
     if (typeof refreshCodexPlusSettingsNav === "function") refreshCodexPlusSettingsNav();
@@ -346,7 +334,7 @@
   /**
    * 注册一个整页视图，并自动配一个图标栏入口。
    *
-   * 内置的三个页面（Codex++ / 任务面板 / 拓展）都是「rail 入口 + 整页」的形态，
+   * 内置的 Codex++ 页面都是「rail 入口 + 整页」的形态，
    * 第三方页面沿用同一种形态，用户才不会在弹窗里找入口。抽成独立函数是因为
    * codexPlus.registerPage 与插件内核的 ctx.registerPage 共用这一套逻辑。
    */
@@ -403,7 +391,7 @@
         const [member, detail] = String(name || "").split(":");
         if (member === "registerSlot" && detail !== undefined) return codexPlusUiSlotNames.includes(detail);
         // 从挂好的对象上查，不靠 this：拓展可能把 supports 解构出来单独调。
-        return member !== "dshClient" && typeof window.codexPlus?.[member] === "function";
+        return typeof window.codexPlus?.[member] === "function";
       },
       constants: codexPlusExtensionConstants,
       // 用 getter 而不是快照：脚本初始化结束后再读也能拿到自己的 key。
@@ -420,14 +408,6 @@
       /** 当前已提供的服务：[{ name, owner }]。取值请在拓展里 inject 或 ctx.get。 */
       services() {
         return [...codexPlusServices.entries()].map(([name, entry]) => ({ name, owner: entry.owner }));
-      },
-
-      /**
-       * 在拓展实例里运行 dsh 前端插件（由 Codex++ 生成的 dsh 配套拓展包调用）：modules 是截住的
-       * __ModuleLoader__.load 参数，dsh 插槽映射到 Codex++ 的插槽，见 96-dsh-client.js。
-       */
-      dshClient(ctx, modules, options) {
-        return codexPlusRunDshClient(ctx, modules, options);
       },
 
       /** 当前打开的 Codex 会话 id；首页、新对话还没有 id 时为空串。 */
@@ -571,7 +551,7 @@
       /**
        * 注册一个整页视图。
        *
-       * 同时自动配一个图标栏入口——内置的三个页面（Codex++ / 任务面板 / 拓展）
+       * 同时自动配一个图标栏入口——内置的 Codex++ 页面
        * 都是「rail 入口 + 整页」的形态，第三方页面沿用同一种形态，用户才不会
        * 在弹窗里找入口。`options.navLabel` / `options.icon` 控制入口外观。
        *

@@ -56,7 +56,7 @@ test("本地服务在主侧栏只占一个入口，页内两个页签（服务�
   assert.match(functionSource("App"), /if \(!globalNavigationRoutes\.includes\(route\)\) lastAgentRoute\.set\(activeTool, route\);/);
 });
 
-test("Agent 一行一个始终可见（与设计图一致）；点开 Agent 后它的全部页面都在内容区顶部的页签里", () => {
+test("Codex 在总览默认展开，允许手动收起，选中状态仍跟随当前页面", () => {
   const sidebar = functionSource("AppSidebar");
   // 在网关、全局管理、工具这些通用页面时 Agent 行不显示选中，侧栏同一时间只有一个选中项。
   assert.match(sidebar, /const current = tool\.id === activeTool && !onGlobalPage;/);
@@ -66,10 +66,9 @@ test("Agent 一行一个始终可见（与设计图一致）；点开 Agent 后�
   // 每个 Agent 的页面列表都挂着，收起的高度为 0（切换时才有高度过渡），不可聚焦。
   assert.match(sidebar, /\{\(\(\) => \{\n\s*const pages = agentTabGroups\(navigationSections, routeTool, tool\.id\)/);
   assert.match(sidebar, /<div className="cx-side-subnav-wrap" data-open=\{expanded\} inert=\{!expanded\}>/);
-  // #2913：再点当前 Agent 收起 / 展开它的页面列表，不跳页；切到别的 Agent 时重新展开。
-  assert.match(sidebar, /const expanded = current && collapsedAgent !== tool\.id;/);
-  assert.match(sidebar, /if \(current\) \{\n\s*setCollapsedAgent\(\(value\) => \(value === tool\.id \? null : tool\.id\)\);\n\s*return;/);
-  assert.match(sidebar, /aria-expanded=\{current \? expanded : undefined\}/);
+  assert.match(sidebar, /const expanded = \(tool\.id === "codex" \|\| current\) && collapsedAgent !== tool\.id;/);
+  assert.match(sidebar, /if \(tool\.id === "codex" \|\| current\) \{\n\s*setCollapsedAgent\(\(value\) => \(value === tool\.id \? null : tool\.id\)\);\n\s*return;/);
+  assert.match(sidebar, /aria-expanded=\{expanded\}/);
   // 状态点表示接入方式而不是运行状态（运行状态在顶栏和 Codex 行的播放 / 停止键上）。
   assert.match(sidebar, /tone: "direct"/);
   const access = sidebar.slice(sidebar.indexOf("const access ="), sidebar.indexOf("return (", sidebar.indexOf("const access =")));

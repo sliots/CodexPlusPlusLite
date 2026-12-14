@@ -8,7 +8,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codex_plus_core::models::{DeleteResult, SessionRef};
 use codex_plus_core::relay_environment::RelayEnvironmentReport;
-use codex_plus_core::script_market::{self, MarketScript, ScriptMarketManifest};
 use codex_plus_core::session_retention::SessionRetentionPolicy;
 use codex_plus_core::session_sources::{
     SessionSourceRule, session_source_rules_revision, validate_session_source_rules,
@@ -525,13 +524,6 @@ pub struct RelayProfileTestPayload {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct StepwiseTestPayload {
-    pub item_count: usize,
-    pub error: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct RelayProfileModelsPayload {
     pub models: Vec<String>,
     pub endpoint: String,
@@ -672,12 +664,6 @@ pub struct WatcherPayload {
     pub start_minimized: bool,
     pub start_codex: bool,
     pub start_codex_on_open: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ScriptMarketPayload {
-    pub market: Value,
-    pub user_scripts: Value,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -4228,22 +4214,6 @@ fn persist_provider_sync_selection(provider: &str) {
     let _ = store.save(&settings);
 }
 
-/// 读拓展市场清单。`force` 省略或为 false 时用内存缓存（进页面、装完拓展后刷新都走这条），
-/// 只有用户点「刷新列表」才传 true 重新下载。
-#[tauri::command]
-pub async fn refresh_script_market(force: Option<bool>) -> CommandResult<ScriptMarketPayload> {
-    match script_market::cached_market_manifest(force.unwrap_or(false)).await {
-        Ok(manifest) => ok(
-            "脚本市场已刷新。",
-            script_market_payload_from_manifest(&manifest, "ok", "脚本市场已刷新。"),
-        ),
-        Err(error) => failed(
-            &format!("脚本市场加载失败：{error:#}"),
-            failed_script_market_payload(&format!("脚本市场加载失败：{error:#}")),
-        ),
-    }
-}
-
 #[tauri::command]
 pub async fn list_native_installed_plugins() -> Result<Vec<Value>, String> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -4406,48 +4376,6 @@ pub async fn reload_user_scripts() -> CommandResult<SettingsPayload> {
         Err(error) => failed(
             &format!("用户脚本热重载失败：{error}"),
             fallback_settings_payload(),
-        ),
-    }
-}
-
-#[tauri::command]
-pub async fn install_market_script(id: String) -> CommandResult<ScriptMarketPayload> {
-    let trimmed = id.trim();
-    if trimmed.is_empty() {
-        return failed(
-            "脚本 id 不能为空。",
-            failed_script_market_payload("脚本 id 不能为空。"),
-        );
-    }
-    let manifest =
-        match script_market::fetch_market_manifest(script_market::DEFAULT_MARKET_INDEX_URL).await {
-            Ok(manifest) => manifest,
-            Err(error) => {
-                return failed(
-                    &format!("脚本市场加载失败：{error:#}"),
-                    failed_script_market_payload(&format!("脚本市场加载失败：{error:#}")),
-                );
-            }
-        };
-    let Some(script) = manifest.scripts.iter().find(|script| script.id == trimmed) else {
-        return failed(
-            "市场清单中未找到该脚本。",
-            script_market_payload_from_manifest(&manifest, "failed", "市场清单中未找到该脚本。"),
-        );
-    };
-    let manager = default_user_script_manager();
-    match script_market::install_market_script(&manager, script).await {
-        Ok(()) => ok(
-            "脚本已安装。",
-            script_market_payload_from_manifest(&manifest, "ok", "脚本已安装。"),
-        ),
-        Err(error) => failed(
-            &format!("安装脚本失败：{error:#}"),
-            script_market_payload_from_manifest(
-                &manifest,
-                "failed",
-                &format!("安装脚本失败：{error:#}"),
-            ),
         ),
     }
 }
@@ -7656,65 +7584,6 @@ pub async fn test_relay_profile(profile: RelayProfile) -> CommandResult<RelayPro
 }
 
 #[tauri::command]
-pub async fn test_stepwise_settings(
-    settings: BackendSettings,
-) -> CommandResult<StepwiseTestPayload> {
-    let configured_protocol = codex_plus_core::settings::normalize_stepwise_protocol(
-        &settings.codex_app_stepwise_protocol,
-    );
-    match codex_plus_core::stepwise::test_connection(&settings).await {
-        Ok(result) => {
-            let error = result
-                .get("error")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            let item_count = result
-                .get("items")
-                .and_then(Value::as_array)
-                .map(Vec::len)
-                .unwrap_or_default();
-            let protocol = result
-                .get("protocol")
-                .and_then(Value::as_str)
-                .unwrap_or(&configured_protocol)
-                .to_string();
-            if error.is_empty() {
-                ok(
-                    &format!(
-                        "下一步建议连接正常（{}），测试返回 {item_count} 条建议。",
-                        stepwise_protocol_label(&protocol)
-                    ),
-                    StepwiseTestPayload { item_count, error },
-                )
-            } else {
-                failed(
-                    &format!("下一步建议测试失败：{error}"),
-                    StepwiseTestPayload { item_count, error },
-                )
-            }
-        }
-        Err(error) => failed(
-            &format!("下一步建议测试失败：{error}"),
-            StepwiseTestPayload {
-                item_count: 0,
-                error: error.to_string(),
-            },
-        ),
-    }
-}
-
-fn stepwise_protocol_label(protocol: &str) -> &str {
-    match protocol {
-        "chat_completions" => "Chat Completions",
-        "responses" => "Responses",
-        "anthropic_messages" => "Anthropic Messages",
-        "auto" => "自动兼容",
-        _ => protocol,
-    }
-}
-
-#[tauri::command]
 pub async fn fetch_relay_profile_models(
     profile: RelayProfile,
 ) -> CommandResult<RelayProfileModelsPayload> {
@@ -8624,92 +8493,6 @@ fn user_script_inventory() -> Value {
                 "error": error.to_string()
             })
         })
-}
-
-fn failed_script_market_payload(message: &str) -> ScriptMarketPayload {
-    ScriptMarketPayload {
-        market: json!({
-            "status": "failed",
-            "message": message,
-            "indexUrl": script_market::DEFAULT_MARKET_INDEX_URL,
-            "updatedAt": "",
-            "scripts": []
-        }),
-        user_scripts: user_script_inventory(),
-    }
-}
-
-fn script_market_payload_from_manifest(
-    manifest: &ScriptMarketManifest,
-    status: &str,
-    message: &str,
-) -> ScriptMarketPayload {
-    let user_scripts = user_script_inventory();
-    let installed = installed_market_versions(&user_scripts);
-    let scripts = manifest
-        .scripts
-        .iter()
-        .map(|script| market_script_payload(script, &installed))
-        .collect::<Vec<_>>();
-    // 精选拓展包（含官方）与已装但被下架的拓展。
-    let (packages, blocked_installed) =
-        script_market::market_packages_payload(&default_user_script_manager(), manifest);
-    ScriptMarketPayload {
-        market: json!({
-            "status": status,
-            "message": message,
-            "indexUrl": script_market::DEFAULT_MARKET_INDEX_URL,
-            "updatedAt": manifest.updated_at.clone().unwrap_or_default(),
-            "scripts": scripts,
-            "packages": packages,
-            "blocked": manifest.blocked,
-            "blockedInstalled": blocked_installed
-        }),
-        user_scripts,
-    }
-}
-
-fn installed_market_versions(user_scripts: &Value) -> BTreeMap<String, String> {
-    user_scripts
-        .get("scripts")
-        .and_then(Value::as_array)
-        .map(|scripts| {
-            scripts
-                .iter()
-                .filter_map(|script| {
-                    let id = script.get("market_id").and_then(Value::as_str)?;
-                    if id.is_empty() {
-                        return None;
-                    }
-                    let version = script
-                        .get("version")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
-                    Some((id.to_string(), version))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn market_script_payload(script: &MarketScript, installed: &BTreeMap<String, String>) -> Value {
-    let installed_version = installed.get(&script.id).cloned().unwrap_or_default();
-    let is_installed = !installed_version.is_empty();
-    json!({
-        "id": script.id,
-        "name": script.name,
-        "description": script.description,
-        "version": script.version,
-        "author": script.author,
-        "tags": script.tags,
-        "homepage": script.homepage,
-        "script_url": script.script_url,
-        "updatedAt": script.updated_at,
-        "installed": is_installed,
-        "installedVersion": installed_version,
-        "updateAvailable": is_installed && installed.get(&script.id).map(|version| version != &script.version).unwrap_or(false)
-    })
 }
 
 pub(crate) fn default_user_script_manager() -> UserScriptManager {

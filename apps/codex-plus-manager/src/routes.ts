@@ -46,7 +46,7 @@ export const routes: Array<{ id: Route; label: string; icon: LucideIcon; tool?: 
   { id: "skills", label: "Skills", icon: BookOpen },
   // 启动急救：增强总开关、独立模式补丁、本地拓展总开关、下次启动跳过拓展都在这一页。
   { id: "enhance", get label() { return t("启动急救"); }, icon: LifeBuoy, tool: "codex" },
-  // Codex 本地与社区拓展。
+  // Codex 本地拓展。
   { id: "userScripts", get label() { return t("万物皆拓展"); }, icon: FileCode2, tool: "codex" },
   // Codex 官方插件目录（和 Codex++ 自己的「万物皆拓展」是两回事）。
   { id: "pluginMarket", get label() { return t("Codex 插件"); }, icon: Store, tool: "codex" },
@@ -136,7 +136,7 @@ export function routeSubtitle(route: Route) {
     context: t("管理 Codex 的 MCP 服务器"),
     skills: t("从 GitHub 仓库安装 Skill，启用到 Codex"),
     enhance: t("Codex 打不开或显示异常时用：增强总开关、独立模式补丁、本地拓展"),
-    userScripts: t("Codex++ 拓展：内置、精选、社区和自己做的拓展"),
+    userScripts: t("管理本地拓展，查看运行状态和配置"),
     pluginMarket: t("Codex 官方插件目录：检索插件，按需下载并安装到 Codex"),
     agentCache: t("扫描 Codex 与 Codex++ 的已知缓存目录，由你选择清理项目。"),
     hub: t("查看 Codex 的接入状态、请求路由和供应商健康状况"),

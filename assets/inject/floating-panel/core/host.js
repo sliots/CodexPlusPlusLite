@@ -1,47 +1,6 @@
 /* Floating-panel host: expressions, view transitions, and host-level state. */
 
-  // Derived expressions turn backend, parser, and page states into one calm user-facing status.
-  function expressionError() {
-    const settings = state.settings;
-    const configurationMissing = settings?.enabled === true
-      && (!settings.baseUrlConfigured || !settings.model || !settings.apiKeyConfigured);
-    return configurationMissing
-      || state.bridgeStatus === "failed"
-      || (state.bridgeStatus === "disabled" && Boolean(state.bridgeError))
-      || state.scanStatus === "manual-refresh-no-assistant";
-  }
-
-  function stepwiseWaitingForManualRefresh(settings = state.settings) {
-    return stepwiseEnabled(settings)
-      && stepwiseGenerationMode(settings) === "manual"
-      && state.bridgeStatus !== "pending"
-      && state.bridgeStatus !== "ok"
-      && !state.prompts.length
-      && !expressionError();
-  }
-
-  function resolveStepwiseExpression(now = Date.now()) {
-    if (!stepwiseEnabled()) return "hidden";
-    if (state.bridgeStatus === "pending") return "generating";
-    if (expressionError()) return "error";
-    if (stepwiseGenerationMode() === "manual") {
-      if (state.bridgeStatus === "disabled") return "hidden";
-      if (state.prompts.length) return "ready";
-      if (state.bridgeStatus === "ok") return "empty";
-      return "idle";
-    }
-    if (state.scanBusy) return "answering";
-    if (state.surpriseUntil > now) return "surprise";
-    if (state.scanStatus === "assistant-changed" || state.scanStatus === "assistant-settling") {
-      return "answering";
-    }
-    if (state.bridgeStatus === "disabled") return "hidden";
-    if (state.prompts.length) return "ready";
-    if (state.bridgeStatus === "ok") return "empty";
-    return "idle";
-  }
-
-  function resolveOutlineExpression(now = Date.now()) {
+  function resolveFabExpression(now = Date.now()) {
     if (!outlineEnabled()) return "hidden";
     if (state.outlineStatus === "pending") return "generating";
     if (state.scanBusy) return "answering";
@@ -52,42 +11,14 @@
     return "idle";
   }
 
-  function usesOutlineExpression(now = Date.now()) {
-    const stepwiseExpression = resolveStepwiseExpression(now);
-    return outlineEnabled()
-      && (state.activeTab === "outline"
-        || stepwiseExpression === "hidden"
-        || stepwiseWaitingForManualRefresh());
-  }
-
-  function resolveFabExpression(now = Date.now()) {
-    if (!runtimeEnabled()) return "hidden";
-    return usesOutlineExpression(now)
-      ? resolveOutlineExpression(now)
-      : resolveStepwiseExpression(now);
-  }
-
-  function fabExpressionLabel(expression, outlineExpression = usesOutlineExpression()) {
-    if (outlineExpression) {
-      return {
-        idle: "空闲",
-        answering: "回答中",
-        surprise: "正在整理回答",
-        generating: "正在整理大纲",
-        ready: "大纲已准备",
-        empty: "暂无大纲",
-        error: "生成失败",
-        curious: "查看设置",
-        hidden: "已关闭",
-      }[expression] || "空闲";
-    }
+  function fabExpressionLabel(expression) {
     return {
       idle: "空闲",
       answering: "回答中",
       surprise: "正在整理回答",
-      generating: "正在生成建议",
-      ready: "建议已准备",
-      empty: "暂无建议",
+      generating: "正在整理大纲",
+      ready: "大纲已准备",
+      empty: "暂无大纲",
       error: "生成失败",
       curious: "查看设置",
       hidden: "已关闭",
@@ -103,24 +34,6 @@
       if (isCurrentRuntime(generation)) renderFloat();
     }, delay);
     state.expressionTimer = timer;
-  }
-
-  function clearCompletionBeam() {
-    if (state.completionBeamTimer) window.clearTimeout(state.completionBeamTimer);
-    state.completionBeamTimer = 0;
-    if (state.popover) state.popover.dataset.completionBeam = "false";
-  }
-
-  function triggerCompletionBeam(promptCount) {
-    clearCompletionBeam();
-    if (promptCount < 1 || prefersReducedMotion() || !state.popover) return;
-    state.popover.dataset.completionBeam = "true";
-    const timer = window.setTimeout(() => {
-      if (state.completionBeamTimer !== timer) return;
-      state.completionBeamTimer = 0;
-      if (state.popover) state.popover.dataset.completionBeam = "false";
-    }, COMPLETION_BEAM_MS);
-    state.completionBeamTimer = timer;
   }
 
   // View transitions and shell morphs share deterministic completion and cancellation rules.
@@ -310,7 +223,6 @@
       });
       await animateViewSlide(snapshot, direction);
       if (!isCurrentRuntime(generation)) return;
-      if (targetTab === "settings") void reloadSettings();
     } finally {
       if (isCurrentRuntime(generation)) {
         state.viewTransitioning = false;

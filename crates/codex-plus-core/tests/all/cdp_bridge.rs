@@ -126,8 +126,9 @@ fn injection_script_prefixes_helper_url_and_metadata() {
     assert!(!script.contains("window.__CODEX_PLUS_SPONSOR_IMAGES__"));
     assert!(script.contains("window.__CODEX_PLUS_VERSION__"));
     assert!(script.contains(codex_plus_core::version::VERSION));
-    assert!(script.contains("https://discord.gg/y96kX7A76v"));
-    assert!(script.contains("data-codex-plus-discord"));
+    for retired in ["discord.gg/", "https://t.me/", "data-codex-plus-discord", "data-codex-plus-telegram"] {
+        assert!(!script.contains(retired), "{retired}");
+    }
 }
 
 /// 注入永远早于 Codex 渲染左侧面板：注入时 readyState 已是 complete，但
@@ -162,16 +163,15 @@ fn injection_script_preserves_legacy_native_marketplace_display_names() {
 }
 
 #[test]
-fn injection_script_omits_stepwise_runtime_when_disabled() {
+fn injection_script_omits_floating_panel_when_disabled() {
     let settings = BackendSettings {
-        codex_app_stepwise_enabled: false,
         codex_app_answer_outline_enabled: false,
         ..BackendSettings::default()
     };
     let script = assets::injection_script_with_settings(57321, &settings);
 
-    assert!(!script.contains("const API_KEY = \"__codexStepwisePanel\";"));
-    assert_codex_setting_row(&script, "codexAppStepwiseEnabled", "stepwise");
+    assert!(!script.contains("const API_KEY = \"__codexPlusFloatingPanel\";"));
+    assert_codex_setting_row(&script, "codexAppAnswerOutlineEnabled", "answerOutline");
 }
 
 /// Codex 设置页的设置行按 /settings/catalog 清单生成：断言清单让该项在 Codex 显示，
@@ -200,31 +200,30 @@ fn assert_codex_setting_row(script: &str, backend_key: &str, local_key: &str) ->
 }
 
 #[test]
-fn injection_script_includes_stepwise_runtime_for_outline_only() {
+fn injection_script_includes_floating_panel_for_outline_only() {
     let settings = BackendSettings {
-        codex_app_stepwise_enabled: false,
         codex_app_answer_outline_enabled: true,
         ..BackendSettings::default()
     };
     let script = assets::injection_script_with_settings(57321, &settings);
 
-    assert!(script.contains("const API_KEY = \"__codexStepwisePanel\";"));
+    assert!(script.contains("const API_KEY = \"__codexPlusFloatingPanel\";"));
+    assert!(script.contains("Answer Outline parser:"));
+    assert_eq!(script.matches("window[API_KEY] = {").count(), 1);
+    // 检查完整注入内容，包括主脚本之外的独立设置清单和悬浮面板。
+    for removed in [
+        "下一步建议", "任务面板", "Discord 社区", "Telegram 频道",
+        "/stepwise/", "/task-board", "/script-market/", "/extension-market/",
+        "requestBridgeStepwise", "submitComposerWhenReady", "nextHtml(",
+        "codexAppStepwise", "data-view=\"next\"",
+    ] {
+        assert!(!script.contains(removed), "{removed}");
+    }
 }
 
 #[test]
-fn injection_script_includes_stepwise_runtime_when_enabled() {
-    let settings = BackendSettings {
-        codex_app_stepwise_enabled: true,
-        ..Default::default()
-    };
-    let script = assets::injection_script_with_settings(57321, &settings);
-
-    assert!(script.contains("const API_KEY = \"__codexStepwisePanel\";"));
-}
-
-#[test]
-fn stepwise_script_uses_the_floating_panel_entrypoint() {
-    let script = assets::stepwise_script();
+fn floating_panel_script_uses_the_floating_panel_entrypoint() {
+    let script = assets::floating_panel_script();
 
     assert!(script.starts_with("(() => {\n"));
     assert!(script.ends_with("\n})();\n"));
@@ -233,37 +232,23 @@ fn stepwise_script_uses_the_floating_panel_entrypoint() {
 }
 
 #[test]
-fn stepwise_runtime_bumps_version_when_reinjection_contract_changes() {
-    let script = assets::stepwise_script();
+fn floating_panel_runtime_bumps_version_when_reinjection_contract_changes() {
+    let script = assets::floating_panel_script();
 
-    assert!(script.contains("const SCRIPT_VERSION = \"2.0.8\";"));
+    assert!(script.contains("const SCRIPT_VERSION = \"2.1.0-lite\";"));
 }
 
 #[test]
-fn injection_script_includes_one_runtime_when_both_features_are_enabled() {
-    let settings = BackendSettings {
-        codex_app_stepwise_enabled: true,
-        codex_app_answer_outline_enabled: true,
-        ..Default::default()
-    };
-    let script = assets::injection_script_with_settings(57321, &settings);
-
-    assert!(script.contains("const API_KEY = \"__codexStepwisePanel\";"));
-    assert!(script.contains("Answer Outline parser:"));
-    assert_eq!(script.matches("window[API_KEY] = {").count(), 1);
-}
-
-#[test]
-fn stepwise_script_composes_one_runtime_from_separate_fragments() {
-    let script = assets::stepwise_script();
+fn floating_panel_script_composes_one_runtime_from_separate_fragments() {
+    let script = assets::floating_panel_script();
 
     assert!(script.starts_with("(() => {\n"));
     assert!(script.ends_with("\n})();\n"));
     assert!(script.contains("Floating-panel runtime state."));
     assert!(script.contains("Floating-panel appearance:"));
     assert!(script.contains("Floating-panel host:"));
-    assert!(script.contains("Stepwise suggestions:"));
-    assert!(script.contains("Stepwise generation:"));
+    assert!(!script.contains("Stepwise suggestions:"));
+    assert!(!script.contains("Stepwise generation:"));
     assert!(script.contains("Answer Outline parser:"));
     assert!(script.contains("Answer Outline navigation:"));
     assert!(script.contains("Answer Outline lifecycle:"));
@@ -292,7 +277,7 @@ fn injection_script_excludes_pet_and_activity_overrides() {
 
 #[test]
 fn injection_script_no_longer_carries_the_image_overlay() {
-    // 背景图改成了官方拓展包：图片由拓展经 /image-overlay/image 读，注入脚本里不再带配置、图片与引擎。
+    // 旧版设置仍在磁盘时，Lite 也不能把图片或引擎注入页面。
     let temp = tempfile::tempdir().unwrap();
     let image_path = temp.path().join("overlay.png");
     std::fs::write(
@@ -302,11 +287,10 @@ fn injection_script_no_longer_carries_the_image_overlay() {
             .unwrap(),
     )
     .unwrap();
-    let settings = codex_plus_core::settings::BackendSettings {
-        codex_app_image_overlay_enabled: true,
-        codex_app_image_overlay_path: image_path.to_string_lossy().to_string(),
-        ..Default::default()
-    };
+    let settings: BackendSettings = serde_json::from_value(json!({
+        "codexAppImageOverlayEnabled": true,
+        "codexAppImageOverlayPath": image_path,
+    })).unwrap();
     let script = assets::injection_script_with_settings(57321, &settings);
 
     assert!(!script.contains("__CODEX_PLUS_IMAGE_OVERLAY__"));
@@ -615,58 +599,6 @@ process.exit(0);
 }
 
 #[test]
-fn image_overlay_extension_installs_from_data_uri() {
-    // 背景图引擎在官方拓展包里（assets/extensions/image-overlay/overlay.js），不再进注入脚本。
-    let script = String::from_utf8(
-        codex_plus_core::bundled_extensions::image_overlay_files()
-            .into_iter()
-            .find(|(path, _)| *path == "overlay.js")
-            .unwrap()
-            .1,
-    )
-    .unwrap();
-
-    assert!(script.contains("typeof config.dataUrl === \"string\""));
-    assert!(script.contains("overlay.id = codexPlusImageOverlayId"));
-    let overlay_script = script
-        .split("function installCodexPlusImageOverlay(config = {}, report = null)")
-        .nth(1)
-        .expect("image overlay entry point should be in the extension engine");
-    let (modern_script, legacy_script) = overlay_script
-        .split_once("    const imageBackdropSelector =")
-        .expect("modern shell and legacy fallback should both be embedded");
-    assert!(modern_script.contains("root.insertBefore(wallpaper, document.body)"));
-    assert!(!modern_script.contains("maskImage"));
-    assert!(!modern_script.contains("mask-image:"));
-    assert!(legacy_script.contains("data-codex-plus-image-native"));
-    assert!(legacy_script.contains("root.insertBefore(overlay, document.body"));
-    // Only the legacy composer fade uses a mask; preserve any native mask it already has.
-    assert!(legacy_script.contains("native.maskImage === \"none\""));
-    assert!(legacy_script.contains("mask-image:linear-gradient(to bottom,transparent,black"));
-    assert!(!overlay_script.contains("ScrollTimeline"));
-    assert!(!overlay_script.contains("cloneNode"));
-    assert!(modern_script.contains("URL.createObjectURL(new Blob(["));
-    assert!(modern_script.contains("Uint8Array.fromBase64?.(data[2])"));
-    assert!(modern_script.contains("], { type: data[1] }))"));
-    assert!(script.contains("image.src = resource.imageSource"));
-    assert!(!script.contains("JSON.stringify(source)"));
-    assert!(overlay_script.contains("zIndex: String(wallpaperLayer)"));
-    // #2813：祖先带 translate/transform 时 fixed 背景会退化为元素局部坐标，受影响表面改按视口换算。
-    assert!(overlay_script.contains("[paint.transform, paint.translate, paint.scale, paint.rotate]"));
-    assert!(overlay_script.contains(
-        "background-attachment:scroll!important;background-size:${geometry.size}!important"
-    ));
-    assert!(overlay_script.contains("[document, \"transitionend\", onPaintMotionEnd, true]"));
-    assert!(script.contains("pointerEvents: \"none\""));
-    assert!(!script.contains("codexPlusImageOverlayTransparentTargetSelector"));
-    assert!(!script.contains("function installCodexPlusImageOverlayForeground"));
-    assert!(script.contains(
-        "fit: { size: \"contain\", position: \"center center\", repeat: \"no-repeat\" }"
-    ));
-    assert!(script.contains("image_overlay_installed"));
-}
-
-#[test]
 fn rejects_non_loopback_cdp_websocket() {
     let error =
         validate_cdp_websocket_url("ws://example.com:9222/devtools/page/1", 9222).unwrap_err();
@@ -748,7 +680,7 @@ fn injection_script_keeps_one_backend_heartbeat_per_generation() {
         .find("function scheduleBackendHeartbeat()")
         .expect("backend heartbeat scheduler should exist");
     let end = script[start..]
-        .find("\n  function userScriptStatusLabel")
+        .find("\n  function renderCodexPlusPageNavItems")
         .map(|offset| start + offset)
         .expect("backend heartbeat scheduler should have an end marker");
     let scheduler = &script[start..end];
@@ -825,76 +757,30 @@ fn injection_script_menu_exposes_marketplace_plugin_switch_only() {
 }
 
 #[test]
-fn injection_script_menu_exposes_stepwise_switch_and_syncs_panel() {
-    let settings = BackendSettings {
-        codex_app_stepwise_enabled: true,
-        ..Default::default()
-    };
-    let script = assets::injection_script_with_settings(57321, &settings);
-
-    assert!(script.contains("stepwise: false"));
-    assert!(script.contains("stepwise: \"codexAppStepwiseEnabled\""));
-    assert!(script.contains("Stepwise"));
-    assert_codex_setting_row(&script, "codexAppStepwiseEnabled", "stepwise");
-    assert!(script.contains("function syncStepwisePanel"));
-    assert!(script.contains("window.__codexStepwisePanel?.syncSettings"));
-    // 开关改了由内置拓展「下一步建议」订阅 settings/changed 让悬浮球重算，写进后端后再重读设置。
-    assert!(script.contains("function codexPlusStepwiseExtension"));
-    assert!(script.contains("codexPlusAlignWith(ctx, () => syncStepwisePanel(), { settings: true });"));
-    assert!(script.contains("emitCodexPlusSettingsChanged(key, value, true)"));
-    assert!(script.contains("if (patch?.enabled === true)"));
-    assert!(script.contains("activateRuntime();"));
+fn answer_outline_follows_renderer_settings_without_a_generation_service() {
+    let renderer = assets::renderer_script();
+    assert!(renderer.contains("function syncAnswerOutlinePanel"));
+    assert!(renderer.contains("window.__codexPlusFloatingPanel?.syncSettings"));
+    assert!(renderer.contains("function codexPlusAnswerOutlineExtension"));
+    assert!(renderer.contains(r#"codexPlusAlignWith(ctx, () => syncAnswerOutlinePanel(), { settings: "heartbeat" });"#));
+    let panel = assets::floating_panel_script();
+    assert!(panel.contains("if (!outlineEnabled()) {"));
+    assert!(panel.contains("if (state.runtimeActive) stopRuntime();"));
+    assert!(panel.contains("activateRuntime();"));
+    assert!(!panel.contains("bridgeCall("));
+    assert!(!panel.contains("requestBridgeStepwise"));
 }
 
 #[test]
-fn stepwise_runtime_stops_work_when_disabled() {
-    let script = assets::stepwise_script().replace("\r\n", "\n");
-
-    assert!(script.contains("function stepwiseEnabled(settings = state.settings)"));
-    assert!(script.contains("function runtimeEnabled(settings = state.settings)"));
-    assert!(script.contains("if (!runtimeEnabled()) {"));
-    assert!(script.contains("stopRuntime();"));
-    assert!(script.contains(
-        "function requestBridgeStepwise(key, userText, assistantText, requestMode = stepwiseGenerationMode(), options = {})"
-    ));
-    assert!(script.contains("if (!stepwiseEnabled() || !key"));
-}
-
-#[test]
-fn stepwise_keeps_settings_sync_alive_when_features_are_disabled() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("const SETTINGS_SYNC_INTERVAL_MS = 2000;"));
-    assert!(script.contains("function scheduleSettingsSync("));
-    assert!(script.contains("await reloadSettings();"));
-    assert!(script.contains("scheduleSettingsSync();"));
-    assert!(script
-        .contains("if (state.settingsSyncTimer) window.clearTimeout(state.settingsSyncTimer);"));
-    assert!(!script.contains("function stopRuntime() {\n    if (state.settingsSyncTimer)"));
-}
-
-#[test]
-fn stepwise_direct_send_targets_main_chat_composer() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("function elementCenter("));
-    assert!(script.contains("function horizontalOverlapRatio("));
-    assert!(script.contains("function ignoredComposerContainer("));
-    assert!(script.contains("function mainComposerCandidate("));
-    assert!(script.contains("mainComposerCandidate(candidates, targetRoot)"));
-    assert!(!script.contains("const target = candidates[candidates.length - 1];"));
-}
-
-#[test]
-fn stepwise_scan_does_not_require_composer_for_suggestions() {
-    let script = assets::stepwise_script();
+fn floating_panel_scan_does_not_require_composer_for_outline() {
+    let script = assets::floating_panel_script();
 
     assert!(!script.contains("if (!composerCandidates().length) return false;"));
 }
 
 #[test]
-fn stepwise_assistant_detection_accepts_two_action_buttons() {
-    let script = assets::stepwise_script();
+fn floating_panel_assistant_detection_accepts_two_action_buttons() {
+    let script = assets::floating_panel_script();
 
     assert!(script.contains("if (count >= 2) return current;"));
     assert!(script.contains("if (count < 2) continue;"));
@@ -903,15 +789,14 @@ fn stepwise_assistant_detection_accepts_two_action_buttons() {
 }
 
 #[test]
-fn stepwise_refreshes_suggestions_for_virtualized_assistant_bubbles() {
-    let script = assets::stepwise_script();
+fn floating_panel_refreshes_outline_for_virtualized_assistant_bubbles() {
+    let script = assets::floating_panel_script();
 
     assert!(script.contains("function assistantBubbleCandidates("));
     assert!(script.contains("\".group.flex.min-w-0.flex-col\""));
     assert!(script.contains("candidates.push(...assistantBubbleCandidates())"));
     assert!(script.contains("function latestMessageByDocumentOrder("));
-    assert!(script.contains("function clearPromptsForNewAssistant("));
-    assert!(script.contains("clearPromptsForNewAssistant(hash);"));
+    assert!(script.contains("invalidateOutline(message, hash)"));
     assert!(script.contains("function setScanStatus("));
     assert!(script.contains("setScanStatus(\"not-ready\""));
     assert!(script.contains("setScanStatus(\"no-assistant-message\""));
@@ -920,155 +805,12 @@ fn stepwise_refreshes_suggestions_for_virtualized_assistant_bubbles() {
 }
 
 #[test]
-fn stepwise_exposes_manual_refresh_without_refreshing_busy_chats() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("data-action=\"refresh\""));
-    assert!(script.contains("function refreshCurrentView("));
-    assert!(script.contains("if (state.activeTab === \"settings\") return reloadSettings();"));
-    assert!(script.contains("if (state.activeTab === \"outline\") return refreshOutline();"));
-    assert!(script.contains("return forceRefreshStepwise();"));
-    assert!(script.contains("function forceRefreshStepwise("));
-    assert!(script.contains("if (state.bridgeStatus === \"pending\")"));
-    assert!(script.contains("if (chatBusy())"));
-    assert!(script.contains("setScanStatus(\"manual-refresh-busy\""));
-    assert!(script.contains("state.bridgeCache.delete(bridgeKey)"));
-    let refresh_start = script
-        .find("function forceRefreshStepwise(")
-        .expect("manual refresh function should exist");
-    let refresh_end = script[refresh_start..]
-        .find("function clearPromptsForNewAssistant(")
-        .expect("manual refresh function should have an end")
-        + refresh_start;
-    let refresh = &script[refresh_start..refresh_end];
-    let delete_cache = refresh
-        .find("state.bridgeCache.delete(bridgeKey)")
-        .expect("manual refresh should invalidate the current cache entry");
-    let request = refresh
-        .find("requestBridgeStepwise(bridgeKey, userText, assistantText, generationMode, { userInitiated: true })")
-        .expect("manual refresh should issue a new request");
-    assert!(delete_cache < request);
-    assert!(!refresh.contains("const cachedResult = state.bridgeCache.get(bridgeKey);"));
-    assert!(!refresh.contains("manual-refresh-cache"));
-    assert!(script.contains(
-        "requestBridgeStepwise(bridgeKey, userText, assistantText, generationMode, { userInitiated: true })"
-    ));
-}
-
-#[test]
-fn stepwise_manual_mode_waits_for_refresh_while_auto_mode_reuses_successful_cache() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("const generationMode = stepwiseGenerationMode();"));
-    assert!(script.contains("const manualRequestPending = generationMode === \"manual\""));
-    assert!(script.contains(
-        "if (generationMode === \"manual\" && !manualResultVisible && !manualRequestPending) {"
-    ));
-    assert!(script.contains("} else if (manualRequestPending) {"));
-    assert!(script
-        .contains("if (normalizedMode === \"manual\" && options.userInitiated !== true) return;"));
-    assert!(script.contains("state.bridgeStatus = \"manual-ready\";"));
-    assert!(script.contains("title: \"当前为手动模式\","));
-    assert!(script.contains("state: \"manual\","));
-    assert!(script.contains("const hasSuccessfulCache = bridgeResult?.status === \"ok\";"));
-    assert!(script.contains("} else if (hasSuccessfulCache) {"));
-    assert!(script.contains("const hasSuccessfulCache = bridgeResult?.status === \"ok\";"));
-    assert!(script.contains("} else if (hasSuccessfulCache) {"));
-    assert!(!script.contains("manual-refresh-cache"));
-}
-
-#[test]
-fn stepwise_generation_mode_is_shared_through_backend_settings() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("bridgeCall(\"/settings/set\", {"));
-    assert!(script.contains("codexAppStepwiseGenerationMode: nextMode"));
-    assert!(script
-        .contains("Object.prototype.hasOwnProperty.call(normalizedPatch, \"generationMode\")"));
-    assert!(script.contains("settingsSyncEpoch += 1;"));
-    assert!(
-        script.contains("pendingSettingsPatch = { ...pendingSettingsPatch, ...normalizedPatch };")
-    );
-    assert!(script
-        .contains("if (!Object.prototype.hasOwnProperty.call(nextSettings, \"generationMode\"))"));
-    assert!(script.contains("nextSettings.generationMode = stepwiseGenerationMode();"));
-}
-
-#[test]
-fn stepwise_restores_cached_bridge_status_after_context_switches() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("status: bridgeStatus,"));
-    assert!(script.contains("status: \"failed\","));
-    assert!(script.contains("if (bridgeResult) {"));
-    assert!(script.contains(
-        "state.bridgeStatus = bridgeResult.status || (bridgeResult.error ? \"failed\" : bridgeResult.disabled ? \"disabled\" : \"ok\");"
-    ));
-    assert!(script.contains("state.bridgeError = bridgeResult.error || \"\";"));
-}
-
-#[test]
-fn stepwise_releases_only_the_stale_request_that_still_owns_pending_state() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("const requestId = ++state.bridgeRequestSequence;"));
-    assert!(script.contains("const requestOwned = () => state.bridgePendingHash === key"));
-    assert!(script.contains("&& state.bridgePendingRequestId === requestId"));
-    assert!(script.contains("&& state.bridgePendingMode === normalizedMode;"));
-    assert!(script.contains("if (!requestOwned() || !requestCurrent()) return;"));
-    assert!(script.contains("if (!requestOwned()) return;"));
-    assert!(script.contains("state.bridgePendingRequestId = 0;"));
-    assert!(script.contains("if (state.bridgeStatus === \"pending\") {"));
-    assert!(script.contains("state.bridgeStatus = \"idle\";"));
-    assert!(!script
-        .contains("if (!requestCurrent()) return;\n        if (state.bridgePendingHash === key)"));
-}
-
-#[test]
-fn stepwise_rejects_generation_results_after_the_answer_identity_changes() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("bridgeActiveKey: \"\","));
-    assert!(script.contains("const requestAssistantMessageId = requestContext.assistantMessageId;"));
-    assert!(script.contains("&& contextMatches(requestContext)"));
-    assert!(
-        script.contains("&& state.activeContext.assistantMessageId === requestAssistantMessageId")
-    );
-    assert!(script.contains("&& state.bridgeActiveKey === key"));
-    assert!(script.contains("&& !chatBusy();"));
-    assert!(script.contains("state.bridgeActiveKey = bridgeKey;"));
-    assert!(script.contains(
-        "function clearPromptsForNewAssistant(hash) {\n    state.stepwiseEpoch += 1;\n    state.bridgeActiveKey = \"\";"
-    ));
-}
-
-#[test]
-fn stepwise_shows_preparation_state_while_answer_text_settles() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("function nextProgressState() {"));
-    assert!(script.contains(
-        "state.scanStatus === \"assistant-changed\" || state.scanStatus === \"assistant-settling\""
-    ));
-    assert!(script.contains("title: \"正在整理回答\","));
-}
-
-#[test]
-fn stepwise_distinguishes_chat_busy_from_missing_answer() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("state.scanStatus === \"not-ready\" && state.scanBusy"));
-    assert!(script.contains("title: \"等待回答完成\","));
-}
-
-#[test]
-fn stepwise_replaces_an_unhealthy_same_version_runtime() {
-    let script = assets::stepwise_script();
+fn floating_panel_replaces_an_unhealthy_same_version_runtime() {
+    let script = assets::floating_panel_script();
 
     assert!(
         script.contains("const previousRuntimeHealthy = previous?.state?.runtimeActive === true")
     );
-    assert!(script.contains("previous?.state?.settingsLoaded === true"));
     assert!(script.contains("document.readyState !== \"loading\""));
     assert!(script.contains("previous?.state?.root?.isConnected === true"));
     assert!(script.contains("previous?.state?.popover?.isConnected === true"));
@@ -1079,30 +821,8 @@ fn stepwise_replaces_an_unhealthy_same_version_runtime() {
 }
 
 #[test]
-fn stepwise_records_only_real_bridge_generation_requests() {
-    let script = assets::stepwise_script();
-
-    assert_eq!(script.matches("bridge:generate-request").count(), 1);
-    assert!(script.contains("function requestBridgeStepwise(key, userText, assistantText, requestMode = stepwiseGenerationMode(), options = {})"));
-    assert!(script.contains("if (!stepwiseEnabled() || !key || state.bridgePendingHash === key || state.bridgeCache.has(key)) return;"));
-    assert!(script
-        .contains("if (normalizedMode === \"manual\" && options.userInitiated !== true) return;"));
-    assert!(script.contains("pushDiagnostic(\"bridge:generate-request\""));
-}
-
-#[test]
-fn stepwise_config_opens_codex_settings_page_not_manager() {
-    let script = assets::stepwise_script();
-
-    // 服务配置已搬进 Codex 里的 Codex++ 设置页，「配置」不再打开管理器。
-    assert!(script.contains("window.__codexPlusOpenServiceSettings"));
-    assert!(script.contains("open(\"stepwise\")"));
-    assert!(!script.contains("/manager/open-transient"));
-}
-
-#[test]
-fn stepwise_uses_one_glass_shell_and_maps_visible_states() {
-    let script = assets::stepwise_script();
+fn floating_panel_uses_one_glass_shell_and_maps_visible_states() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         "const MATERIAL_MODES = [\"frosted\", \"clear\", \"liquid\", \"crystal\", \"matte\"];",
@@ -1156,8 +876,8 @@ fn stepwise_uses_one_glass_shell_and_maps_visible_states() {
 }
 
 #[test]
-fn stepwise_morph_animation_always_reaches_a_stable_state() {
-    let script = assets::stepwise_script();
+fn floating_panel_morph_animation_always_reaches_a_stable_state() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         "const MORPH_FALLBACK_BUFFER_MS = 180;",
@@ -1176,93 +896,8 @@ fn stepwise_morph_animation_always_reaches_a_stable_state() {
 }
 
 #[test]
-fn stepwise_settings_cycles_prompt_and_generation_modes_in_place() {
-    let script = assets::stepwise_script();
-
-    for contract in [
-        "const PROMPT_CLICK_MODE_KEY = \"codex-stepwise-prompt-click-mode-v1\";",
-        "const PROMPT_CLICK_MODES = [\"direct\", \"hybrid\", \"fill\"];",
-        "const DEFAULT_PROMPT_CLICK_MODE = \"hybrid\";",
-        "function nextPromptClickMode(",
-        "return PROMPT_CLICK_MODES[(index + 1) % PROMPT_CLICK_MODES.length];",
-        "function promptClickSubmits(",
-        "if (mode === \"direct\") return true;",
-        "if (mode === \"fill\") return false;",
-        "return clickDetail >= 2;",
-        "data-action=\"prompt-click-mode\"",
-        "function writePromptClickMode(",
-        "function togglePromptClickMode(",
-        "class=\"csw-metric-action\"",
-    ] {
-        assert!(
-            script.contains(contract),
-            "missing prompt mode contract: {contract}"
-        );
-    }
-
-    for contract in [
-        "const GENERATION_MODES = [\"auto\", \"manual\"];",
-        "function nextGenerationMode(",
-        "return GENERATION_MODES[(index + 1) % GENERATION_MODES.length];",
-        "data-action=\"generation-mode\"",
-        "function toggleGenerationMode(",
-        "function setGenerationMode(value)",
-        "手动刷新",
-        "自动生成",
-    ] {
-        assert!(
-            script.contains(contract),
-            "missing generation mode contract: {contract}"
-        );
-    }
-
-    for obsolete_contract in [
-        "role=\"menuitemradio\"",
-        "function generationModeOptionsHtml()",
-        "data-generation-mode-menu role=\"menu\"",
-        "function closeSettingsChoiceMenus(",
-        "state.settingsMenuCleanup = () => {",
-    ] {
-        assert!(
-            !script.contains(obsolete_contract),
-            "obsolete settings menu contract: {obsolete_contract}"
-        );
-    }
-}
-
-#[test]
-fn stepwise_settings_footer_keeps_ui_typography_and_responsive_layout() {
-    let script = assets::stepwise_script();
-
-    for contract in [
-        "font-size: var(--csw-chrome-font);",
-        "grid-template-columns: minmax(0, max-content) minmax(0, 1fr);",
-        ".csw-click-mode .csw-metric-action {\n        overflow-wrap: anywhere;\n        white-space: normal;",
-        "button.csw-metric-action {",
-        "font-family: inherit;\n        font-size: 11px;",
-        ".csw-command-deck {\n        align-items: center;\n        display: flex;\n        flex: 0 0 auto;",
-        "@container csw-panel (max-width: 360px) {",
-        ".csw-runtime-grid {\n          gap: 6px;\n          grid-template-columns: minmax(0, 1fr);",
-    ] {
-        assert!(
-            script.contains(contract),
-            "missing responsive settings footer contract: {contract}"
-        );
-    }
-
-    let metric_button = script
-        .split_once("button.csw-metric-action {")
-        .expect("metric action button styles should exist")
-        .1
-        .split_once('}')
-        .expect("metric action button styles should be closed")
-        .0;
-    assert!(!metric_button.contains("font: inherit;"));
-}
-
-#[test]
-fn stepwise_resize_keeps_the_status_face_as_the_geometry_anchor() {
-    let script = assets::stepwise_script();
+fn floating_panel_resize_keeps_the_status_face_as_the_geometry_anchor() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         "const resizeDrag = state.resizeDrag;",
@@ -1287,28 +922,8 @@ fn stepwise_resize_keeps_the_status_face_as_the_geometry_anchor() {
 }
 
 #[test]
-fn stepwise_generation_mode_updates_without_rebuilding_the_panel_on_success() {
-    let script = assets::stepwise_script();
-    let body = script
-        .split_once("async function setGenerationMode(value)")
-        .expect("generation mode setter")
-        .1
-        .split_once("// Manager settings are the source of truth")
-        .expect("generation mode setter boundary")
-        .0;
-
-    assert!(script.contains("function updateGenerationModeControl("));
-    assert!(body.contains("updateGenerationModeControl(nextMode, true);"));
-    assert!(body.contains("updateGenerationModeControl(nextMode);"));
-    assert_eq!(body.matches("renderFloat();").count(), 1);
-    assert!(body.contains(
-        "state.settingsStatus = payload.error || \"模式保存失败\";\n      renderFloat();"
-    ));
-}
-
-#[test]
-fn stepwise_header_tools_keep_stable_pointer_hit_regions() {
-    let script = assets::stepwise_script();
+fn floating_panel_header_tools_keep_stable_pointer_hit_regions() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         ".csw-head-side {",
@@ -1326,51 +941,19 @@ fn stepwise_header_tools_keep_stable_pointer_hit_regions() {
 }
 
 #[test]
-fn stepwise_uses_one_shot_completion_beam_for_ready_suggestions_in_both_shapes() {
-    let script = assets::stepwise_script();
-
-    for contract in [
-        "state.completionBeam.className = \"csw-completion-beam\";",
-        "function clearCompletionBeam()",
-        "function triggerCompletionBeam(promptCount)",
-        "if (promptCount < 1 || prefersReducedMotion() || !state.popover) return;",
-        "state.popover.dataset.completionBeam = \"true\";",
-        "if (bridgeStatus === \"ok\") triggerCompletionBeam(prompts.length);",
-    ] {
-        assert!(
-            script.contains(contract),
-            "missing completion beam contract: {contract}"
-        );
-    }
-}
-
-#[test]
-fn stepwise_uses_eye_bob_only_while_generation_is_pending() {
-    let script = assets::stepwise_script();
-    let stepwise_expression = script
-        .split("function resolveStepwiseExpression")
-        .nth(1)
-        .unwrap()
-        .split("function resolveOutlineExpression")
-        .next()
-        .unwrap();
+fn floating_panel_uses_eye_bob_only_while_generation_is_pending() {
+    let script = assets::floating_panel_script();
     let outline_expression = script
-        .split("function resolveOutlineExpression")
+        .split("function resolveFabExpression")
         .nth(1)
         .unwrap()
-        .split("function usesOutlineExpression")
+        .split("function fabExpressionLabel")
         .next()
         .unwrap();
 
     assert!(script.contains("@keyframes csw-face-generate-bob"));
     assert!(script.contains("[data-expression=\"generating\"] .csw-fab-eye"));
     assert!(!script.contains("class=\"csw-thinking-orbs\""));
-    assert!(
-        stepwise_expression
-            .find("state.bridgeStatus === \"pending\"")
-            .unwrap()
-            < stepwise_expression.find("state.scanBusy").unwrap()
-    );
     assert!(
         outline_expression
             .find("state.outlineStatus === \"pending\"")
@@ -1380,8 +963,8 @@ fn stepwise_uses_eye_bob_only_while_generation_is_pending() {
 }
 
 #[test]
-fn stepwise_material_names_are_semantic_and_migrate_legacy_storage() {
-    let script = assets::stepwise_script();
+fn floating_panel_material_names_are_semantic_and_migrate_legacy_storage() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         "const MATERIAL_KEY = \"codex-stepwise-material-v3\";",
@@ -1426,8 +1009,8 @@ fn stepwise_material_names_are_semantic_and_migrate_legacy_storage() {
 }
 
 #[test]
-fn stepwise_materials_use_mode_specific_layers_without_legacy_runtime_paths() {
-    let script = assets::stepwise_script();
+fn floating_panel_materials_use_mode_specific_layers_without_legacy_runtime_paths() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         "const MATERIAL_MODES = [\"frosted\", \"clear\", \"liquid\", \"crystal\", \"matte\"];",
@@ -1466,8 +1049,8 @@ fn stepwise_materials_use_mode_specific_layers_without_legacy_runtime_paths() {
 }
 
 #[test]
-fn stepwise_shows_layered_active_pane_feedback() {
-    let script = assets::stepwise_script();
+fn floating_panel_shows_layered_active_pane_feedback() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         "class=\"csw-status-stage\"",
@@ -1491,22 +1074,22 @@ fn stepwise_shows_layered_active_pane_feedback() {
 }
 
 #[test]
-fn stepwise_settings_reflow_uses_container_queries() {
-    let script = assets::stepwise_script();
+fn floating_panel_settings_reflow_uses_container_queries() {
+    let script = assets::floating_panel_script();
 
     assert!(script.contains("container-name: csw-panel;"));
     assert!(script.contains("container-type: inline-size;"));
     assert!(script.contains("@container csw-panel"));
-    assert!(script.contains("overflow-y: auto;"));
-    assert!(script.contains("grid-template-columns: minmax(max-content, 1fr) auto;"));
-    assert!(script.contains("grid-template-columns: minmax(0, max-content) minmax(0, 1fr);"));
-    assert!(script.contains("grid-template-columns: minmax(0, 1fr);"));
-    assert!(script.contains("grid-column: 1 / -1;"));
+    assert!(script.contains("grid-template-columns: minmax(76px, auto) minmax(0, 1fr);"));
+    assert!(script.contains("function settingsHtml()"));
+    assert!(script.contains(r#"data-action="material""#));
+    assert!(script.contains(r#"data-action="font-inc""#));
+    assert!(!script.contains(r#"data-action="generation-mode""#));
 }
 
 #[test]
-fn stepwise_supports_panel_drag_eye_tracking_outline_and_compact_progress() {
-    let script = assets::stepwise_script();
+fn floating_panel_supports_panel_drag_eye_tracking_outline_and_compact_progress() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         "const MARK_ATTR = \"data-codex-stepwise-outline-id\";",
@@ -1517,15 +1100,11 @@ fn stepwise_supports_panel_drag_eye_tracking_outline_and_compact_progress() {
         "state.activeTab = \"outline\";",
         "data-view=\"settings\"",
         "function viewTabHtml(view)",
-        "data-view=\"${view}\"",
-        "isNext ? \"next\" : \"outline\"",
-        "data-reorderable=\"true\"",
-        "function installViewTabReorder()",
-        "function persistViewOrder(order)",
-        "syncViewTabSelection(state.activeTab, true);",
+        r#"data-view="outline""#,
+        "function extensionTab(view)",
+        "function cleanupExtensionView()",
         ".csw-popover[data-open=\"true\"][data-morphing=\"false\"] .csw-view-tabs .csw-icon {",
         "pointer-events: auto;",
-        "const VIEW_ORDER_KEY = \"codex-stepwise-view-order-v1\";",
         "dataset.codexStepwiseStyleVersion === SCRIPT_VERSION",
         "style.dataset.codexStepwiseStyleVersion = SCRIPT_VERSION;",
         "const VIEW_SLIDE_MS = 240;",
@@ -1536,7 +1115,7 @@ fn stepwise_supports_panel_drag_eye_tracking_outline_and_compact_progress() {
         "window.addEventListener(\"pointermove\", onPointerMove, { passive: true });",
         "state.dragCleanup?.();",
         "state.eyeCleanup?.();",
-        "function bridgeErrorPresentation(",
+        "function outlineErrorTitle(",
         "class=\"csw-empty\"",
         "class=\"csw-progress-ring\"",
     ] {
@@ -1551,8 +1130,8 @@ fn stepwise_supports_panel_drag_eye_tracking_outline_and_compact_progress() {
 }
 
 #[test]
-fn stepwise_outline_jump_uses_direction_aware_bounded_scroll() {
-    let script = assets::stepwise_script();
+fn floating_panel_outline_jump_uses_direction_aware_bounded_scroll() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         "const OUTLINE_TARGET_TOP_OFFSET = 28;",
@@ -1601,8 +1180,8 @@ fn stepwise_outline_jump_uses_direction_aware_bounded_scroll() {
 }
 
 #[test]
-fn stepwise_outline_adds_turn_start_and_end_navigation_without_changing_headings() {
-    let script = assets::stepwise_script();
+fn floating_panel_outline_adds_turn_start_and_end_navigation_without_changing_headings() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         "data-outline-anchor=\"start\"",
@@ -1681,8 +1260,8 @@ fn stepwise_outline_adds_turn_start_and_end_navigation_without_changing_headings
 }
 
 #[test]
-fn stepwise_outline_aligns_matching_numbering_patterns_without_overriding_raw_levels() {
-    let script = assets::stepwise_script();
+fn floating_panel_outline_aligns_matching_numbering_patterns_without_overriding_raw_levels() {
+    let script = assets::floating_panel_script();
 
     assert!(script.contains("function outlineHeadingNumbering(text)"));
     assert!(script.contains("return { prefix: match[1], title: match[2], pattern: key };"));
@@ -1704,29 +1283,23 @@ fn stepwise_outline_aligns_matching_numbering_patterns_without_overriding_raw_le
 }
 
 #[test]
-fn stepwise_preserves_scroll_when_same_view_rerenders() {
-    let script = assets::stepwise_script();
+fn floating_panel_preserves_scroll_when_same_view_rerenders() {
+    let script = assets::floating_panel_script();
 
     assert!(script.contains("function captureViewScroll("));
     assert!(script.contains("body.dataset.viewBody !== state.activeTab"));
     assert!(script.contains("function viewScrollTargets("));
-    assert!(script.contains("body.querySelector(\".csw-prompt-preview-scroll\")"));
     assert!(script.contains("function restoreViewScroll("));
     assert!(script.contains("snapshot.view !== state.activeTab"));
     assert!(script.contains("body.scrollHeight - body.clientHeight"));
     assert!(script.contains("body.scrollTop = clamp(snapshot.top, 0, maxTop)"));
-    assert!(script.contains("preview.dataset.previewIndex !== snapshot.preview.index"));
-    assert!(script.contains("prompt !== snapshot.preview.prompt"));
-    assert!(
-        script.contains("previewScroll.scrollTop = clamp(snapshot.preview.top, 0, previewMaxTop)")
-    );
     assert!(script.contains("const viewScroll = captureViewScroll();"));
     assert!(script.contains("restoreViewScroll(viewScroll);"));
 }
 
 #[test]
-fn stepwise_tracks_content_overflow_without_fading_settings() {
-    let script = assets::stepwise_script();
+fn floating_panel_tracks_content_overflow_without_fading_settings() {
+    let script = assets::floating_panel_script();
 
     for contract in [
         "function syncContentFade()",
@@ -1749,42 +1322,8 @@ fn stepwise_tracks_content_overflow_without_fading_settings() {
 }
 
 #[test]
-fn stepwise_previews_prompt_after_hover_or_focus() {
-    let script = assets::stepwise_script();
-
-    for contract in [
-        "data-label-only=\"${state.labelOnly}\"",
-        "class=\"csw-prompt-preview\"",
-        "class=\"csw-prompt-preview-scroll\"",
-        "class=\"csw-prompt-preview-content\"",
-        ".csw-prompt-preview::before {",
-        ".csw-popover[data-material=\"matte\"] .csw-prompt-preview::before {",
-        "button.addEventListener(\"pointerenter\", () => schedulePromptPreview(button));",
-        "button.addEventListener(\"pointerleave\", cancelScheduledPromptPreview);",
-        "button.addEventListener(\"focus\", () => showPromptPreview(button, true));",
-        "function schedulePromptPreview(button)",
-        "function cancelScheduledPromptPreview()",
-        "function showPromptPreview(button, immediate = false)",
-        "if (body) body.textContent = item.prompt;",
-        "if (scroll) scroll.scrollTop = 0;",
-        "if (preview.isConnected) syncContentFade();",
-    ] {
-        assert!(
-            script.contains(contract),
-            "missing prompt preview contract: {contract}"
-        );
-    }
-    assert!(!script.contains(
-        ".csw-popover[data-material=\"matte\"] .csw-prompt-preview::before {
-        display: none;"
-    ));
-    assert!(!script.contains("function expandPromptRow(button)"));
-    assert!(!script.contains("data-prompt-expanded"));
-}
-
-#[test]
-fn stepwise_keeps_context_stable_during_passive_scrolling() {
-    let script = assets::stepwise_script();
+fn floating_panel_keeps_context_stable_during_passive_scrolling() {
+    let script = assets::floating_panel_script();
 
     assert!(script.contains("pinThreadFromTarget(event.target, \"pointer\")"));
     assert!(script.contains("pinThreadFromTarget(event.target, \"focus\")"));
@@ -1818,16 +1357,15 @@ fn stepwise_keeps_context_stable_during_passive_scrolling() {
     );
     assert!(!script.contains("if (turns.length) return turns.at(-1)?.assistantMessage || null;"));
     assert!(script.contains("if (message?.turnKey) return `turn:${message.turnKey}`;"));
-    assert!(script.contains("const snapshotUserText = normalizeText(message?.userText || \"\");"));
-    assert!(script.contains("const userText = findPreviousUserText(message);"));
+    assert!(!script.contains("findPreviousUserText("));
     assert!(!script.contains(
         "return Array.from(root.querySelectorAll(selectors))\n      .filter(visibleElement)"
     ));
 }
 
 #[test]
-fn stepwise_keeps_latest_turn_anchor_when_virtualized_history_mounts() {
-    let script = assets::stepwise_script();
+fn floating_panel_keeps_latest_turn_anchor_when_virtualized_history_mounts() {
+    let script = assets::floating_panel_script();
     let helper_start = script
         .find("function compareConversationTurnKeys(")
         .expect("turn anchor helpers should exist");
@@ -1948,37 +1486,8 @@ process.stdout.write(JSON.stringify(result));
 }
 
 #[test]
-fn stepwise_sends_the_latest_turn_user_and_assistant_text() {
-    let script = assets::stepwise_script();
-
-    assert!(script.contains("function labeledMessageContainer(turn, role)"));
-    assert!(script.contains("function labeledMessageText(container)"));
-    assert!(script.contains("const turnUserText = conversationTurn(turn)?.userText || \"\";"));
-    assert!(script.contains("lastUserMessage: userText,"));
-    assert!(script.contains("lastAssistantMessage: assistantText,"));
-}
-
-#[test]
-fn stepwise_prompt_selection_keeps_the_panel_open() {
-    let script = assets::stepwise_script();
-    let start = script
-        .find("function selectPrompt(button, submit)")
-        .unwrap();
-    let end = script[start..]
-        .find("function settingsModelLabel(")
-        .unwrap()
-        + start;
-    let select_prompt = &script[start..end];
-
-    assert!(select_prompt.contains("fillComposer(item.prompt, submit);"));
-    assert!(!select_prompt.contains("setOpen(false)"));
-    assert!(!script.contains("PROMPT_FILL_CLOSE_MS"));
-    assert!(!script.contains("promptCloseTimer"));
-}
-
-#[test]
-fn stepwise_does_not_rebuild_stable_empty_states() {
-    let script = assets::stepwise_script();
+fn floating_panel_does_not_rebuild_stable_empty_states() {
+    let script = assets::floating_panel_script();
 
     assert!(script.contains("if (state.lastScanStatus === key) return false;"));
     assert!(script.contains("pushDiagnostic(`scan:${status}`, details);\n    return true;"));
@@ -5336,7 +4845,7 @@ async fn install_bridge_keeps_status_responsive_while_generate_is_pending() {
                 "params": {
                     "payload": serde_json::to_string(&json!({
                         "id": "generate",
-                        "path": "/stepwise/generate",
+                        "path": "/prompt/enhance",
                         "payload": {},
                     })).unwrap(),
                 },
@@ -5386,7 +4895,7 @@ async fn install_bridge_keeps_status_responsive_while_generate_is_pending() {
         let generate_started = Arc::clone(&handler_generate_started);
         let release_generate = Arc::clone(&handler_release_generate);
         Box::pin(async move {
-            if path == "/stepwise/generate" {
+            if path == "/prompt/enhance" {
                 generate_started.notify_one();
                 release_generate.notified().await;
             }

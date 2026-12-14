@@ -94,7 +94,7 @@
     state.fab = document.createElement("button");
     state.fab.className = "csw-fab";
     state.fab.type = "button";
-    state.fab.title = "下一步";
+    state.fab.title = "回答大纲";
     state.fab.setAttribute("aria-controls", POPOVER_ID);
     state.fab.innerHTML = `${statusStageHtml()}${sourceTrackHtml()}`;
 
@@ -102,7 +102,6 @@
     state.popover.className = "csw-popover";
     state.popover.dataset.open = "false";
     state.popover.dataset.morphing = "false";
-    state.popover.dataset.completionBeam = "false";
 
     state.glass = document.createElement("div");
     state.glass.className = "csw-glass";
@@ -112,9 +111,6 @@
     state.rim.className = "csw-rim";
     state.rim.setAttribute("aria-hidden", "true");
 
-    state.completionBeam = document.createElement("div");
-    state.completionBeam.className = "csw-completion-beam";
-    state.completionBeam.setAttribute("aria-hidden", "true");
 
     state.clearFilter = createClearFilter();
     state.liquidFilter = createLiquidFilter();
@@ -136,13 +132,12 @@
     materialLayer.className = "csw-material-layer";
     materialLayer.setAttribute("aria-hidden", "true");
     materialLayer.append(state.displacementTexture, state.glass, state.rim);
-    materialLayer.append(state.completionBeam);
 
     state.panel = document.createElement("section");
     state.panel.id = POPOVER_ID;
     state.panel.className = "csw-panel";
     state.panel.setAttribute("role", "dialog");
-    state.panel.setAttribute("aria-label", "下一步建议与回答大纲");
+    state.panel.setAttribute("aria-label", "回答大纲");
     state.panel.setAttribute("aria-hidden", "true");
     state.panel.inert = true;
 
@@ -298,96 +293,6 @@
       head.dataset.dragBound = "1";
       head.addEventListener("pointerdown", (event) => beginDrag(event, "panel"));
     }
-  }
-
-  function installViewTabReorder() {
-    state.viewReorderCleanup?.();
-    state.viewReorderCleanup = null;
-    const tabs = state.panel?.querySelector(".csw-view-tabs");
-    const buttons = Array.from(tabs?.querySelectorAll("[data-reorderable='true']") || []);
-    if (buttons.length < 2) return;
-
-    let drag = null;
-    const clearButtonState = () => {
-      buttons.forEach((button) => {
-        button.removeAttribute("data-dragging");
-        button.style.removeProperty("order");
-      });
-      tabs.removeAttribute("data-reordering");
-    };
-    const finish = (commit) => {
-      buttons.forEach((button) => button.removeEventListener("pointerdown", onPointerDown));
-      window.removeEventListener("pointermove", onPointerMove, true);
-      window.removeEventListener("pointerup", onPointerEnd, true);
-      window.removeEventListener("pointercancel", onPointerEnd, true);
-      const activeDrag = drag;
-      drag = null;
-      clearButtonState();
-      if (!activeDrag) {
-        state.viewReorderCleanup = null;
-        return;
-      }
-      try { activeDrag.button.releasePointerCapture(activeDrag.pointerId); } catch {}
-      if (activeDrag.moved) state.suppressViewTabClickUntil = performance.now() + 320;
-      const changed = activeDrag.pendingOrder.join("|") !== state.viewOrder.join("|");
-      state.viewReorderCleanup = null;
-      if (commit && activeDrag.moved && changed) {
-        persistViewOrder(activeDrag.pendingOrder);
-        renderFloat({ preserveMorph: true });
-      }
-    };
-    const onPointerMove = (event) => {
-      if (!drag || event.pointerId !== drag.pointerId) return;
-      const dx = event.clientX - drag.startX;
-      const dy = event.clientY - drag.startY;
-      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-      if (!drag.moved) {
-        drag.moved = true;
-        drag.button.setAttribute("data-dragging", "true");
-        tabs.setAttribute("data-reordering", "true");
-      }
-      event.preventDefault();
-      const currentIndex = drag.pendingOrder.indexOf(drag.view);
-      const targetIndex = currentIndex === 0 ? 1 : 0;
-      const otherView = drag.pendingOrder[targetIndex];
-      const otherButton = buttons.find((button) => button.dataset.view === otherView);
-      if (!otherButton) return;
-      const rect = otherButton.getBoundingClientRect();
-      const midpoint = rect.left + rect.width / 2;
-      const crossed = currentIndex === 0 ? event.clientX > midpoint : event.clientX < midpoint;
-      if (!crossed) return;
-      const nextOrder = drag.pendingOrder.slice();
-      [nextOrder[currentIndex], nextOrder[targetIndex]] = [nextOrder[targetIndex], nextOrder[currentIndex]];
-      drag.pendingOrder = nextOrder;
-      buttons.forEach((button) => {
-        button.style.order = String(nextOrder.indexOf(button.dataset.view));
-      });
-      syncViewTabSelection(state.activeTab, true);
-    };
-    const onPointerEnd = (event) => {
-      if (!drag || event.pointerId !== drag.pointerId) return;
-      finish(true);
-    };
-    const onPointerDown = (event) => {
-      if (event.button !== 0 || drag) return;
-      const button = event.currentTarget;
-      event.stopPropagation();
-      drag = {
-        button,
-        view: button.dataset.view,
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        moved: false,
-        pendingOrder: state.viewOrder.slice(),
-      };
-      try { button.setPointerCapture(event.pointerId); } catch {}
-      window.addEventListener("pointermove", onPointerMove, true);
-      window.addEventListener("pointerup", onPointerEnd, true);
-      window.addEventListener("pointercancel", onPointerEnd, true);
-    };
-    buttons.forEach((button) => button.addEventListener("pointerdown", onPointerDown));
-    state.viewReorderCleanup = () => finish(false);
   }
 
   function resizePositionFromFace(nextHeight, resize) {
@@ -746,3 +651,8 @@
       setOpen(false, "chip");
       return;
     }
+    state.activeTab = "outline";
+    renderFloat({ preserveMorph: true });
+    void refreshOutline();
+    if (!state.open) setOpen(true, "panel");
+  }

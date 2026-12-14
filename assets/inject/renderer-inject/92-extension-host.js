@@ -151,12 +151,10 @@
     window.__codexPlusEmbeddedSectionObserver?.disconnect();
     window.__codexPlusEmbeddedSectionObserver = null;
     if (typeof codexPlusActiveSelectMenuClose === "function") codexPlusActiveSelectMenuClose(false);
-    if (typeof closeCodexPlusExtConfigMenu === "function") closeCodexPlusExtConfigMenu(false);
     if (typeof closeCodexPlusServiceMenu === "function") closeCodexPlusServiceMenu(false);
     // 设置页里画着的拓展分区先收掉，让拓展的清理函数跑（40-backend-settings.js）。
     if (typeof unmountCodexPlusSettingsSections === "function") unmountCodexPlusSettingsSections(overlay);
     document.querySelectorAll(`.${codexPlusPageClass}`).forEach((node) => node.remove());
-    if (typeof unmountCodexPlusSettingsPanel === "function") unmountCodexPlusSettingsPanel();
     setCodexPlusSidebarNavActive(false);
     restoreCodexPlusPageBackButton();
   }
@@ -172,7 +170,7 @@
   /**
    * 图标栏上的拓展入口。
    *
-   * 与内置的三个入口并列插在 primary 锚点之后。内置项由
+   * 排在 Codex++ 入口之后。内置入口由
    * installCodexPlusRailNavigation 负责，这里只补第三方项，靠 id 幂等。
    */
   function refreshCodexPlusRailNavigation() {
@@ -193,8 +191,8 @@
     const host = anchor?.parentElement || rail;
     const template = codexPlusRailTemplateButton(rail);
     let cursor = anchor;
-    // 内置几项先占位，第三方从它们之后开始排（按图标栏上的顺序列）。
-    [codexPlusRailNavId, codexPlusRailProviderId, codexPlusRailTasksId, codexPlusRailExtensionsId].forEach((id) => {
+    // 从内置入口后面开始排列第三方按钮。
+    [codexPlusRailNavId, codexPlusRailProviderId].forEach((id) => {
       const node = document.getElementById(id);
       if (node) cursor = node;
     });

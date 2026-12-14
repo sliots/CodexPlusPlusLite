@@ -70,7 +70,7 @@ function harness({ stored = "", extMenu = false, sections = [] } = {}) {
     group("core", "常规"),
     group("plugins", "模型与插件"),
     ...sections.map((section) => sectionGroup(section.id, section.title, section.icon || "plugins")),
-    group("ext-menu", "拓展设置", extMenu ? [new FakeElement({ "data-codex-plus-ext-menu": "true" })] : []),
+    group("ext-menu", "自定义操作", extMenu ? [new FakeElement({ "data-codex-plus-ext-menu": "true" })] : []),
     group("tools", "工具与关于"),
   ]);
   const body = new FakeElement({ class: "codex-plus-modal-body" }, [panel]);
@@ -109,7 +109,7 @@ function harness({ stored = "", extMenu = false, sections = [] } = {}) {
 test("左栏列出有内容的分组，没记住时选第一组", () => {
   const h = harness();
   const html = h.renderNav();
-  assert.deepEqual([...html.matchAll(/data-codex-plus-settings-nav="([^"]+)"/g)].map((m) => m[1]), ["core", "plugins", "tools"], "没有拓展菜单项时不列「拓展设置」");
+  assert.deepEqual([...html.matchAll(/data-codex-plus-settings-nav="([^"]+)"/g)].map((m) => m[1]), ["core", "plugins", "tools"], "没有拓展菜单项时不列「自定义操作」");
   assert.match(html, /<span class="codex-plus-page-nav-item-icon" aria-hidden="true"><svg [^]*?<\/svg><\/span><span class="codex-plus-page-nav-item-name">常规<\/span><\/button>/, "每项前面有图标");
   assert.match(html, /data-codex-plus-settings-nav="core" data-active="true" aria-current="page"/);
   h.context.syncCodexPlusSettingsGroups();
@@ -138,21 +138,21 @@ test("记住的分组还在就打开它；不在了（清单变了）落回第�
   assert.match(gone.renderNav(), /data-codex-plus-settings-nav="core" data-active="true"/);
 });
 
-test("旧版停在桌宠与活动时，按 Lite 清单回到常规页", () => {
+for (const retired of ["pet", "stepwise"]) test(`旧版停在 ${retired} 时，按 Lite 清单回到常规页`, () => {
   const catalog = JSON.parse(fs.readFileSync(require.resolve("../../crates/codex-plus-core/assets/enhancement-settings.json"), "utf8"));
-  const h = harness({ stored: "pet" });
+  const h = harness({ stored: retired });
   h.panel.replaceChildren(...catalog.groups.map(({ id, title }) => group(id, title)));
   const nav = h.renderNav();
   h.context.syncCodexPlusSettingsGroups();
   assert.deepEqual(h.activeGroups(), ["core"]);
-  assert.doesNotMatch(nav, /桌宠与活动|data-codex-plus-settings-nav="pet"/);
-  assert.match(nav, /data-codex-plus-settings-nav="stepwise"/);
+  assert.doesNotMatch(nav, /桌宠与活动|下一步建议|data-codex-plus-settings-nav="(?:pet|stepwise)"/);
+  assert.match(nav, /data-codex-plus-settings-nav="appearance"/);
 });
 
-test("有拓展菜单项时左栏多出「拓展设置」，可以切过去", () => {
+test("有拓展菜单项时左栏多出「自定义操作」，可以切过去", () => {
   const h = harness({ extMenu: true, stored: "ext-menu" });
   const html = h.renderNav();
-  assert.match(html, /data-codex-plus-settings-nav="ext-menu" data-active="true"[^]*?>拓展设置</);
+  assert.match(html, /data-codex-plus-settings-nav="ext-menu" data-active="true"[^]*?>自定义操作</);
   h.context.syncCodexPlusSettingsGroups();
   assert.deepEqual(h.activeGroups(), ["ext-menu"]);
 });
@@ -206,5 +206,5 @@ test("左栏按区插小标题（照原生的「个人 / 集成 / 编码」）�
   const html = h.renderNav();
   const sequence = [...html.matchAll(/codex-plus-page-nav-section-title" role="presentation">([^<]+)<|data-codex-plus-settings-nav="([^"]+)"/g)]
     .map((m) => m[1] ? `#${m[1]}` : m[2]);
-  assert.deepEqual(sequence, ["#页面", "#通用", "core", "plugins", "#拓展", `ext-section:${section.id}`, "ext-menu", "#其他", "tools"]);
+  assert.deepEqual(sequence, ["#页面", "#通用", "core", "plugins", "#功能", `ext-section:${section.id}`, "ext-menu", "#其他", "tools"]);
 });

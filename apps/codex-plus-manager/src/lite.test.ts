@@ -20,11 +20,11 @@ function excludes(source: string, pattern: RegExp, where: string) {
 }
 
 const ads = /ads\.codexpp\.cc|BigPizzaV3\/Ad-List|codexPlusAds|load_ads\b|sponsorPresets|home-sponsor/i;
-const removedCommands = /\b(?:config_doctor\w*|save_gateway_local_login_discovery|scan_gateway_local_logins|\w*claude_(?:local|localization|page|provider|hooks|extension)\w*|computer_use_\w+|(?:load|save)_agent_mcp|(?:list|resume|delete)_agent_sessions?|switch_tool|check_update|skip_update_version|perform_update|download_update|startup_options|remote_control_request|agent_collaboration_request|weixin_connect_\w+|\w*codex_multi_instance\w*|\w*dream_skin\w*)\b/;
+const removedCommands = /\b(?:config_doctor\w*|test_stepwise_settings|refresh_script_market|install_market_script|extension_(?:creator|community|curation|publish)_request|dsh_plugins_request|save_gateway_local_login_discovery|scan_gateway_local_logins|\w*claude_(?:local|localization|page|provider|hooks|extension)\w*|computer_use_\w+|(?:load|save)_agent_mcp|(?:list|resume|delete)_agent_sessions?|switch_tool|check_update|skip_update_version|perform_update|download_update|startup_options|remote_control_request|agent_collaboration_request|weixin_connect_\w+|\w*codex_multi_instance\w*|\w*dream_skin\w*)\b/;
 const retiredClients = /Claude Code|Claude Desktop|claudecode-color|配置体检|更多\s*Agent|显示其他 Agent 的供应商|隐藏其他 Agent 的供应商|toggle-others|anthropicImpersonateClaudeCode|claudeDesktopLocal|\.claude-local-|\.cx-cu-page|\.gw-routing-agents|\.ext-host-switch/i;
 const referrals = /bigmodel\.cn\/claude-code\?ic=|siliconflow\.cn\/i\//i;
 // 下线页面即使未被引用，管理器词典和注入页共用的后端消息仍可能单独进入产物。
-const retiredLabels = /普通推荐|正在找合适的供应商？|还没有体检结果|协作任务|请先保存子 Agent 设置|完整功能模式|3p 模式|codex-plus-cu 设置|安装更新失败：/;
+const retiredLabels = /\.dsh-import-card|\.ext-community-bar|安装拓展失败|重置图片覆盖层失败|任务面板|下一步建议|Discord 社区|Telegram 频道|拓展市场|我发布的|对话造拓展|导入 ?dsh ?插件|普通推荐|正在找合适的供应商？|还没有体检结果|协作任务|请先保存子 Agent 设置|完整功能模式|3p 模式|codex-plus-cu 设置|安装更新失败：/;
 
 test("Lite 管理器的静态依赖、懒加载页面和样式都不包含下线模块", () => {
   const { metafile, outputFiles } = buildSync({
@@ -41,7 +41,7 @@ test("Lite 管理器的静态依赖、懒加载页面和样式都不包含下线
     write: false,
   });
   const inputs = new Set(Object.keys(metafile.inputs).map((name) => name.replaceAll("\\", "/")));
-  for (const entry of ["App", "HomeScreen", "SettingsScreens", "GatewayPage", "TrayPanel"]) {
+  for (const entry of ["App", "HomeScreen", "SettingsScreens", "ExtensionsPage", "GatewayPage", "TrayPanel"]) {
     assert.ok(inputs.has("src/" + entry + ".tsx"), "缺少管理器入口 " + entry);
   }
   const { exclude } = JSON.parse(read("tsconfig.json"));
@@ -60,10 +60,10 @@ test("Lite 管理器的静态依赖、懒加载页面和样式都不包含下线
   }
 });
 
-test("接入页和总览弹窗收到旧版混合列表时也只渲染 Codex", () => {
+function loadComponent(file: string, name: string) {
   const bundle = buildSync({
     absWorkingDir: manager,
-    entryPoints: ["src/GatewayAgents.tsx"],
+    entryPoints: [`src/${file}.tsx`],
     alias: { "@": path.resolve(manager, "src") },
     jsx: "automatic",
     platform: "node",
@@ -74,13 +74,60 @@ test("接入页和总览弹窗收到旧版混合列表时也只渲染 Codex", ()
     define: { "import.meta.env": "{}", "import.meta.url": JSON.stringify(import.meta.url) },
     write: false,
   });
-  const mod = { exports: {} as { AgentsView: ComponentType<Record<string, unknown>> } };
-  runInNewContext(bundle.outputFiles[0].text, { module: mod, exports: mod.exports, require: createRequire(import.meta.url), URL, console });
+  const mod = { exports: {} as Record<string, ComponentType<Record<string, unknown>>> };
+  const require = createRequire(import.meta.url);
+  // 桌面管理器只有客户端。静态渲染直接读取网关当前快照，不启动轮询。
+  const react = { ...require("react"), useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read() };
+  runInNewContext(bundle.outputFiles[0].text, {
+    module: mod, exports: mod.exports, URL, console, navigator: { userAgent: "Lite test" },
+    require: (id: string) => id === "react" ? react : require(id),
+  });
+  return mod.exports[name];
+}
+
+test("Lite 万物皆拓展只管理本地项目，保留启用状态、搜索和空列表提示", () => {
+  const UserScriptsScreen = loadComponent("ExtensionsPage", "UserScriptsScreen");
+  const render = (names: string[]) => {
+    const scripts = names.map((name, index) => ({ name, key: "user:" + name, source: "user", enabled: index === 0 }));
+    const builtins = [{ id: "dictation", name: "语音听写", enabled: true }];
+    const settings = { user_scripts: { enabled: true, scripts, builtins } };
+    const html = renderToStaticMarkup(createElement(UserScriptsScreen, { settings, actions: {} }));
+    assert.match(html, />本地</);
+    assert.match(html, /搜索拓展/);
+    assert.doesNotMatch(html, /内置拓展|市场|我发布的|导入 ?dsh|对话造拓展|agent-pet|image-overlay|typing-effects/i);
+    return html;
+  };
+  assert.match(render([]), /还没有本地拓展/);
+  const html = render(["one.js", "two.js"]);
+  assert.match(html, /已启用/);
+  assert.match(html, /未启用/);
+  assert.match(html, /one\.js/);
+  assert.match(html, /two\.js/);
+});
+
+test("Lite 首页默认展开 Codex，设置保留独立导航", () => {
+  const AppSidebar = loadComponent("AppSidebar", "AppSidebar");
+  const tool = { id: "codex", name: "Codex", switchable: true, relayCount: 0 };
+  const render = (route: string) => renderToStaticMarkup(createElement(AppSidebar, {
+    route, tools: [tool], activeTool: "codex", theme: "light", version: "test", codexRun: {},
+  }));
+  const home = render("home");
+  assert.match(home, /data-mode="main"/);
+  assert.match(home, /aria-expanded="true" aria-label="Codex ·/);
+  assert.match(home, /万物皆拓展/);
+  assert.doesNotMatch(home, /搜索设置/);
+  const settings = render("settings");
+  assert.match(settings, /data-mode="settings"/);
+  assert.match(settings, /搜索设置/);
+});
+
+test("接入页和总览弹窗收到旧版混合列表时也只渲染 Codex", () => {
+  const AgentsView = loadComponent("GatewayAgents", "AgentsView");
   for (const ids of [["claude", "grok", "codex", "claude-desktop", "opencode"], ["grok"], ["codex"]]) {
     const agents = ids.map((agent) => ({ agent, name: agent === "codex" ? "Codex" : "legacy-" + agent, enabled: false }));
     const payload = { agents, gateway: { bindings: {} }, groups: [], pool: [], models: [] };
     for (const embedded of [false, true]) {
-      const html = renderToStaticMarkup(createElement(mod.exports.AgentsView, { payload, busy: null, embedded }));
+      const html = renderToStaticMarkup(createElement(AgentsView, { payload, busy: null, embedded }));
       const rows = Array.from(html.matchAll(/data-agent-row="([^"]+)"/g), (m) => m[1]);
       assert.deepEqual(rows, ids.includes("codex") ? ["codex"] : []);
       assert.doesNotMatch(html, /legacy-/);
@@ -97,7 +144,8 @@ test("Lite 注入产物不包含隐藏入口、推荐请求或旧版同步任务
   // 远控分片直接操作桌面会话，不一定经过 /remote-control 路由。
   excludes(renderer, /codexPlusRemoteOperation|codexPlusRemoteSession|codexPlusReleaseRemoteIndex/, "renderer");
   excludes(renderer, /codexMultiInstance|weixinConnect|weixinDesktopSync|dream[-_]?skin|codexPlusRail(?:Sponsor|Remote|Weixin)Id|\/remote-control|\/weixin-connect/i, "renderer");
-  for (const entry of ["codexPlusRailTasksId", "codexPlusRailExtensionsId", "openCodexPlusProviderPage", "installCodexExtensionEventBridge"]) {
+  excludes(renderer, /codexPlusRail(?:Tasks|Extensions)Id|codexPlusExtensionsTab|renderCodexPlusExtensions|openCodexPlusTaskBoardPage|codexAppStepwise|\/stepwise\/|\/task-board|\/script-market\/|\/extension-market\/|discord\.gg|t\.me\//i, "renderer");
+  for (const entry of ["codexPlusRailNavId", "openCodexPlusProviderPage", "installCodexExtensionEventBridge", "syncAnswerOutlinePanel"]) {
     assert.ok(renderer.includes(entry), "丢失了 " + entry);
   }
 });
@@ -106,6 +154,8 @@ test("Lite 后端不编译下线模块，也不注册相关命令和安装协议
   const core = read("../../crates/codex-plus-core/src/lib.rs");
   const host = read("src-tauri/src/lib.rs");
   excludes(core + "\n" + host, /^\s*(?:pub(?:\(crate\))?\s+)?mod (?:config_doctor\w*|claude_\w+|grok_config|extension_claude|agent_mcp|image_mcp|computer_use\w*|cu_pip\w*|ads|agent_collaboration\w*|connect|dream_skin\w*|multi_worker|remote_control\w*|update|weixin_connect\w*)\s*;/m, "Rust");
+  const data = read("../../crates/codex-plus-data/src/lib.rs");
+  excludes([core, host, data].join("\n"), /^\s*(?:pub(?:\(crate\))?\s+)?mod (?:agent_pet|task_board|stepwise|script_market|dsh_plugins?|managed_mcp|whale(?:_full)?|extension_(?:discovery|install_link|community|curation|publish|creator))(?:_commands)?\s*;/m, "Rust");
   excludes(host, removedCommands, "Tauri");
   excludes(host, ads, "Tauri");
   const gateway = read("../../crates/codex-plus-core/src/gateway/mod.rs");
@@ -113,7 +163,8 @@ test("Lite 后端不编译下线模块，也不注册相关命令和安装协议
   excludes(read("../../crates/codex-plus-core/src/tools/mod.rs"), /^\s*(?:pub )?mod (?:claude|grok)\s*;/m, "tools");
   excludes(read("../../crates/codex-plus-core/src/gateway/route.rs"), /claude_desktop_alias|claude_alias_target/, "model routing");
   excludes(read("../../crates/codex-plus-core/Cargo.toml"), /claude-local|ClaudeMom|^\s*iroh\s*=/m, "Cargo");
-  const preview = read("web-preview/tauri-web-shim.ts");
+  const preview = read("web-preview/tauri-web-shim.ts") + read("web-preview/entry.tsx");
+  excludes(preview, /CommunityExtensionsPanel|DshPluginsPanel/, "web-preview");
   excludes(preview, retiredClients, "web-preview");
   excludes(preview, removedCommands, "web-preview");
   assert.ok(host.includes("commands::extension_manager_data,"));

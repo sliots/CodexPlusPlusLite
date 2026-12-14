@@ -16,12 +16,12 @@ function fixture() {
       writes.push([key, value]);
       context.codexPlusBackendSettings = { ...context.codexPlusBackendSettings, [key]: value };
     },
-    loadBackendSettings: async () => {}, syncStepwisePanel: () => {},
+    loadBackendSettings: async () => {}, syncAnswerOutlinePanel: () => {},
   });
   const start = style.indexOf("  function defaultCodexPlusSettings()");
   const end = style.indexOf("  function setCodexPlusSetting(", start);
   const setterStart = style.indexOf("  function setCodexPlusSetting(");
-  const setterEnd = style.indexOf("  function syncStepwisePanel(", setterStart);
+  const setterEnd = style.indexOf("  function syncAnswerOutlinePanel(", setterStart);
   assert.ok(start >= 0 && end > start && setterStart >= 0 && setterEnd > setterStart);
   vm.runInContext(`${style.slice(start, end)}\n${style.slice(setterStart, setterEnd)}`, context);
   return { context, stored, writes };

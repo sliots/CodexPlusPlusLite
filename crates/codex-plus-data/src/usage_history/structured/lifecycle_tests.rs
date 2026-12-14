@@ -46,10 +46,9 @@ fn first_run_without_settings_does_not_start_capture_or_report_a_read_error() {
         query_with_settings(&home, &options, &json!({}), settings.clone())["enabled"],
         false
     );
-    assert_eq!(
-        query_execution_detail_with_settings(&home, &json!({}), &settings)["permission"],
-        "history"
-    );
+    let denied = query_execution_detail_with_settings(&home, &json!({}), &settings);
+    assert_eq!(denied["permission"], "history");
+    assert_eq!(denied["message"], codex_plus_core::settings::USAGE_HISTORY_PERMISSION_HINT);
     assert!(!settings.exists());
     assert!(!root.path().join("usage-history").exists());
 

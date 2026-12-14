@@ -3,25 +3,14 @@
 // Shared view scroll state belongs to the shell, not to Outline parsing.
 
   function viewScrollTargets(body = state.panel?.querySelector(".csw-body[data-view-body]")) {
-    if (!body) return [];
-    const targets = [body];
-    const previewScroll = body.querySelector(".csw-prompt-preview-scroll");
-    if (previewScroll) targets.push(previewScroll);
-    return targets;
+    return body ? [body] : [];
   }
   function captureViewScroll() {
     const body = state.panel?.querySelector(".csw-body[data-view-body]");
     if (!body || body.dataset.viewBody !== state.activeTab) return null;
-    const preview = body.querySelector(".csw-prompt-preview");
-    const previewScroll = preview?.querySelector(".csw-prompt-preview-scroll");
     return {
       view: state.activeTab,
       top: body.scrollTop,
-      preview: preview && previewScroll ? {
-        index: preview.dataset.previewIndex || "",
-        prompt: preview.querySelector(".csw-prompt-preview-body")?.textContent || "",
-        top: previewScroll.scrollTop,
-      } : null,
     };
   }
 
@@ -31,14 +20,6 @@
     if (!body || body.dataset.viewBody !== snapshot.view) return;
     const maxTop = Math.max(0, body.scrollHeight - body.clientHeight);
     body.scrollTop = clamp(snapshot.top, 0, maxTop);
-
-    const preview = body.querySelector(".csw-prompt-preview");
-    const previewScroll = preview?.querySelector(".csw-prompt-preview-scroll");
-    if (!snapshot.preview || !preview || !previewScroll) return;
-    const prompt = preview.querySelector(".csw-prompt-preview-body")?.textContent || "";
-    if (preview.dataset.previewIndex !== snapshot.preview.index || prompt !== snapshot.preview.prompt) return;
-    const previewMaxTop = Math.max(0, previewScroll.scrollHeight - previewScroll.clientHeight);
-    previewScroll.scrollTop = clamp(snapshot.preview.top, 0, previewMaxTop);
   }
 
   function syncContentFade() {
@@ -46,20 +27,9 @@
     const body = state.panel?.querySelector(".csw-body[data-view-body]");
     if (!popover || !body) return;
 
-    const preview = body.querySelector(".csw-prompt-preview");
-    const previewScroll = preview?.querySelector(".csw-prompt-preview-scroll");
-    if (preview && previewScroll) {
-      const previewMaxTop = Math.max(0, previewScroll.scrollHeight - previewScroll.clientHeight);
-      const previewOverflowing = previewMaxTop > 2;
-      const previewAtEnd = !previewOverflowing || previewScroll.scrollTop >= previewMaxTop - 2;
-      preview.dataset.scrollOverflow = String(previewOverflowing);
-      preview.dataset.scrollAtEnd = String(previewAtEnd);
-      preview.dataset.scrollFade = String(previewOverflowing && !previewAtEnd);
-    }
-
     const view = body.dataset.viewBody || "";
     const compressed = popover.dataset.compressed === "true";
-    const eligible = compressed && (view === "next" || view === "outline");
+    const eligible = compressed && view === "outline";
     const scrollStates = viewScrollTargets(body).map((target) => ({
       target,
       maxTop: Math.max(0, target.scrollHeight - target.clientHeight),

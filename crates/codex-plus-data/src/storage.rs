@@ -17,6 +17,15 @@ pub use session_paging::{
     LocalSessionFilter, LocalSessionPage, LocalSessionPager, normalized_project_path,
 };
 
+fn normalize_session_id(id: &str) -> Option<String> {
+    let id = id.strip_prefix("local:").unwrap_or(id);
+    if id.len() != 36 {
+        return None;
+    }
+    let normalized = uuid::Uuid::parse_str(id).ok()?.to_string();
+    (normalized.eq_ignore_ascii_case(id)).then_some(normalized)
+}
+
 /// 按线程/会话 id 批量查询标题（只读、best-effort，供请求日志等展示用）。
 ///
 /// 只用于展示：库打不开、schema 不支持或字段缺失都跳过，返回已查到的部分。
@@ -610,7 +619,7 @@ impl SQLiteStorageAdapter {
             );
         }
         if session.host_id.as_deref().is_none_or(|host| host == "local")
-            && let Some(id) = crate::whale_usage::normalize_session_id(&thread_id)
+            && let Some(id) = normalize_session_id(&thread_id)
             && let Some(rollout) = remembered_session_rollout(self.session_rollout_roots(), &id)
         {
             return Ok(CodexThreadRollout::Ready {
@@ -711,42 +720,6 @@ impl SQLiteStorageAdapter {
             .iter()
             .filter_map(|name| fs::canonicalize(home.join(name)).ok())
             .collect()
-    }
-
-    /// 小鲸鱼只接受会话 UUID；路径来自只读数据库或受限会话目录，不接受前端路径。
-    pub(crate) fn whale_rollout_path(&self, thread_id: &str) -> Option<PathBuf> {
-        crate::whale_usage::normalize_session_id(thread_id)?;
-        let roots = self.session_rollout_roots();
-        let allowed = |path: &Path| -> Option<PathBuf> {
-            let path = fs::canonicalize(path).ok()?;
-            (path.is_file()
-                && path.extension().is_some_and(|ext| ext == "jsonl")
-                && roots.iter().any(|root| path.starts_with(root)))
-            .then_some(path)
-        };
-        for db_path in &self.allowed_db_paths {
-            let Ok(db) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            else {
-                continue;
-            };
-            let _ = db.busy_timeout(std::time::Duration::from_millis(50));
-            let path = db.query_row(
-                "SELECT rollout_path FROM threads WHERE id = ?1",
-                [thread_id],
-                |row| row.get::<_, Option<String>>(0),
-            );
-            if let Ok(Some(path)) = path {
-                if let Some(path) = allowed(Path::new(&path)) {
-                    return Some(path);
-                }
-                if let Some(alternative) = wsl_path_alternative(&path) {
-                    if let Some(path) = allowed(Path::new(&alternative)) {
-                        return Some(path);
-                    }
-                }
-            }
-        }
-        find_session_rollout(roots, thread_id, |_| true)
     }
 
     fn delete_generic_session(
@@ -1115,7 +1088,7 @@ fn rollout_header_matches(path: &Path, thread_id: &str) -> bool {
         && header["payload"]["id"]
             .as_str()
             .or_else(|| header["payload"]["session_id"].as_str())
-            .and_then(crate::whale_usage::normalize_session_id)
+            .and_then(normalize_session_id)
             .as_deref()
             == Some(thread_id)
 }

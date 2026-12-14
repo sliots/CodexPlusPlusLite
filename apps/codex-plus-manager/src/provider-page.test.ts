@@ -280,11 +280,11 @@ describe("供应商页（43 分片）", () => {
     assert.match(renderer, /\[codexPlusRailNavId, \["home", \.\.\.codexPlusFoldedPages\(\)\.map\(\(page\) => page\.entry\)\]\],/, "打开时亮 Codex++ 入口");
     assert.match(pageSource, /mountCodexPlusPage\(overlay, "provider"\);\n(?:\s*\/\/[^\n]*\n)*\s*installCodexPlusEmbeddedNav\(overlay(?:, codexPlus\w+SectionNav)?\);/, "在 Codex++ 页面里面打开：最左边保留 Codex++ 分组栏");
     assert.match(renderer, /if \(tab === codexPlusProviderTab\) return "provider";/);
-    assert.match(renderer, /\[codexPlusRailNavId, codexPlusRailProviderId, codexPlusRailTasksId, codexPlusRailExtensionsId, codexPlusRailPluginMarketId\]\.forEach/);
+    assert.match(renderer, /\[codexPlusRailNavId, codexPlusRailProviderId, codexPlusRailPluginMarketId\]\.forEach/);
     // 旧外壳共用一个图标栏监听，排除内置入口。
-    assert.equal(renderer.split("#${codexPlusRailNavId}, #${codexPlusRailProviderId}, #${codexPlusRailExtensionsId}, #${codexPlusRailTasksId}").length - 1, 1);
-    assert.match(renderer, /\[codexPlusRailNavId, codexPlusRailProviderId, codexPlusRailTasksId, codexPlusRailExtensionsId\]\.forEach\(\(id\) => \{/);
-    assert.match(renderer, /#\$\{codexPlusRailProviderId\} > button/);
+    assert.ok(renderer.includes('target?.closest(`#${codexPlusRailNavId}, #${codexPlusRailProviderId}`)'));
+    assert.match(renderer, /\[codexPlusRailNavId, codexPlusRailProviderId\]\.forEach\(\(id\) => \{/);
+    assert.doesNotMatch(renderer, /codexPlusRail(?:Tasks|Extensions)Id/);
     assert.match(pageSource, /data-codex-plus-active-tab="\$\{codexPlusProviderTab\}"/);
     assert.match(pageSource, /window\.__codexPlusExtensionPageCleanup = \(\) => \{/);
   });

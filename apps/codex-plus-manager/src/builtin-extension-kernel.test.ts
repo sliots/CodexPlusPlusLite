@@ -228,25 +228,23 @@ test("改了设置（settings/changed）时跟着设置走的内置拓展立即�
   (globalThis as any).__codexPlusScanSteps = undefined;
   (globalThis as any).__codexPlusBuiltinInactive = undefined;
   const { api, calls, known, emit } = harness();
-  known.syncStepwisePanel = () => calls.push("stepwise:sync");
+  known.syncAnswerOutlinePanel = () => calls.push("outline:sync");
   known.syncCodexPlusTurnRewind = () => calls.push("rewind:sync");
-  (known.window as any).__codexStepwisePanel = { loadSettings: async () => { calls.push("stepwise:load"); } };
   api.sync();
   calls.length = 0;
   emit("settings/loaded", { reason: "heartbeat" });
   assert.ok(calls.includes("capacity:sync"), "心跳对齐容量重试状态");
-  assert.ok(!calls.includes("stepwise:sync") && !calls.includes("rewind:sync"), "心跳不叫醒只跟改动走的功能");
+  assert.ok(calls.includes("outline:sync"), "心跳同步管理器的大纲开关");
+  assert.ok(!calls.includes("rewind:sync"), "心跳不叫醒只跟改动走的功能");
   calls.length = 0;
   emit("settings/loaded", { reason: "startup" });
-  for (const call of ["stepwise:sync", "rewind:sync", "capacity:sync"]) assert.ok(calls.includes(call), call);
+  for (const call of ["outline:sync", "rewind:sync", "capacity:sync"]) assert.ok(calls.includes(call), call);
   calls.length = 0;
   emit("settings/changed", { key: "codexAppTurnRewind", value: true, persisted: false });
   for (const call of ["rewind:sync", "capacity:sync"]) assert.ok(calls.includes(call), call);
-  assert.ok(!calls.includes("stepwise:load"), "还没写进后端时不让悬浮球重读设置");
   calls.length = 0;
   emit("settings/changed", { key: "codexAppAnswerOutlineEnabled", value: true, persisted: true });
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(calls.filter((call) => call === "stepwise:load").length, 1, "回答大纲的开关只由它自己的内置拓展处理");
+  assert.equal(calls.filter((call) => call === "outline:sync").length, 1, "回答大纲的开关只由它自己的内置拓展处理");
 });
 
 test("卸下时功能自己的撤销步骤读到的已经是停用", () => {

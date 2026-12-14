@@ -6,57 +6,23 @@
   gap: 20px;
 }
 
-:root .shell .ext-market-head {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-:root .shell .ext-market-head .cx-filters {
+:root .shell .ext-local-list > .cx-section-head {
   flex-wrap: wrap;
-  gap: 10px 12px;
+  gap: 10px 16px;
 }
 
-:root .shell .ext-market-head .cx-filters-trailing {
-  flex: none;
-  width: min(440px, 100%);
+:root .shell .ext-local-list > .cx-section-head .cx-section-aside {
+  width: min(360px, 100%);
 }
 
-:root .shell .ext-market-head .cx-toolbar {
+:root .shell .ext-local-list .cx-toolbar {
   width: 100%;
   gap: 8px;
 }
 
-:root .shell .ext-market-head .cx-search {
-  min-width: 160px;
-  flex: 1 1 200px;
-}
-
-/* 顶部一句理念 + 右侧宿主切换，与 Codex 插件页说明行一致。 */
-:root .shell .ext-hero {
-  display: flex;
-  min-height: 22px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-:root .shell .ext-hero-lead {
-  min-width: 0;
-  margin: 0;
-  color: hsl(var(--muted-foreground));
-  font-size: 12.5px;
-  line-height: 1.5;
-  cursor: default;
-}
-
-/* 「对话造拓展」接入后：绿勾提示。 */
-:root .shell .ext-creator[aria-pressed="true"] svg {
-  color: hsl(var(--status-success));
-}
-
-:root .shell .user-scripts-page .script-market-sort {
-  min-width: 104px;
+:root .shell .ext-local-list .cx-search {
+  min-width: 140px;
+  flex: 1 1 auto;
 }
 
 /* 分节容器：对齐 .plugin-market-shelf */
@@ -732,7 +698,7 @@
   line-height: 1.38;
 }
 
-/* 卡片底栏：左精简元信息 + 右「+ 安装」文字胶囊与更多菜单 */
+/* 卡片底栏：运行状态、开关与更多菜单 */
 :root .shell .ext-market-row-controls {
   display: flex;
   flex: none;
@@ -762,66 +728,6 @@
   gap: 4px;
 }
 
-:root .shell .ext-market-row-action {
-  display: inline-flex;
-  width: 28px;
-  height: 24px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  color: hsl(var(--muted-foreground));
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-:root .shell .ext-market-row-action.ext-install-pill {
-  width: auto;
-  min-width: 0;
-  height: 24px;
-  padding: 0 9px;
-  gap: 4px;
-  font-size: 11.5px;
-  font-weight: 550;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-:root .shell button.ext-market-row-action {
-  border: 1px solid hsl(var(--border));
-  background: hsl(var(--secondary));
-  color: hsl(var(--foreground));
-  cursor: pointer;
-}
-
-:root .shell button.ext-market-row-action[data-variant="update"] {
-  border-color: hsl(var(--primary) / 0.45);
-  background: hsl(var(--primary) / 0.14);
-  color: hsl(var(--primary));
-}
-
-:root .shell button.ext-market-row-action:hover:not(:disabled) {
-  border-color: hsl(var(--primary));
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-}
-
-:root .shell button.ext-market-row-action:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-:root .shell .ext-market-row-action svg {
-  width: 13px;
-  height: 13px;
-  flex: none;
-}
-
-:root .shell .ext-market-row-installed {
-  border: 1px solid hsl(var(--status-success) / 0.28);
-  background: hsl(var(--status-success) / 0.12);
-  color: hsl(var(--status-success));
-}
-
 :root .shell .ext-market-row-more {
   opacity: 0.68;
   transition: opacity 140ms ease;
@@ -830,39 +736,6 @@
 :root .shell .ext-market-row:hover .ext-market-row-more,
 :root .shell .ext-market-row:focus-within .ext-market-row-more {
   opacity: 1;
-}
-
-/* 市场里社区区域的轻量控制行（替代大橙色横幅） */
-:root .shell .ext-community-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding-top: 8px;
-  border-top: 1px solid hsl(var(--border) / 0.55);
-}
-
-:root .shell .ext-community-bar-left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  min-width: 0;
-}
-
-:root .shell .ext-community-bar-right {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
-}
-
-:root .shell .ext-community-note {
-  color: hsl(var(--muted-foreground));
-  font-size: 12.5px;
 }
 
 :root .shell .ext-market-empty {
@@ -925,7 +798,7 @@
   flex: none;
 }
 
-/* 行内展开（拓展设置、管理面板、dsh 插件明细）：跟在行下面，缩进到文字列。 */
+/* 行内展开（拓展设置、管理面板）：跟在行下面，缩进到文字列。 */
 :root .shell .cx-row-expand {
   padding: 10px 16px 16px 60px;
   border-top: 1px solid hsl(var(--cx-row-divider));
@@ -941,64 +814,10 @@
   }
 }
 
-/* 卡片里的提示条（社区开关）。 */
+/* 卡片里提示条的开关。 */
 :root .shell .cx-banner .gw-switch,
 :root .shell .cx-banner [role="switch"] {
   flex: none;
-}
-
-/* ── dsh 插件 ────────────────────────────────────────────────── */
-
-:root .shell .dsh-import-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-}
-
-:root .shell .dsh-import-card .dsh-plugins-import input {
-  height: 34px;
-}
-
-:root .shell .dsh-index summary {
-  color: hsl(var(--muted-foreground));
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-:root .shell .dsh-index[open] summary {
-  margin-bottom: 8px;
-}
-
-:root .shell .dsh-index > .dsh-plugins-market {
-  margin-top: 8px;
-}
-
-:root .shell .dsh-intro-hint {
-  display: inline-flex;
-  cursor: help;
-}
-
-:root .shell .dsh-plugin-chevron {
-  color: hsl(var(--muted-foreground));
-  transition: transform 0.15s ease;
-}
-
-:root .shell .dsh-plugin-chevron[data-open] {
-  transform: rotate(180deg);
-}
-
-/* 明细已经在卡片里，不再自带边框和底色。 */
-:root .shell .cx-row-expand.dsh-plugin-card {
-  padding: 8px 16px 16px 56px;
-  border: 0;
-  border-top: 1px solid hsl(var(--cx-row-divider));
-  border-radius: 0;
-  background: transparent;
-}
-
-:root .shell .cx-row-expand.dsh-plugin-card[data-enabled="false"] {
-  opacity: 1;
 }
 
 /* ── Skills ──────────────────────────────────────────────────── */
@@ -1432,16 +1251,4 @@
 :root .shell .session-repair-rows > .settings-autosave {
   justify-content: flex-end;
   padding-top: 8px;
-}
-
-:root .shell .ext-community-toggle-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-:root .shell .ext-community-toggle-label {
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
-  white-space: nowrap;
 }

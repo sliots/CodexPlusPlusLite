@@ -1,11 +1,9 @@
 // 管理器主界面（App 与各页面）共用的后端载荷与设置类型。
 import type { ManagerPageSummary } from "./extension-manager-pages";
 import type { CodexContextEntries, ContextKind } from "./context-config-text";
-import type { BlockedInstall, CuratedPackage } from "./CuratedPackages";
 import type { ExtensionConfigField } from "./extension-config-form";
 import type { UsageCost } from "./gateway-model";
 import type { LocalSessionFilter, ManagedSession, SessionProjectCount, SessionSourceGroupSummary, SessionSourceRule } from "./management-model";
-import type { WhaleBalanceSettings } from "./whale-settings";
 import type { DictationSettings } from "./dictation-settings";
 import type { RelayModelRoute } from "./model-routes";
 import type { RelayApiKey } from "./provider-api-keys";
@@ -58,14 +56,11 @@ export type OverviewResult = CommandResult<{
   logs_path: string;
 }>;
 
-/** 顶层的 `codexAppWhaleBalance*` 是大肥鱼（Agent 桌宠类型之一）的余额配置。 */
-export type BackendSettings = WhaleBalanceSettings & {
+export type BackendSettings = {
   revision?: string;
   sessionSourceRules?: SessionSourceRule[];
   sessionRetentionPolicies?: SessionRetentionPolicy[];
   importPreviewRevision?: string;
-  /** 旧版内置桌宠的设置（与 Rust `agent_pet` 对应）。桌宠已改成拓展、设置在拓展配置里，这里只原样带回给后端。 */
-  agentPet?: unknown;
   codexAppPath: string;
   /** 自动接管官方 App（与 Rust `codex_app_auto_takeover` 对应）。 */
   codexAppAutoTakeover: boolean;
@@ -149,19 +144,7 @@ export type BackendSettings = WhaleBalanceSettings & {
   upstreamStreamHeaderTimeoutSecs: number | null;
   codexAppCapacityAutoRetry: boolean;
   codexAppTurnRewind: boolean;
-  codexAppStepwiseEnabled: boolean;
   codexAppAnswerOutlineEnabled: boolean;
-  codexAppStepwiseDirectSend: boolean;
-  codexAppStepwiseProtocol: StepwiseProtocol;
-  codexAppStepwiseGenerationMode: StepwiseGenerationMode;
-  codexAppStepwiseBaseUrl: string;
-  codexAppStepwiseApiKey: string;
-  codexAppStepwiseApiKeyEnv: string;
-  codexAppStepwiseModel: string;
-  codexAppStepwiseMaxItems: number;
-  codexAppStepwiseMaxInputChars: number;
-  codexAppStepwiseMaxOutputTokens: number;
-  codexAppStepwiseTimeoutMs: number;
   codexGoalsEnabled: boolean;
   relayBaseUrl: string;
   relayApiKey: string;
@@ -339,8 +322,6 @@ export type RelayContextSelection = {
 };
 
 export type RelayProtocol = "responses" | "chatCompletions" | "anthropicMessages" | "gemini";
-export type StepwiseProtocol = "auto" | "chat_completions" | "responses" | "anthropic_messages";
-export type StepwiseGenerationMode = "auto" | "manual";
 export type RelayMode = "official" | "mixedApi" | "pureApi" | "aggregate";
 export type RelaySessionProvider = "custom" | "openai";
 export type RelayEditorMode = "official" | "mixedApi" | "pureApi";
@@ -383,9 +364,9 @@ export type UserScriptInventory = {
       managerPage?: ManagerPageSummary | null;
       /** 拓展自己的设置页（codexpp.json 的 settings.page），「设置」打开它而不是通用表单。 */
       settingsPage?: boolean;
-      /** 顶替的内置拓展、关掉的内置网关环节、页面最早期脚本、启动前后脚本与启动参数、dsh 插件。 */
+      /** 顶替的内置拓展、关掉的内置网关环节、页面最早期脚本、启动前后脚本与启动参数。 */
       replaces?: string[]; gatewayReplaces?: string[]; preload?: { scripts?: number };
-      launch?: { args?: string[]; before?: boolean; after?: boolean }; dsh?: boolean;
+      launch?: { args?: string[]; before?: boolean; after?: boolean };
     } | null;
     enabled: boolean;
     status: string;
@@ -806,37 +787,6 @@ export type AutoTakeoverResult = CommandResult<{
   running: boolean;
 }>;
 
-export type ScriptMarketItem = {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
-  author: string;
-  tags: string[];
-  homepage: string;
-  script_url: string;
-  /// 可选图标地址，清单多数条目没有。
-  icon?: string;
-  /// 该脚本最近更新时间（ISO），清单逐条提供；老清单没有时为空（#2781）。
-  updatedAt?: string;
-  installed: boolean;
-  installedVersion: string;
-  updateAvailable: boolean;
-};
-
-export type ScriptMarketResult = CommandResult<{
-  market: {
-    status: string;
-    message: string;
-    indexUrl: string;
-    updatedAt: string;
-    scripts: ScriptMarketItem[];
-    /** 精选拓展包（含官方），锁定到审核过的提交。老版本后端没有这个字段。 */
-    packages?: CuratedPackage[];
-    blockedInstalled?: BlockedInstall[];
-  };
-  user_scripts: UserScriptInventory;
-}>;
 export type Theme = "dark" | "light";
 
 export type AutoSaveOutcome = { status: "saved" } | { status: "invalid" | "failed"; message: string };
@@ -876,10 +826,8 @@ export type Actions = {
   importMagpieProviders: (ids: string[]) => Promise<void>;
   refreshLiveContextEntries: () => Promise<LiveContextEntriesResult | null>;
   syncLiveContextEntries: (settings: BackendSettings, silent?: boolean) => Promise<LiveContextEntriesResult | null>;
-  refreshScriptMarket: (silent?: boolean, preserveRuntime?: boolean, force?: boolean) => Promise<void>;
   refreshUserScriptInventory: () => Promise<SettingsResult | null>;
   reloadUserScripts: () => Promise<void>;
-  installMarketScript: (id: string) => Promise<void>;
   setUserScriptsEnabled: (enabled: boolean) => Promise<void>;
   setUserScriptsSkipNextStart: (skip: boolean) => Promise<void>;
   setUserScriptEnabled: (key: string, enabled: boolean) => Promise<void>;

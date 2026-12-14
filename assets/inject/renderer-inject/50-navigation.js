@@ -4,8 +4,8 @@
     document.getElementById(codexPlusSidebarPluginMarketId)?.remove();
     if (installCodexPlusRailNavigation()) {
       detachCodexPlusSidebarNavigation();
-      // 拓展入口跟着内置入口一起补。冷启动时内置入口常由启动补扫装上，那条路径
-      // 不走完整 scan；拓展入口若只在 scan 里补，页面空闲时会一直缺失。
+      // 本地拓展自己注册的入口也要在冷启动补扫时挂载。该路径不走完整 scan，
+      // 若只在 scan 里补，页面空闲时这些入口会一直缺失。
       // 内部靠 id 幂等，每轮调用不会重复插入。
       refreshCodexPlusRailNavigation();
       // 原生设置页等切换会重建 rail，入口重新挂载后恢复当前页面的选中态。

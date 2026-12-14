@@ -33,8 +33,8 @@ it("所有入口都经别名表：navigate、拓展 navigate、?previewRoute；�
   assert.match(app, /refreshLocalSessions\(true, sessionsOffset\)/);
   const relayLoads = app.slice(app.indexOf('      case "relay":'), app.indexOf('      case "sessions":'));
   assert.doesNotMatch(relayLoads, /refreshWeixinStatus/);
-  // 拓展市场和本地清单一起读。
-  assert.match(app, /await Promise\.all\(\[refreshScriptMarket\(true\), refreshUserScriptInventory\(\)\]\)/);
+  assert.match(app, /case "userScripts":\s*loads\.push\(refreshUserScriptInventory\(\)\);/);
+  assert.doesNotMatch(app, /refreshScriptMarket/);
 });
 
 it("⌘K 能搜到设置的各个分类，搜索框有无障碍名称；页面名称一页一个", () => {

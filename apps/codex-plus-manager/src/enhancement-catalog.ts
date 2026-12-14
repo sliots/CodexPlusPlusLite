@@ -35,7 +35,7 @@ export interface EnhancementSettingGroup {
   title: string;
   description?: string;
   /** 历史字段：以前管理器按它分标签页。现在管理器只用它找独立模式组（managerTab = general 且 standalone）。 */
-  managerTab?: "general" | "stepwise";
+  managerTab?: "general";
   /** 增强总开关关闭后仍生效的补丁组：管理器增强页里只显示这一组（应急用）。 */
   standalone?: boolean;
 }
@@ -69,13 +69,13 @@ export interface EnhancementSettingItem {
   codexInputs?: EnhancementCodexInput[];
 }
 
-/** 没有对应设置项的内置拓展（或开关在别处的，如桌宠、听写）。 */
+/** 没有对应设置项的内置拓展（或开关在别处的，如听写）。 */
 export interface EnhancementBuiltinEntry {
   id: string;
   title: string;
   description: string;
   group: string;
-  /** 启停读写的设置字段，嵌套用点号（如 agentPet.enabled）；缺省时启停记在用户脚本配置里。 */
+  /** 启停读写的设置字段，嵌套用点号；缺省时启停记在用户脚本配置里。 */
   setting?: string;
   replaceable?: boolean;
 }
@@ -159,7 +159,7 @@ export function managerBuiltinCards(
   ];
 }
 
-/** 设置字段的值；嵌套字段用点号（agentPet.enabled）。 */
+/** 设置字段的值；嵌套字段用点号。 */
 export function builtinSettingValue(settings: object, path: string): unknown {
   return path.split(".").reduce<unknown>((value, key) => (value && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined), settings);
 }

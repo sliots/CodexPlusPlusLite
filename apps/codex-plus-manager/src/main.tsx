@@ -15,8 +15,6 @@ import "./NativeAuthControls.css";
 import "./HubOverview.css";
 import "./ManagementPages.css";
 import "./ToolPages.css";
-import "./DshPluginsPanel.css";
-import "./CommunityExtensionsPanel.css";
 import "./GatewayPage.css";
 import "./OnboardingTour.css";
 import "./OnboardingSetup.css";

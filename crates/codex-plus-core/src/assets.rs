@@ -1,114 +1,8 @@
-use base64::Engine;
 use serde_json::{Value, json};
-use std::path::Path;
 
 use crate::settings::BackendSettings;
 
 const RENDERER_SCRIPT: &str = include_str!("../../../assets/inject/renderer-inject.js");
-/// Agent 桌宠的按压 / 松开音效，按音效组内嵌：(组名, 按压音, 松开音)。
-/// 音效随启动器本地内嵌，运行时不下载；桌宠图片则不内嵌，见 `agent_pet`。
-const AGENT_PET_SOUNDS: &[(&str, &[u8], &[u8])] = &[
-    (
-        "duck",
-        include_bytes!("../../../assets/inject/agent-pet/sounds/Ya1.mp3"),
-        include_bytes!("../../../assets/inject/agent-pet/sounds/Ya2.mp3"),
-    ),
-    (
-        "fx1",
-        include_bytes!("../../../assets/inject/agent-pet/sounds/D1.mp3"),
-        include_bytes!("../../../assets/inject/agent-pet/sounds/D2.mp3"),
-    ),
-];
-
-/// 全部音效组：`{ 组名: { press, release } }`，值为 data URI。管理器试听与 Codex 注入共用。
-pub fn agent_pet_sounds() -> Value {
-    let values: serde_json::Map<String, Value> = AGENT_PET_SOUNDS
-        .iter()
-        .map(|(name, press, release)| {
-            (
-                (*name).to_string(),
-                json!({
-                    "press": image_data_uri("audio/mpeg", press),
-                    "release": image_data_uri("audio/mpeg", release),
-                }),
-            )
-        })
-        .collect();
-    Value::Object(values)
-}
-
-/// 大肥鱼（旧版 DeepSeek 鲸鱼挂件）的角色图、音效与动图，来自上游原样素材，
-/// 许可范围见 `assets/inject/upstream/whale-widget/PROVENANCE.md`。引擎随 Agent 桌宠拓展包发布
-/// （见 [`crate::bundled_extensions`]），素材经路由 `/whale/media` 交给它（`bubble-money1.gif` 超过拓展包单个资源的上限）。
-const WHALE_DEFAULT_IMAGE: &[u8] =
-    include_bytes!("../../../assets/inject/upstream/whale-widget/DSniang1.png");
-const WHALE_MEDIA: &[(&str, &str, &[u8])] = &[
-    ("DSniang1.png", "image/png", WHALE_DEFAULT_IMAGE),
-    (
-        "Ya1.mp3",
-        "audio/mpeg",
-        include_bytes!("../../../assets/inject/upstream/whale-widget/Ya1.mp3"),
-    ),
-    (
-        "Ya2.mp3",
-        "audio/mpeg",
-        include_bytes!("../../../assets/inject/upstream/whale-widget/Ya2.mp3"),
-    ),
-    (
-        "D1.mp3",
-        "audio/mpeg",
-        include_bytes!("../../../assets/inject/upstream/whale-widget/D1.mp3"),
-    ),
-    (
-        "D2.mp3",
-        "audio/mpeg",
-        include_bytes!("../../../assets/inject/upstream/whale-widget/D2.mp3"),
-    ),
-    (
-        "minecraft-exp-orb.wav",
-        "audio/wav",
-        include_bytes!("../../../assets/inject/upstream/whale-widget/minecraft-exp-orb.wav"),
-    ),
-    (
-        "task-end-a.wav",
-        "audio/wav",
-        include_bytes!("../../../assets/inject/upstream/whale-widget/task-end-a.wav"),
-    ),
-    (
-        "bubble-petpet.gif",
-        "image/gif",
-        include_bytes!("../../../assets/inject/upstream/whale-widget/bubble-petpet.gif"),
-    ),
-    (
-        "bubble-money1.gif",
-        "image/gif",
-        include_bytes!("../../../assets/inject/upstream/whale-widget/bubble-money1.gif"),
-    ),
-    (
-        "rua.gif",
-        "image/gif",
-        include_bytes!("../../../assets/inject/upstream/whale-widget/rua.gif"),
-    ),
-];
-
-/// 大肥鱼的默认角色图（data URI），供管理器「Agent 桌宠」页预览。
-pub fn whale_default_image_data_uri() -> String {
-    image_data_uri("image/png", WHALE_DEFAULT_IMAGE)
-}
-
-/// 大肥鱼的内嵌素材：`{ status, image, assets: { 文件名: data URI } }`，路由 `/whale/media` 原样返回。
-pub fn whale_media() -> Value {
-    let assets: serde_json::Map<String, Value> = WHALE_MEDIA
-        .iter()
-        .map(|(name, mime, bytes)| ((*name).to_string(), json!(image_data_uri(mime, bytes))))
-        .collect();
-    json!({
-        "status": "ok",
-        "image": image_data_uri("image/png", WHALE_DEFAULT_IMAGE),
-        "assets": assets,
-    })
-}
-
 const API_QUOTA_GATE_SCRIPT: &str = include_str!("../../../assets/inject/api-quota-gate.js");
 const NATIVE_FAST_UNLOCK_SCRIPT: &str = concat!(
     include_str!("../../../assets/inject/native-fast-unlock.js"),
@@ -119,15 +13,12 @@ const NATIVE_PREDICTIONS_SCRIPT: &str =
     include_str!("../../../assets/inject/native-predictions.js");
 pub(crate) const NATIVE_THREAD_GOAL_SCRIPT: &str =
     include_str!("../../../assets/inject/native-thread-goal.js");
-const STEPWISE_SCRIPT: &str = concat!(
+const FLOATING_PANEL_SCRIPT: &str = concat!(
     "(() => {\n",
     include_str!("../../../assets/inject/floating-panel/runtime/state.js"),
     include_str!("../../../assets/inject/floating-panel/core/appearance-runtime.js"),
     include_str!("../../../assets/inject/floating-panel/runtime/dom.js"),
-    include_str!("../../../assets/inject/floating-panel/runtime/bridge-client.js"),
     include_str!("../../../assets/inject/floating-panel/runtime/answer-context.js"),
-    include_str!("../../../assets/inject/floating-panel/stepwise/suggestions.js"),
-    include_str!("../../../assets/inject/floating-panel/stepwise/generation.js"),
     include_str!("../../../assets/inject/floating-panel/runtime/lifecycle.js"),
     include_str!("../../../assets/inject/floating-panel/runtime/settings.js"),
     include_str!("../../../assets/inject/floating-panel/core/appearance.js"),
@@ -149,8 +40,8 @@ pub fn renderer_script() -> &'static str {
     RENDERER_SCRIPT
 }
 
-pub fn stepwise_script() -> &'static str {
-    STEPWISE_SCRIPT
+pub fn floating_panel_script() -> &'static str {
+    FLOATING_PANEL_SCRIPT
 }
 
 pub fn api_quota_gate_script() -> &'static str {
@@ -259,12 +150,12 @@ pub fn injection_script_with_settings(helper_port: u16, settings: &BackendSettin
     // 所以页面每次刷新它都会在根节点建立之前执行一次：DOM 增强必须等文档就绪，不能访问空的根节点。
     // 实时注入时 body 已在，包这一层等于立即执行。以前只在开了原生 Fast / 输入预测时才包（那时才发 Page.enable）。
     let renderer_runtime = renderer_after_document_ready(renderer_script());
-    let stepwise_runtime =
-        if settings.codex_app_stepwise_enabled || settings.codex_app_answer_outline_enabled {
-            stepwise_script()
-        } else {
-            ""
-        };
+    // 大纲现在直接读取 DOM，与主注入脚本一样需要等到 body 就绪。
+    let floating_panel_runtime = if settings.codex_app_answer_outline_enabled {
+        renderer_after_document_ready(floating_panel_script())
+    } else {
+        "window.__codexPlusFloatingPanel?.destroy?.();".to_owned()
+    };
     format!(
         "window.__CODEX_SESSION_DELETE_HELPER__ = {};\nwindow.__CODEX_PLUS_VERSION__ = {};\nwindow.__CODEX_PLUS_BUILD__ = {};\nwindow.__CODEX_PLUS_PASTE_FIX__ = {};\nwindow.__CODEX_PLUS_FORCE_CHINESE_LOCALE__ = {};\nwindow.__CODEX_PLUS_STATSIG_OVERRIDES__ = {};\nwindow.__CODEX_PLUS_HIDE_OFFICIAL_USAGE_ALERT__ = {};\n{}\n{}",
         serde_json::to_string(&helper_url).expect("helper URL should serialize"),
@@ -287,43 +178,17 @@ pub fn injection_script_with_settings(helper_port: u16, settings: &BackendSettin
                 native_predictions_script(),
                 json!(crate::native_predictions::runtime_settings(settings)),
             ),
-            format!("{}\n{}", NATIVE_THREAD_GOAL_SCRIPT, renderer_runtime)
+            format!(
+                "{}\nwindow.__codexStepwisePanel?.destroy?.();\n{}",
+                NATIVE_THREAD_GOAL_SCRIPT, renderer_runtime
+            )
         ),
-        stepwise_runtime,
+        floating_panel_runtime,
     )
 }
 
 pub fn paste_fix_enabled_config(settings: &BackendSettings) -> Value {
     json!({ "enabled": settings.codex_app_paste_fix })
-}
-
-fn image_data_uri(mime_type: &str, bytes: &[u8]) -> String {
-    format!(
-        "data:{mime_type};base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    )
-}
-
-pub(crate) fn image_file_data_uri(path: &Path) -> Option<String> {
-    let mime_type = image_content_type(path)?;
-    let bytes = std::fs::read(path).ok()?;
-    Some(image_data_uri(mime_type, &bytes))
-}
-
-fn image_content_type(path: &Path) -> Option<&'static str> {
-    match path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("png") => Some("image/png"),
-        Some("jpg") | Some("jpeg") => Some("image/jpeg"),
-        Some("webp") => Some("image/webp"),
-        Some("gif") => Some("image/gif"),
-        Some("bmp") => Some("image/bmp"),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -366,6 +231,18 @@ mod tests {
     }
 
     #[test]
+    fn answer_outline_waits_for_document_ready_and_unmounts_when_disabled() {
+        let mut settings = BackendSettings::default();
+        settings.codex_app_answer_outline_enabled = true;
+        let enabled = injection_script_with_settings(57321, &settings);
+        assert!(enabled.contains(&renderer_after_document_ready(floating_panel_script())));
+        settings.codex_app_answer_outline_enabled = false;
+        let disabled = injection_script_with_settings(57321, &settings);
+        assert!(!disabled.contains(floating_panel_script()));
+        assert!(disabled.contains("window.__codexPlusFloatingPanel?.destroy?.();"));
+    }
+
+    #[test]
     fn injection_does_not_project_retired_plugin_cache() {
         let script = injection_script_with_settings(57321, &BackendSettings::default());
         assert!(!script.contains("window.__CODEX_PLUS_PLUGIN_MARKETPLACES__ ="));
@@ -373,34 +250,9 @@ mod tests {
 
     #[test]
     fn pet_media_is_not_embedded_in_the_injection_script() {
-        // 桌宠与大肥鱼改成了 Agent 桌宠拓展：引擎随拓展包发布，素材经 /whale/media 取，注入脚本不再带它们。
         let script = injection_script(57321);
         assert!(!script.contains("__CODEX_PLUS_WHALE_ENGINE__"));
         assert!(!script.contains("__CODEX_PLUS_WHALE_ASSETS__"));
         assert!(!script.contains("__CODEX_PLUS_AGENT_PET_SOUNDS__"));
-    }
-
-    #[test]
-    fn whale_media_preserves_original_audio_and_animation_bytes() {
-        let media = whale_media();
-        assert_eq!(media["status"], "ok");
-        let values = &media["assets"];
-        assert_eq!(values.as_object().unwrap().len(), 10);
-        for (name, mime, expected) in WHALE_MEDIA {
-            let uri = values[*name].as_str().unwrap();
-            let prefix = format!("data:{mime};base64,");
-            let decoded = base64::engine::general_purpose::STANDARD
-                .decode(uri.strip_prefix(&prefix).unwrap())
-                .unwrap();
-            assert_eq!(&decoded, expected);
-        }
-        let image = base64::engine::general_purpose::STANDARD
-            .decode(media["image"].as_str().unwrap().strip_prefix("data:image/png;base64,").unwrap())
-            .unwrap();
-        assert_eq!(image, WHALE_DEFAULT_IMAGE);
-        // 桌宠按压音与大肥鱼内置音效是同一份原样素材。
-        let sounds = agent_pet_sounds();
-        assert_eq!(sounds["duck"]["press"], values["Ya1.mp3"]);
-        assert_eq!(sounds["fx1"]["release"], values["D2.mp3"]);
     }
 }

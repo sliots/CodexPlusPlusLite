@@ -234,6 +234,7 @@ async fn execution_content_requires_only_history_and_a_declared_route() {
             assert!(data.detail_queries.lock().unwrap().is_empty());
             if !permission.is_empty() {
                 assert_eq!(result["permission"], permission);
+                assert_eq!(result["message"], "请在「Codex++ → 本地数据权限」开启「本机用量历史」");
             }
             if !declared {
                 assert_eq!(result["reason"], "extension-route-not-declared");

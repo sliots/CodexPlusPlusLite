@@ -46,7 +46,6 @@ const gated = {
   conversationView: "conversation-view",
   pasteFix: "paste-fix",
   promptArgs: "prompt-args",
-  stepwise: "stepwise",
   answerOutline: "answer-outline",
   reportedUsageCompaction: "reported-usage-compaction",
 };
@@ -79,19 +78,14 @@ test("每个改设置项的内置拓展都登记在内置拓展清单里", () =>
   for (const id of Object.values(gated)) assert.match(catalog, new RegExp(`id: "${id}"`), id);
 });
 
-test("悬浮球的下一步建议 / 回答大纲按停用集合现查", () => {
+test("回答大纲按停用集合现查，旧版建议设置不生效", () => {
+  assert.equal(Object.hasOwn(settingsContext().codexPlusSettings(), "stepwise"), false);
   const state = read("floating-panel/runtime/state.js");
-  const sandbox = vm.createContext({ state: { settings: { enabled: true, answerOutlineEnabled: true } } });
-  vm.runInContext(["stepwiseEnabled", "outlineEnabled", "runtimeEnabled"].map((name) => {
-    const body = state.match(new RegExp(`^  function ${name}\\([^]*?^  \\}`, "m"))?.[0];
-    assert.ok(body, name);
-    return body;
-  }).join("\n"), sandbox);
-  assert.equal(sandbox.runtimeEnabled(), true);
-  sandbox.__codexPlusBuiltinInactive = new Set(["stepwise"]);
-  assert.equal(sandbox.stepwiseEnabled(), false);
+  const sandbox = vm.createContext({ state: { settings: { answerOutlineEnabled: true } } });
+  const body = state.match(/^  function outlineEnabled\([^]*?^  \}/m)?.[0];
+  assert.ok(body);
+  vm.runInContext(body, sandbox);
   assert.equal(sandbox.outlineEnabled(), true);
-  sandbox.__codexPlusBuiltinInactive = new Set(["stepwise", "answer-outline"]);
-  assert.equal(sandbox.runtimeEnabled(), false);
-
+  sandbox.__codexPlusBuiltinInactive = new Set(["answer-outline"]);
+  assert.equal(sandbox.outlineEnabled(), false);
 });

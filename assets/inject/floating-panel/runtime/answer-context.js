@@ -120,20 +120,9 @@
   }
 
   function resetContextContent() {
-    state.stepwiseEpoch += 1;
     state.latestTurnAnchor = null;
     state.lastAssistantHash = "";
     state.lastAssistantAt = 0;
-    state.currentHash = "";
-    state.prompts = [];
-    state.promptPreviewIndex = 0;
-    state.bridgeActiveKey = "";
-    state.bridgePendingHash = "";
-    state.bridgePendingRequestId = 0;
-    state.bridgePendingMode = stepwiseGenerationMode();
-    state.bridgeStatus = "idle";
-    state.bridgeError = "";
-    state.promptContext = null;
     state.outlineRefreshPromise = null;
     invalidateOutline();
   }
@@ -390,7 +379,6 @@
     if (state.root?.contains(node)) return true;
     const blockedAncestor = node.closest([
       `[${ROOT_ATTR}="true"]`,
-      `[${PAYLOAD_ATTR}="true"]`,
       "nav",
       "[role='dialog']",
       "[aria-modal='true']",
@@ -878,28 +866,4 @@
     candidates.push(...messageCandidates().filter((item) => item.role === "assistant"));
     candidates.push(...assistantBubbleCandidates());
     return latestMessageByDocumentOrder(candidates);
-  }
-
-  function findPreviousUserText(message) {
-    const snapshotUserText = normalizeText(message?.userText || "");
-    if (snapshotUserText) return shortText(snapshotUserText, 2000);
-
-    const assistantNode = message?.node || message;
-    const turn = assistantNode?.closest?.(CONVERSATION_TURN_SELECTOR);
-    const turnUserText = conversationTurn(turn)?.userText || "";
-    if (turnUserText) return shortText(turnUserText, 2000);
-
-    const candidates = messageCandidates();
-    const before = candidates.filter((item) => {
-      if (item.node === assistantNode) return false;
-      if (!(item.node instanceof Node) || !(assistantNode instanceof Node)) return false;
-      return Boolean(item.node.compareDocumentPosition(assistantNode) & Node.DOCUMENT_POSITION_FOLLOWING);
-    });
-
-    for (let cursor = before.length - 1; cursor >= 0; cursor -= 1) {
-      const item = before[cursor];
-      if (item.role === "user") return shortText(item.text, 2000);
-      if (/^(user|you)\b/i.test(item.text)) return shortText(item.text, 2000);
-    }
-    return "";
   }

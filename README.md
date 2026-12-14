@@ -4,6 +4,8 @@
 
 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的精简分支，仅接入 **Codex**。移除了广告、皮肤、应用自更新、远程控制等功能。[完整差异](docs/LITE.md#运行范围)
 
+当前 `codex/lite` 分支默认展开「Agent → Codex」。在管理器的「万物皆拓展 → 本地」管理拓展，注入后的 Codex 侧栏不再显示「拓展」。这些改动尚未包含在下方的 v2.9.12 安装包中。
+
 功能和使用方法见上游的[功能一览](https://github.com/BigPizzaV3/CodexPlusPlus#功能一览)、[快速上手](https://github.com/BigPizzaV3/CodexPlusPlus#快速上手)和[常见问题](https://github.com/BigPizzaV3/CodexPlusPlus#常见问题)。
 
 ## 安装

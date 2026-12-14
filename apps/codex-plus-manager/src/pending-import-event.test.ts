@@ -5,7 +5,7 @@ import { readAppSource } from "./app-source.test-helper.ts";
 
 const read = async (path: string) => (await readFile(new URL(path, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
 
-it("网页导入 / 一键换肤待确认项靠事件和窗口唤起读取，不再定时轮询磁盘", async () => {
+it("供应商导入待确认项靠事件和窗口唤起读取，不再定时轮询磁盘", async () => {
   const app = readAppSource();
   const lib = await read("../src-tauri/src/lib.rs");
   // 前后端事件名一致。
@@ -17,7 +17,8 @@ it("网页导入 / 一键换肤待确认项靠事件和窗口唤起读取，不�
   assert.match(app, /listen\(PENDING_IMPORT_CHANGED_EVENT,/);
   // 窗口唤起 / 获得焦点（后端发导航事件）时也读一次。
   const navigationListener = app.slice(app.indexOf("void listen(MANAGER_NAVIGATION_EVENT"));
-  assert.match(navigationListener.slice(0, 400), /refreshPendingProviderImport\(true\);\n\s*void refreshPendingExtensionInstall\(\);/);
+  assert.match(navigationListener.slice(0, 400), /refreshPendingProviderImport\(true\);/);
+  assert.doesNotMatch(app, /refreshPendingExtensionInstall/);
   // 旧的 1.2 秒轮询已删除。
   assert.doesNotMatch(app, /\}, 1200\);/);
 });

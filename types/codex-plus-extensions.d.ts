@@ -32,16 +32,7 @@ type CodexPlusExtensionRoute =
   | "/backend/status"
   | "/settings/public"
   | "/provider-prices/public"
-  | "/model-catalog/public"
-  | "/agent-pet/catalog"
-  | "/agent-pet/image"
-  | "/agent-pet/sound"
-  | "/agent-pet/import-sound"
-  | "/whale/media"
-  | "/whale/full"
-  | "/whale/history"
-  | "/whale/session"
-  | "/image-overlay/image";
+  | "/model-catalog/public";
 
 /** 每百万 Token 的网关配置价；0 可能是未填写，也可能是免费。 */
 interface CodexPlusProviderPrice {
@@ -860,7 +851,7 @@ interface CodexPlusManagerPanelApi {
   data(name: "requestFlow" | "requestLogs" | "gatewayUsage" | "localSessions", params?: Record<string, unknown>): Promise<unknown>;
   /** 跳到管理器的另一个页面：路由 id（如 "hub"），或 "ext:<拓展 key>" 打开另一个拓展页面。 */
   navigate(target: string): Promise<null>;
-  /** 调本拓展清单 `permissions.routes` 声明过、且开放给拓展页面的 Codex++ 数据路由（目前是 `/agent-pet/*`）。 */
+  /** 仅供在白名单内的管理器数据路由调用。Lite 暂未开放此类路由。 */
   call<T = unknown>(route: string, payload?: Record<string, unknown>): Promise<T>;
 }
 

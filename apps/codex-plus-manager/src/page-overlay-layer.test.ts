@@ -14,16 +14,16 @@ test("all built-in and extension pages mount into one native workspace content l
     return mountCodexPlusPage;
   `)({ querySelector: () => parent }, () => {}, () => observed++);
   const overlay = { dataset: {} as Record<string, string>, parentElement: null, getAttribute: () => null, style: { removeProperty() {} } };
-  mount(overlay, "tasks");
+  mount(overlay, "provider");
   assert.equal(overlay.parentElement, parent);
   assert.equal(overlay.dataset.codexPlusWorkspacePage, "true");
-  assert.equal(overlay.dataset.codexPlusRoute, "tasks");
+  assert.equal(overlay.dataset.codexPlusRoute, "provider");
   assert.equal(observed, 1);
   for (const name of ["openCodexPlusModal", "openCodexPlusProviderPage",
-    "openCodexPlusTaskBoardPage", "openCodexPlusModalForExtension"]) {
+    "openCodexPlusModalForExtension"]) {
     assert.match(extract(name), /mountCodexPlusPage\(overlay,/);
   }
-  assert.doesNotMatch(extract("syncCodexPlusPageRoute"), /case "(?:sponsor|remote|weixin)"/);
+  assert.doesNotMatch(extract("syncCodexPlusPageRoute"), /case "(?:sponsor|remote|weixin|tasks|extensions)"/);
   assert.match(source, /\.\$\{codexPlusPageClass\}\s*\{[^}]*z-index: 2147482000;/);
   assert.match(source, /\.\$\{codexPlusPageClass\}\[data-codex-plus-workspace-page\]\s*\{[^}]*z-index: 1;/);
   assert.match(source, /:not\(\[data-codex-plus-workspace-page\]\)\) \.codex-plus-rail-peek \{\s*z-index: 2147482003;/);
@@ -39,7 +39,7 @@ test("native selection styling includes Explore without suppressing registered r
 
 test("rebuilding the app rail restores the mounted page selection after all entries are installed", () => {
   const calls: unknown[][] = [];
-  let entry: string | null = "tasks";
+  let entry: string | null = "provider";
   let selected = false;
   const install = new Function("document", "entry", "calls", `
     const codexPlusRailPluginMarketId = "rail-plugins";
@@ -61,7 +61,7 @@ test("rebuilding the app rail restores the mounted page selection after all entr
     },
   }, () => entry, calls);
   install();
-  assert.deepEqual(calls.splice(0), [["refresh"], [true, "tasks"]]);
+  assert.deepEqual(calls.splice(0), [["refresh"], [true, "provider"]]);
   entry = "ext:third-party";
   install();
   assert.deepEqual(calls.splice(0), [["refresh"], ["extension", "third-party"]]);

@@ -7,7 +7,6 @@
     scan,
     start,
     destroy,
-    loadSettings,
     syncSettings,
     setOpen,
     setMaterial: writeMaterial,

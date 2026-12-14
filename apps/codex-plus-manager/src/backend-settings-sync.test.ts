@@ -189,7 +189,7 @@ test("backend heartbeat checks immediately, then at five-second intervals", () =
     checkBackendStatus: () => { checks++; },
   });
   vm.runInContext(source.slice(source.indexOf("  function scheduleBackendHeartbeat("),
-    source.indexOf("  function userScriptStatusLabel(")) + "\nscheduleBackendHeartbeat(); scheduleBackendHeartbeat();", context);
+    source.indexOf("  function renderCodexPlusPageNavItems(")) + "\nscheduleBackendHeartbeat(); scheduleBackendHeartbeat();", context);
   assert.equal(checks, 1);
   assert.equal(intervals.length, 1);
   assert.equal(intervals[0].delay, 5000);

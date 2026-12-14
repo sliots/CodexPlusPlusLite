@@ -1,17 +1,6 @@
 name: Image overlay regressions
 
 on:
-  pull_request:
-    paths:
-      - 'assets/extensions/image-overlay/**'
-      - 'scripts/*image*'
-      - '.github/workflows/image-overlay-regressions.yml'
-  push:
-    branches: ["**"]
-    paths:
-      - 'assets/extensions/image-overlay/**'
-      - 'scripts/*image*'
-      - '.github/workflows/image-overlay-regressions.yml'
   workflow_dispatch:
 
 permissions:
@@ -19,7 +8,8 @@ permissions:
 
 jobs:
   image-overlay-regressions:
-    if: github.event_name != 'push' || (!github.event.deleted && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    # Lite 不分发背景图拓展，仅保留上游的测试步骤供合并时参考。
+    if: github.repository == 'BigPizzaV3/CodexPlusPlus'
     name: Image overlay regressions
     runs-on: windows-latest
     timeout-minutes: 15

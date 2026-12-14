@@ -437,7 +437,7 @@
   }
 
   function applyMorphShell(shell, geometry) {
-    [state.glass, state.rim, state.displacementTexture, state.completionBeam].forEach((surface) => {
+    [state.glass, state.rim, state.displacementTexture].forEach((surface) => {
       if (!surface) return;
       surface.style.left = `${shell.left}px`;
       surface.style.top = `${shell.top}px`;
@@ -563,7 +563,6 @@
     resetEyePointer();
     const target = Boolean(expanded);
     if (target === state.open) return;
-    clearCompletionBeam();
     renderFloat({ preserveMorph: true });
     startMorph(target, focusTarget);
   }

@@ -4,6 +4,8 @@
 
 Lite is a **Codex-only** fork of [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus). It removes ads, skins, in-app updates, remote control and other integrations. [Full list of differences (Chinese)](docs/LITE.md#运行范围)
 
+On the current `codex/lite` branch, the manager expands **Agent → Codex** by default. Manage local extensions under **Everything is an extension → Local** in the manager. The injected Codex sidebar no longer shows an Extensions button. These changes are pending release and are not included in v2.9.12.
+
 See the upstream [features](https://github.com/BigPizzaV3/CodexPlusPlus/blob/main/README_EN.md#current-features), [quick start](https://github.com/BigPizzaV3/CodexPlusPlus/blob/main/README_EN.md#quick-start) and [FAQ](https://github.com/BigPizzaV3/CodexPlusPlus/blob/main/README_EN.md#faq).
 
 ## Installation

@@ -1,15 +1,6 @@
   /**
-   * Codex++ 设置页里「语音输入」「下一步建议」两个内置拓展的服务配置：地址、模型、Key、超时等。
-   * 以前只在管理器的增强页里能改；现在管理器只留增强总开关，这些都只在这里改。
-   *
-   * 分工：
-   *   - 值存在 Codex++ 后端设置，经 /settings/set 合并写入（dictation 是嵌套对象，只发这次改的字段）。
-   *   - Key 不回页面（/settings/get 只给 dictation.apiKeyConfigured / codexAppStepwiseApiKeyConfigured）：
-   *     输入框留空表示不改，填了失焦才写；「清除」写空串。
-   *   - 本地模型下载、全局热键经 /dictation/local-model/*、/dictation/global-hotkey* 走管理器，
-   *     下一步建议的「测试连接」走 /stepwise/test。这些路由都不在拓展白名单里。
-   *   - 两节由 renderCodexPlusSettingsCatalogSections 跟着清单分组一起生成（带 data-codex-plus-settings-catalog），
-   *     清单刷新时一起重建；下载进度、热键、测试结果这些页面状态放在 codexPlusServiceSettingsState。
+   * 语音输入服务配置。密钥只写入后端，页面仅读取是否已配置。
+   * 本地模型和热键通过专用路由管理，下载进度和热键状态跟随当前页面。
    *
    * 「会话」分组后面接「会话维护」：从管理器「会话 → 修复与维护」复制过来的手动操作（自动修复的开关在清单里，两边共用）。
    *   - 修复会话索引走 /session-index/repair，最近一次报告读 /session-index/report；两条都不在拓展白名单里。
@@ -25,9 +16,6 @@
     hotkeyBusy: false,
     hotkeyMessage: "",
     hotkeyFailed: false,
-    stepwiseTestBusy: false,
-    stepwiseTestMessage: "",
-    stepwiseTestFailed: false,
     nativeBrowser: null,
     nativeBrowserBusy: false,
     // 会话维护：report 为 undefined 表示还没读，null 表示读过但从没修过。
@@ -55,14 +43,6 @@
     ["custom", "自定义"],
   ];
   const codexPlusDictationLocalModelBytes = 239549735;
-
-  // 数值字段的取值范围与后端 clamp 一致。
-  const codexPlusStepwiseNumberFields = {
-    codexAppStepwiseMaxItems: { min: 0, max: 6, step: 1 },
-    codexAppStepwiseTimeoutMs: { min: 1000, max: 60000, step: 500 },
-    codexAppStepwiseMaxInputChars: { min: 1000, max: 24000, step: 500 },
-    codexAppStepwiseMaxOutputTokens: { min: 100, max: 4000, step: 50 },
-  };
 
   function codexPlusDictationSettings() {
     const value = codexPlusBackendSettings?.dictation;
@@ -223,10 +203,6 @@
       applyCodexPlusDictationPreset(value);
       return;
     }
-    const stepwiseKey = trigger.getAttribute("data-codex-plus-stepwise-select");
-    if (stepwiseKey) {
-      void writeCodexPlusServiceSettings({ [stepwiseKey]: value }, { [stepwiseKey]: value }, "");
-    }
   }
 
   /** Key 输入框：不回显，只显示「已配置」；已配置时给「清除」。 */
@@ -302,42 +278,6 @@
     return `
             <section class="codex-plus-settings-section" aria-label="语音输入服务" data-codex-plus-settings-catalog="section" data-codex-plus-service-section="dictation">
               <h2 class="codex-plus-settings-section-title">语音输入服务</h2>
-              <div class="codex-plus-settings-card">${rows.join("")}</div>
-            </section>`;
-  }
-
-  function renderCodexPlusStepwiseServiceSection() {
-    const state = codexPlusServiceSettingsState;
-    const settings = codexPlusBackendSettings || {};
-    const field = (key, title, description, options = {}) => renderCodexPlusServiceRow(title, description,
-      renderCodexPlusServiceInput("stepwise", key, settings[key] ?? "", { label: title, ...options }));
-    const number = (key, title) => field(key, title, "", { type: "number", range: codexPlusStepwiseNumberFields[key] });
-    const rows = [
-      field("codexAppStepwiseBaseUrl", "Base URL", "生成建议与大纲用的模型服务地址，与代码模型的供应商分开。", { placeholder: "https://api.example.com/v1" }),
-      field("codexAppStepwiseModel", "模型", "", { placeholder: "例如 gpt-5.4-mini" }),
-      renderCodexPlusServiceRow("API Key", "", renderCodexPlusServiceSecret("stepwise", "codexAppStepwiseApiKey", settings.codexAppStepwiseApiKeyConfigured === true, "下一步建议 API Key")),
-      renderCodexPlusServiceRow("协议", "", renderCodexPlusServiceSelect('data-codex-plus-stepwise-select="codexAppStepwiseProtocol"', settings.codexAppStepwiseProtocol || "auto", [
-        ["auto", "自动兼容"],
-        ["chat_completions", "Chat Completions"],
-        ["responses", "Responses API"],
-        ["anthropic_messages", "Anthropic Messages"],
-      ], "协议")),
-      renderCodexPlusServiceRow("生成方式", "", renderCodexPlusServiceSelect('data-codex-plus-stepwise-select="codexAppStepwiseGenerationMode"', settings.codexAppStepwiseGenerationMode || "auto", [
-        ["auto", "自动生成"],
-        ["manual", "手动刷新"],
-      ], "生成方式")),
-      field("codexAppStepwiseApiKeyEnv", "API Key 环境变量", ""),
-      number("codexAppStepwiseMaxItems", "最多建议数"),
-      number("codexAppStepwiseTimeoutMs", "超时（毫秒）"),
-      number("codexAppStepwiseMaxInputChars", "最大输入字符"),
-      number("codexAppStepwiseMaxOutputTokens", "最大输出 tokens"),
-      renderCodexPlusServiceRow("测试连接", "用已保存的配置请求一次建议。",
-        renderCodexPlusServiceStatus(state.stepwiseTestMessage, state.stepwiseTestFailed, 'data-codex-plus-stepwise-test-status="true"')
-          + `<button type="button" class="codex-plus-action-button" data-codex-plus-stepwise-test="true"${state.stepwiseTestBusy ? " disabled" : ""}>${state.stepwiseTestBusy ? "正在测试…" : "测试连接"}</button>`),
-    ];
-    return `
-            <section class="codex-plus-settings-section" aria-label="下一步建议服务" data-codex-plus-settings-catalog="section" data-codex-plus-service-section="stepwise">
-              <h2 class="codex-plus-settings-section-title">下一步建议服务</h2>
               <div class="codex-plus-settings-card">${rows.join("")}</div>
             </section>`;
   }
@@ -546,7 +486,6 @@
       codexPlusEnsureServiceSettingsLoaded();
       return renderCodexPlusDictationServiceSection();
     }
-    if (groupId === "stepwise") return renderCodexPlusStepwiseServiceSection();
     if (groupId === "chat") {
       // 渲染完再读报告：读完要按 data-codex-plus-service-section 找到这一节重画。
       setTimeout(codexPlusEnsureSessionIndexReportLoaded, 0);
@@ -568,7 +507,8 @@
     const render = section === "dictation" ? renderCodexPlusDictationServiceSection
       : section === "native-browser" ? renderCodexPlusNativeBrowserStatusSection
         : section === "session-maintenance" ? renderCodexPlusSessionMaintenanceSection
-          : renderCodexPlusStepwiseServiceSection;
+          : null;
+    if (!render) return;
     document.querySelectorAll(`[data-codex-plus-service-section="${section}"]`).forEach((node) => {
       const active = document.activeElement && node.contains(document.activeElement) ? document.activeElement : null;
       const focusAttr = active ? [...active.attributes].find((attr) => attr.name.startsWith("data-codex-plus-")) : null;
@@ -742,27 +682,6 @@
     void refreshCodexPlusLocalModelStatus();
   }
 
-  async function testCodexPlusStepwiseConnection() {
-    const state = codexPlusServiceSettingsState;
-    if (state.stepwiseTestBusy) return;
-    state.stepwiseTestBusy = true;
-    state.stepwiseTestMessage = "";
-    refreshCodexPlusServiceSection("stepwise");
-    try {
-      const result = await postJson("/stepwise/test", {});
-      const count = Array.isArray(result?.items) ? result.items.length : 0;
-      const error = result?.status === "failed" ? result.message || "测试失败" : result?.error || "";
-      state.stepwiseTestFailed = !!error;
-      state.stepwiseTestMessage = error || (result?.disabled ? "功能已关闭" : `连接正常 · ${count} 条建议`);
-    } catch (error) {
-      state.stepwiseTestFailed = true;
-      state.stepwiseTestMessage = error?.message || "测试失败";
-    } finally {
-      state.stepwiseTestBusy = false;
-      refreshCodexPlusServiceSection("stepwise");
-    }
-  }
-
   /** 设置页 change 事件：输入框失焦 / 回车、下拉选择。处理了返回 true。 */
   function handleCodexPlusServiceSettingsChange(target) {
     const dictationField = target?.closest?.("[data-codex-plus-dictation-field]");
@@ -783,33 +702,13 @@
       applyCodexPlusDictationPreset(presetSelect.dataset?.value ?? presetSelect.value);
       return true;
     }
-    const secret = target?.closest?.("[data-codex-plus-dictation-secret], [data-codex-plus-stepwise-secret]");
+    const secret = target?.closest?.("[data-codex-plus-dictation-secret]");
     if (secret) {
       const value = secret.value.trim();
       // 留空表示不改。
       if (!value) return true;
       secret.value = "";
-      if (secret.hasAttribute("data-codex-plus-dictation-secret")) void setCodexPlusDictationFields({ apiKey: value }, true);
-      else void writeCodexPlusServiceSettings({ codexAppStepwiseApiKeyConfigured: true }, { codexAppStepwiseApiKey: value }, "stepwise");
-      return true;
-    }
-    const stepwiseField = target?.closest?.("[data-codex-plus-stepwise-field]");
-    if (stepwiseField) {
-      const key = stepwiseField.getAttribute("data-codex-plus-stepwise-field");
-      const range = codexPlusStepwiseNumberFields[key];
-      let value = stepwiseField.value.trim();
-      if (range) {
-        value = clampCodexPlusServiceNumber(value, range, Number(codexPlusBackendSettings[key]) || range.min);
-        stepwiseField.value = String(value);
-      }
-      void writeCodexPlusServiceSettings({ [key]: value }, { [key]: value }, "");
-      return true;
-    }
-    const stepwiseSelect = target?.closest?.("[data-codex-plus-stepwise-select]");
-    if (stepwiseSelect) {
-      const key = stepwiseSelect.getAttribute("data-codex-plus-stepwise-select");
-      const value = stepwiseSelect.dataset?.value ?? stepwiseSelect.value;
-      void writeCodexPlusServiceSettings({ [key]: value }, { [key]: value }, "");
+      void setCodexPlusDictationFields({ apiKey: value }, true);
       return true;
     }
     return !!target?.closest?.("[data-codex-plus-dictation-hotkey]");
@@ -844,10 +743,6 @@
       void refreshCodexPlusNativeBrowserStatus();
       return true;
     }
-    if (target?.closest?.("[data-codex-plus-stepwise-test]")) {
-      void testCodexPlusStepwiseConnection();
-      return true;
-    }
     if (target?.closest?.("[data-codex-plus-session-repair]")) {
       void repairCodexPlusSessionIndex();
       return true;
@@ -856,41 +751,17 @@
       void openCodexPlusSessionsInManager();
       return true;
     }
-    const clear = target?.closest?.("[data-codex-plus-dictation-secret-clear], [data-codex-plus-stepwise-secret-clear]");
+    const clear = target?.closest?.("[data-codex-plus-dictation-secret-clear]");
     if (clear) {
-      const dictation = clear.hasAttribute("data-codex-plus-dictation-secret-clear");
       void Promise.resolve(codexPlusAsk({
         title: "清除 API Key",
-        message: dictation ? "清除后语音输入改用环境变量里的 Key（如果设置了）。" : "清除后下一步建议改用环境变量里的 Key（如果设置了）。",
+        message: "清除后语音输入改用环境变量里的 Key（如果设置了）。",
         options: [{ value: "clear", label: "清除" }],
       })).then((answer) => {
         if (answer?.value !== "clear") return;
-        if (dictation) void setCodexPlusDictationFields({ apiKey: "" }, true);
-        else void writeCodexPlusServiceSettings({ codexAppStepwiseApiKeyConfigured: false }, { codexAppStepwiseApiKey: "" }, "stepwise");
+        void setCodexPlusDictationFields({ apiKey: "" }, true);
       });
       return true;
     }
     return false;
   }
-
-  /**
-   * 打开 Codex++ 设置页并滚到某一节（悬浮球的「配置」用它，不再打开管理器）。
-   * 清单可能还在读，节要等它渲染出来，所以短时间内重试几次。
-   */
-  function openCodexPlusServiceSettings(section) {
-    openCodexPlusPage();
-    let attempts = 0;
-    const scrollWhenReady = () => {
-      const node = document.querySelector(`[data-codex-plus-service-section="${section}"]`);
-      if (node) {
-        // 设置页按分组分页：先切到这一节所在的分组，再滚过去。
-        const group = node.closest("[data-codex-plus-settings-group]")?.getAttribute("data-codex-plus-settings-group");
-        if (group && typeof selectCodexPlusSettingsGroup === "function") selectCodexPlusSettingsGroup(group);
-        node.scrollIntoView({ block: "start" });
-        return;
-      }
-      if (++attempts < 25) setTimeout(scrollWhenReady, 120);
-    };
-    setTimeout(scrollWhenReady, 0);
-  }
-  window.__codexPlusOpenServiceSettings = openCodexPlusServiceSettings;

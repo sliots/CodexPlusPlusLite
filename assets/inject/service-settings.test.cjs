@@ -1,4 +1,4 @@
-// Codex++ 设置页「语音输入服务」「下一步建议服务」「原生浏览器状态」三节（46-service-settings.js）的行为测试：
+// 46-service-settings.js 的语音输入服务和原生浏览器状态行为测试。
 // Key 不回页面、只发改了的字段、数值按后端范围收口、写失败回滚、原生浏览器状态只读。
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -64,9 +64,8 @@ async function runServiceSettingsTests() {
     assert.doesNotMatch(dictation, /<select\b/);
     assert.match(dictation, /data-codex-plus-dictation-secret-clear="apiKey"/);
     assert.doesNotMatch(dictation, /配置不完整/);
-    const stepwise = context.renderCodexPlusStepwiseServiceSection();
-    assert.match(stepwise, /data-codex-plus-stepwise-secret="codexAppStepwiseApiKey" type="password" value="" placeholder="未配置"/);
-    assert.doesNotMatch(stepwise, /data-codex-plus-stepwise-secret-clear/);
+    assert.equal(context.renderCodexPlusStepwiseServiceSection, undefined);
+    assert.equal(context.renderCodexPlusServiceSettingsAfterGroup("stepwise"), "");
     // 非 Windows 不显示原生浏览器状态；其他分组后面不接东西。
     assert.equal(context.renderCodexPlusServiceSettingsAfterGroup("plugins"), "");
     assert.equal(context.renderCodexPlusServiceSettingsAfterGroup("pet"), "");
@@ -88,7 +87,7 @@ async function runServiceSettingsTests() {
     assert.equal("apiKey" in h.settings().dictation, false, "本地副本不留 Key");
   }
 
-  // 3. 普通字段只发这一项（不带 enabled），下一步建议的 Key 写进自己的字段。
+  // 3. 普通字段只发改动项，旧版建议密钥输入无效。
   {
     const h = harness({ settings: { dictation: { enabled: false, provider: "api", model: "old" } } });
     h.context.handleCodexPlusServiceSettingsChange(field("data-codex-plus-dictation-field", "model", " whisper-1 "));
@@ -96,33 +95,27 @@ async function runServiceSettingsTests() {
     await flush();
     assert.deepEqual(h.posts, [
       ["/settings/set", { dictation: { model: "whisper-1" } }],
-      ["/settings/set", { codexAppStepwiseApiKey: "sk-step" }],
     ]);
-    assert.equal(h.settings().codexAppStepwiseApiKeyConfigured, true);
     assert.equal(h.settings().codexAppStepwiseApiKey, undefined);
     assert.equal(h.settings().dictation.enabled, false);
   }
 
   // 4. 数值按后端范围收口，输入框也改成收口后的值。
   {
-    const h = harness({ settings: { codexAppStepwiseMaxItems: 3, dictation: { timeoutSeconds: 120 } } });
-    const items = field("data-codex-plus-stepwise-field", "codexAppStepwiseMaxItems", "99");
+    const h = harness({ settings: { dictation: { timeoutSeconds: 120 } } });
     const timeout = field("data-codex-plus-dictation-field", "timeoutSeconds", "0");
-    h.context.handleCodexPlusServiceSettingsChange(items);
     h.context.handleCodexPlusServiceSettingsChange(timeout);
     await flush();
-    assert.equal(items.value, "6");
     assert.equal(timeout.value, "1");
     assert.deepEqual(h.posts, [
-      ["/settings/set", { codexAppStepwiseMaxItems: 6 }],
       ["/settings/set", { dictation: { timeoutSeconds: 1 } }],
     ]);
   }
 
   // 5. 写失败：提示原因并重新读后端设置，页面回到真实值。
   {
-    const h = harness({ settings: { codexAppStepwiseModel: "a" }, respond: () => ({ status: "failed", message: "设置已被其他窗口修改" }) });
-    h.context.handleCodexPlusServiceSettingsChange(field("data-codex-plus-stepwise-field", "codexAppStepwiseModel", "b"));
+    const h = harness({ settings: { dictation: { model: "a" } }, respond: () => ({ status: "failed", message: "设置已被其他窗口修改" }) });
+    h.context.handleCodexPlusServiceSettingsChange(field("data-codex-plus-dictation-field", "model", "b"));
     await flush();
     await flush();
     assert.deepEqual(h.toasts, ["保存失败：设置已被其他窗口修改"]);
@@ -173,13 +166,12 @@ async function runServiceSettingsTests() {
     assert.match(failed.context.renderCodexPlusNativeBrowserStatusSection(), /浏览器状态检测失败/);
   }
 
-  // 8. 下一步建议「测试连接」只读已保存的配置，按结果显示。
+  // 8. 旧页面残留的测试连接按钮不能再发请求。
   {
     const h = harness({ respond: () => ({ status: "ok", items: [{ text: "a" }, { text: "b" }] }) });
     h.context.handleCodexPlusServiceSettingsClick({ closest: (selector) => (selector === "[data-codex-plus-stepwise-test]" ? {} : null) });
     await flush();
-    assert.deepEqual(h.posts, [["/stepwise/test", {}]]);
-    assert.match(h.context.renderCodexPlusStepwiseServiceSection(), /连接正常 · 2 条建议/);
+    assert.deepEqual(h.posts, []);
   }
 
   // 9. 预设按地址认出来；SenseVoice 认 provider；其余地址算自定义。
