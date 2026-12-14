@@ -1,31 +1,66 @@
-# Lite 分支维护
+# CodexPlusPlus Lite 使用与维护指南
 
-`codex/lite` 保留 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的提交历史。`origin` 指向本仓库，`upstream` 指向原项目。Lite 独立维护发布版本号。维护者合并上游源码并重新构建，应用自身不检查、下载或安装新版本。
+**使用**　[功能范围](#运行范围) · [安装与校验](#安装) · [Scoop](#scoop) · [版本切换](#版本切换)
 
-## 版本切换
+**维护**　[本地构建](#windows-本地构建) · [启动验收](#本地启动验收) · [同步上游](#跟进上游) · [GitHub Actions](#github-actions) · [发版](#发布-lite)
 
-[Lite v2.9.12](https://github.com/sliots/CodexPlusPlusLite/releases/tag/v2.9.12) 的版本号与上游正式版对齐，保留了 Lite 后续合入的修复。本版只发布 Windows x64 安装程序和免安装 ZIP，没有 macOS DMG。首次安装请看 [README](../README.md#安装)。
+## 运行范围
 
-**从 Lite v2.9.13 切换到 v2.9.12** 时，先备份配置并从托盘退出管理器。常规更新可能会跳过较低的版本号。
+Lite 是 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的精简分支，只接入 **Codex**，仍支持第三方模型和订阅账号。
 
-| 原安装方式 | 切换方法 |
+| 范围 | 功能 |
 | --- | --- |
-| Windows x64 安装版 | 运行 [v2.9.12 安装程序](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/CodexPlusPlus-2.9.12-windows-x64-setup.exe)，选择原安装目录。 |
-| 免安装 ZIP | 将 [v2.9.12 ZIP](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/CodexPlusPlus-2.9.12-windows-x64.zip) 解压到新目录，运行其中的 `codex-plus-plus.exe`。 |
-| 按 README 通过 Scoop 安装 | 先确认[在线清单](https://raw.githubusercontent.com/sliots/CodexPlusPlusLite/HEAD/bucket/codexplusplus-lite.json)中的 `version` 为 `2.9.12`，再运行 `scoop update --force codexplusplus-lite`。该命令使用清单当前版本。 |
+| 保留 | 供应商切换与测试、模型上下文窗口、本地网关、会话与用量管理、MCP、Skills、拓展、断线恢复、浅色与深色模式。 |
+| 移除 | 广告与赞助、皮肤、Agent 协作、应用自更新、多开、远程控制、微信、配置体检、「桌宠与活动」、Claude 和其他 Agent 接入。 |
 
-手动下载后，在下载目录打开 PowerShell，运行下面的命令。将输出的 `Hash` 与 [SHA256SUMS.txt](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/SHA256SUMS.txt) 中同名文件的摘要核对，确认一致后再安装或解压。
+插件和 Skills 仍可单独更新。Lite 只加载 Codex 的活动绑定，保留其他客户端已有的配置与路由组。历史用量按 Codex 过滤，跳过无法区分客户端的小时汇总。
+
+### 开发分支
+
+以下改动已合入 `codex/lite`，尚未包含在[当前正式版](#安装)中。详见[未发布记录](../CHANGELOG.md#未发布)。
+
+- **管理器**　默认展开「Agent → Codex」，「设置」保留独立入口。
+- **本地拓展**　「万物皆拓展」仅保留「本地」，移除市场、我发布的、导入 dsh 插件和对话造拓展。停止分发和加载自带的 `agent-pet`、`image-overlay`、`typing-effects`，保留用户拓展。
+- **Codex 客户端**　侧栏移除「拓展」和「任务面板」，「工具与关于」移除 Discord 和 Telegram。移除「下一步建议」，本地数据权限和 Hooks 归入「功能」。保留原生插件、回答大纲和提示词增强。
+
+## 安装
+
+**[Lite v2.9.12](https://github.com/sliots/CodexPlusPlusLite/releases/tag/v2.9.12) · Windows x64** · [安装版 EXE](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/CodexPlusPlus-2.9.12-windows-x64-setup.exe) · [免安装 ZIP](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/CodexPlusPlus-2.9.12-windows-x64.zip) · [SHA-256 校验清单](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/SHA256SUMS.txt)
+
+从原版或其他版本迁移时，先看[版本切换](#版本切换)。下载 EXE 或 ZIP 后，在下载目录打开 PowerShell，运行以下命令，将输出的 `Hash` 与校验清单中同名文件的摘要对照。
 
 ```powershell
-Get-ChildItem -File -Filter 'CodexPlusPlus-2.9.12-windows-x64*' |
+Get-ChildItem -File -Filter 'CodexPlusPlus-*-windows-x64*' |
     Get-FileHash -Algorithm SHA256 | Format-List Path, Hash
 ```
 
-启动管理器后，打开「设置 → 关于」，确认 `Codex++` 旁的版本号为 `2.9.12`。下方的「Codex 版本」显示的是客户端版本。
+校验一致后运行安装程序，或解压 ZIP 后运行 `codex-plus-plus.exe`。管理器版本显示在「设置 → 关于」的 `Codex++` 旁。
+
+### Scoop
+
+使用 [Scoop](https://scoop.sh/) 安装时，[清单](../bucket/codexplusplus-lite.json)随仓库默认分支更新。
+
+```powershell
+scoop install https://raw.githubusercontent.com/sliots/CodexPlusPlusLite/HEAD/bucket/codexplusplus-lite.json
+```
+
+从开始菜单打开 **Codex++ Lite**，或运行 `codexplusplus-lite`。更新或卸载前先从托盘退出管理器。
+
+- `scoop update codexplusplus-lite` 更新应用，保留网关配置。
+- `scoop uninstall codexplusplus-lite` 卸载应用，执行与 Windows 安装版相同的清理程序。
+
+### 版本切换
+
+切换前先备份配置。
+
+- **从原版迁移**　Lite 与原版共用默认配置目录。请在原版中断开其他已接管的客户端，再从托盘退出。Lite 不会自动恢复它们的配置。
+- **切换到较低版本**　先从托盘退出管理器。安装版可选择原安装目录，ZIP 请解压到新目录。Scoop 用户先确认[在线清单](https://raw.githubusercontent.com/sliots/CodexPlusPlusLite/HEAD/bucket/codexplusplus-lite.json)的 `version` 是目标版本，再运行 `scoop update --force codexplusplus-lite`。
 
 ## Windows 本地构建
 
-使用 [Node.js LTS](https://nodejs.org/en/about/previous-releases)、[Rust stable MSVC](https://rust-lang.org/tools/install/) 和 [Tauri 2 的 Windows 构建环境](https://v2.tauri.app/start/prerequisites/)。本地启动脚本使用 PowerShell 7.4 或更新版本。在仓库根目录执行以下命令。
+准备 [Node.js 24 LTS](https://nodejs.org/en/about/previous-releases)、[Rust stable MSVC](https://rust-lang.org/tools/install/)、[Tauri 2 Windows 依赖](https://v2.tauri.app/start/prerequisites/) 和 PowerShell 7.4 或更新版本。切到 `codex/lite` 分支，在仓库根目录执行。
+
+### 测试与构建
 
 ```powershell
 git switch codex/lite
@@ -35,116 +70,109 @@ node scripts/assemble-inject-i18n.mjs --check
 node scripts/assemble-renderer-inject.mjs --check
 node scripts/assemble-native-browser-inspector.mjs --check
 node --test 'assets/inject/*.test.cjs' scripts/tests/check-native-fast.test.cjs
+node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs scripts/tests/prepare-sherpa-cache.test.cjs
 npm --prefix apps/codex-plus-manager run check
 npm --prefix apps/codex-plus-manager test
 npm --prefix apps/codex-plus-manager run vite:build
+```
+
+先生成前端 `dist` 再编译 Tauri。Rust 测试使用串行模式，避免进程环境变量相互干扰。
+
+```powershell
 cargo test --workspace --locked --no-fail-fast -- --test-threads=1
 cargo build --locked --release -p codex-plus-manager --bin codex-plus-plus
 node scripts/check-lite-build.mjs
 ./scripts/relaunch-lite.ps1 -SkipBuild
 ```
 
-Tauri 编译时需要前端 `dist` 目录。Rust 测试使用串行模式，避免依赖进程级环境变量的测试相互影响。修改代码后，`./scripts/relaunch-lite.ps1` 可以重新构建并打开本地实例。已有实例运行时先从托盘退出。
-
-`node scripts/check-lite-build.mjs` 会检查 Cargo 生成的模块清单、前端文件名和程序内嵌的注入脚本，并查找已下线的命令和入口。合并上游后，用它检查实际构建出的程序。使用自定义目标平台时，可在命令末尾传入含 `codex-plus-plus.d` 和可执行文件的目录。
-
-`./scripts/relaunch-lite.ps1` 把程序放在 `dist/local-build/codex-plus-plus.exe`，把管理器设置和 WebView 数据分别保存在同级 `state`、`webview` 目录，管理器与启动器的单实例端口分别为 63122、63123。直接双击 exe 会使用系统默认环境。若要同时隔离 Codex 的配置，启动脚本前还可以在当前终端设置 `CODEX_HOME`，指向单独的测试目录。
+Lite 检查会核对 Rust 模块清单、前端文件和程序内嵌的注入脚本，排查已移除的命令和入口。使用自定义目标目录时，向检查脚本传入包含 `codex-plus-plus.d` 和可执行文件的目录。
 
 ### 本地启动验收
 
-1. 管理器首页的「Agent → Codex」应默认展开。点 Codex 行可收起或展开，点子菜单进入对应页面。「设置」仍然单独打开。
-2. 进入「万物皆拓展」，检查「本地」列表和搜索。升级前留下的三个已移除自带包不应出现。不要删除用户的拓展目录。Codex 已停止且调试端点断开时，确认热重载按钮不可用，修改开关和配置仍可保存。启动 Codex 后再检查热重载。
-3. 从管理器启动 Codex，检查展开和收起侧栏时都没有「拓展」和「任务面板」按钮或悬浮卡片。打开「Codex++ → 工具与关于」，确认没有 Discord、Telegram 链接。确认供应商页和原生插件入口可用。
-4. 在注入设置中确认没有「下一步建议」。启用「回答大纲」后重新启动 Codex，在分章节的回复中检查大纲与跳转。
+重启前先从托盘退出旧实例。启动脚本复用 `dist/local-build`，管理器设置保存在 `state`，WebView 数据保存在 `webview`，管理器和启动器分别使用端口 63122、63123。要隔离 Codex 配置，请在启动前另设 `CODEX_HOME`。需要重新构建时运行 `./scripts/relaunch-lite.ps1`。
 
-## GitHub Actions
-
-Lite 的桌面构建目标只有 Windows x64 和 macOS ARM64。Windows x64 负责完整测试和正式版 EXE、ZIP 打包。推送和 PR 触发的 `macOS DMG (arm64)` 任务会构建前端、运行回归测试并检查 Apple Silicon 编译，不生成 DMG。手动运行 `PR build artifacts` 可生成临时签名的 DMG，正式发布 macOS 安装包需另行启用签名和公证。
-
-手动打包和正式发版时，各平台都在打包或上传前对本次构建的程序运行 `scripts/check-lite-build.mjs`。Ubuntu 只处理版本元数据、校验和等辅助任务。
-
-推送时，构建测试和发布缓存预热按各自的文件过滤规则运行，只在仓库当前默认分支执行。图片浮层回归测试和 ClaudeMom 依赖检查仅保留上游工作流文件，不在 Lite 上运行。其他分支可能显示为跳过。只有默认分支写入共享缓存。站点自动部署还要求仓库已启用 GitHub Pages。
-
-更换默认分支无需编辑工作流。PR、定时任务和手动构建保留各自的触发规则。默认分支手动打包时，Windows 和 macOS 使用 `0.0.0-<运行编号>`。正式发版仍由 `v*` 标签触发。
-
-```powershell
-node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs
-```
-
-## 发布 Lite
-
-在 `codex/lite` 上准备新版本，确认 `origin` 指向 `sliots/CodexPlusPlusLite`。先提交功能改动，再在 [更新日志](../CHANGELOG.md) 的首个版本条目之前写入 `## X.Y.Z - YYYY-MM-DD` 和 Lite 发布说明。若上游存在同号记录，用 `## 上游 X.Y.Z - YYYY-MM-DD` 区分，避免提取到上游说明。
-
-Lite 跟随[上游正式版](https://github.com/BigPizzaV3/CodexPlusPlus/releases/latest)发版，独立维护版本号。常规发版选择高于当前版本且未占用的版本号。**Lite v2.9.13 的 Release 已撤下，Git 标签仍保留**，后续发版请跳过该标签。先预览，再执行正式命令。
-
-```powershell
-node --test scripts/tests/release-lite.test.cjs
-node scripts/release.mjs X.Y.Z --dry-run
-node scripts/release.mjs X.Y.Z
-```
-
-脚本同步 6 处版本，原子推送 `codex/lite` 和 `vX.Y.Z`，不更新 `main`。`Release assets` 按标签构建，校验 Windows x64 安装程序和 ZIP，生成 `SHA256SUMS.txt` 与 `latest.json` 后发布。发布后核对 [Latest](https://github.com/sliots/CodexPlusPlusLite/releases/latest) 的版本和附件，再同步[中文 README](../README.md#安装) 和[英文 README](../README_EN.md#installation) 的下载链接。
-
-macOS 签名发版默认关闭。配齐工作流引用的 Developer ID 和 Apple 公证凭据后，在仓库 Actions 变量中将 `LITE_RELEASE_MACOS` 设为 `true`。启用后还要求 `CodexPlusPlus-<版本>-macos-arm64.dmg` 通过签名和公证校验。补跑时选择 `codex/lite` 上的工作流，并填写已有 Lite 标签，示例命令如下。
-
-```powershell
-gh workflow run release-assets.yml --repo sliots/CodexPlusPlusLite --ref codex/lite -f tag=vX.Y.Z -f platform=windows
-```
-
-### Scoop
-
-[安装清单](../bucket/codexplusplus-lite.json)使用正式版 Windows x64 ZIP。README 中的安装地址跟随仓库默认分支，Scoop 会记住这个地址。升级时保留网关配置，明确执行 `scoop uninstall codexplusplus-lite` 时才调用与 Windows 安装包相同的卸载清理程序。
-
-Release assets 在正式版发布或补包后核对 GitHub Latest，通过 `scripts/update-scoop.mjs` 从本次 `latest.json` 读取 ZIP 的地址和 SHA-256。清单有变化时，GitHub Actions 仅将该文件提交到默认分支。草稿、预发布和旧版本补跑都不会使清单回退。清单跟踪已发布的文件，不参与打标签前的改号。
-
-发版后在干净的 Lite 分支运行 `git pull --ff-only origin codex/lite` 取回清单提交。若推送清单时恰好有新提交，重新运行失败的收尾任务即可。
+- [ ] 首页「Agent → Codex」默认展开且可收起，子菜单可用，「设置」单独打开。
+- [ ] 「万物皆拓展」仅显示本地列表，搜索、开关和配置可用。已移除的自带包不出现，用户拓展仍在。Codex 停止且调试端点断开时，热重载禁用，设置仍能保存。
+- [ ] 从管理器启动 Codex 后验证热重载。展开和收起侧栏，确认没有「拓展」「任务面板」按钮或悬浮卡片。检查供应商和原生插件入口。
+- [ ] 「工具与关于」没有 Discord、Telegram，注入设置没有「下一步建议」。启用「回答大纲」并重启 Codex，验证分章节回复的大纲跳转。
 
 ## 跟进上游
 
-先确认工作区干净。新克隆只有 `origin` 时，用 `git remote add upstream https://github.com/BigPizzaV3/CodexPlusPlus.git` 添加上游一次。
+默认分支为 `codex/lite`，`origin` 指向 [sliots/CodexPlusPlusLite](https://github.com/sliots/CodexPlusPlusLite)。若尚未配置 `upstream`，用 `git remote add upstream https://github.com/BigPizzaV3/CodexPlusPlus.git` 添加上游。确认工作区干净后预演合并。
 
 ```powershell
 git switch codex/lite
 git status --short
+git pull --ff-only --no-tags origin codex/lite
 git fetch --no-tags upstream main
 git log --oneline HEAD..upstream/main
 git merge-tree --write-tree --name-only --no-messages HEAD upstream/main
 ```
 
-最后一条在不改工作区的情况下预演合并。输出的第一行是树对象 ID，其后的文件名是需要处理的冲突。没有待合入的提交就到此为止。有新提交时执行 `git merge --no-ff --no-commit upstream/main`，核对下列位置。
+若 `git log` 没有输出，无需合并。有新提交时，先查看预演列出的冲突路径，再运行 `git merge --no-ff --no-commit upstream/main`。保留双方历史，禁止直接覆盖或重置 Lite 分支。
 
-| 位置 | 合并时的检查 |
+逐项检查上游新功能。为减少后续冲突，可以保留未启用的上游源码，确保下线模块不进入构建。
+
+| 检查位置 | 合并时确认 |
 | --- | --- |
-| `crates/codex-plus-core/Cargo.toml`、`Cargo.lock` | 排除仅供远程控制使用的依赖，如手机跨网连接的 `iroh`。远控示例保留在 `examples/upstream/`，避免 Cargo 自动编译。 |
-| `crates/codex-plus-core/src/lib.rs`、`routes.rs`、`settings.rs` | 下线模块不注册。旧字段不映射到运行时，保存其他设置时保留原有未知字段。 |
-| `crates/codex-plus-core/src/gateway/` | 检查 HTTP 与 WebSocket 路由、配置写入和旧绑定。客户端入口只允许 `/gw/codex`，供应商协议转换继续保留。 |
-| `apps/codex-plus-manager/src-tauri/src/` | 检查命令表、启动参数、后台进程和深链。保留供应商导入，排除拓展市场安装、dsh 导入、发布与创作命令。 |
-| `apps/codex-plus-manager/src/` | 检查首页、侧栏、路由、设置、托盘和启动请求。`tsconfig.json` 的精确排除清单由类型检查和前端测试共用。新测试默认参加。 |
-| `crates/codex-plus-core/src/bundled_extensions.rs`、`user_scripts.rs` | 只加载 Lite 仍分发的自带包。旧包可能留在磁盘上，不能因文件存在就重新启用，也不能误伤同名用户包。 |
-| `assets/inject/renderer-inject/manifest.json` | 保留有效分片和相对顺序。停用分片逐个放在 `excluded`，同一文件只能出现一次。远控的会话和事件分片可独立于设置页运行，需一并排除。 |
-| `scripts/installer/`、`src-tauri/Info.plist` | 保留 `codexplusplus://` 导入协议，避免重新注册换肤协议。 |
+| `crates/codex-plus-core/`、`Cargo.lock` | 不引入远控专用依赖和 ClaudeMom。核对模块注册、设置、路由及网关绑定，客户端入口只允许 `/gw/codex`。 |
+| `apps/codex-plus-manager/src-tauri/`、`scripts/installer/` | 核对命令、启动参数、后台进程和深链。保留供应商导入，排除换肤和拓展市场等入口。 |
+| `apps/codex-plus-manager/src/` | 检查首页、侧栏、路由、托盘和设置。前端测试与类型检查共用 `tsconfig.json` 的排除清单，新测试默认参加。 |
+| `bundled_extensions.rs`、`user_scripts.rs` | 检查自带包的分发和加载，防止旧包因文件存在而重新启用，保留同名用户包。 |
+| `assets/inject/renderer-inject/manifest.json` | 保持分片顺序，停用项归入 `excluded`，每项只出现一次。另查可独立启动的远控会话与事件分片。 |
 
-先解决源码、清单和依赖锁文件冲突。重新安装锁文件依赖后，按以下顺序从源码重建生成文件，避免手工拼接产物。
+先解决源码、清单和锁文件冲突，再从分片重新生成产物。
 
 ```powershell
 npm --prefix apps/codex-plus-manager ci
 node scripts/assemble-provider-editing.mjs
 node scripts/assemble-inject-i18n.mjs
 node scripts/assemble-renderer-inject.mjs
+node scripts/assemble-native-browser-inspector.mjs
 node --test apps/codex-plus-manager/src/lite.test.ts
 ```
 
-运行上面的完整构建与测试，逐个暂存确认过的文件，检查 `git diff --cached --check` 和 `git status`，最后用 `git commit` 完成合并。只更新 Lite 分支，无需重写上游历史。
+从第一条 `--check` 命令开始完成[测试与构建](#测试与构建)和[本地验收](#本地启动验收)。逐个暂存已核对的文件，执行 `git diff --cached --check` 和 `git status`。确认无误后执行 `git commit` 完成合并，用 `git -c push.followTags=false push origin codex/lite` 推送分支。
 
-## 运行范围
+## GitHub Actions
 
-- Lite 仅接入 Codex。客户端列表、会话、MCP、Skills、缓存和网关请求均以 Codex 为范围。已移除配置体检、Claude Code、Claude Desktop、Grok CLI 和「更多 Agent（实验）」等接入入口。上游的独立模块和历史文档保留在源码树中，未注册的模块不参与桌面构建。无需 ClaudeMom 的 Rust 依赖。
-- 当前 `codex/lite` 分支默认展开管理器首页的「Agent → Codex」子菜单，设置分类仍在「设置」中。以下界面精简尚未包含在已发布的 v2.9.12 中。
-- 「万物皆拓展」只在管理器中提供本地管理，移除市场、我发布的、导入 dsh 插件和对话造拓展。自带包 `agent-pet`、`image-overlay`、`typing-effects` 不再打包或加载。保留本地拓展的开关、配置、热重载和自定义页面。
-- 注入后的 Codex 侧栏不再显示「拓展」和「任务面板」。「工具与关于」移除 Discord 社区、Telegram 频道。注入设置中的「本地数据权限」、Hooks 等项目归入「功能」，不再单列「拓展」。移除「下一步建议」，保留「回答大纲」和提示词增强。原生插件入口与本地拓展自行注册的入口继续可用。
-- 「桌宠与活动」已移除。旧配置无法再启用桌宠跟随真实鼠标或活动进度条右侧布局。
-- 广告与赞助推荐、Dream Skin、Agent 协作、应用自更新、Codex 多开、远程控制和微信连接同样不参与构建。
-- 模型供应商独立于客户端接入。Codex 仍可使用兼容上游、第三方模型、供应商测试与订阅账号。Lite 不扫描其他客户端的本机登录信息。旧版已经配置的其他客户端不会自动断开或改写，如要恢复它们的原始配置，请在切换版本前用原版断开。
-- 加载网关配置时，只读取 Codex 的活动绑定。保存时会保留其他客户端已有的绑定和路由组。历史用量按 Codex 过滤。某天若有多个客户端共用一份小时汇总，Lite 会跳过无法区分的小时数据。
-- 浅色与深色模式、单实例供应商切换、模型上下文窗口和本地断线恢复继续可用。Codex 插件及 Skills 的更新独立于应用自更新。
-- Lite 不清除旧版数据，不卸载第三方脚本，也不改写官方 Codex 自带的功能。用户自己安装的拓展可以提供独立功能。`site/` 中的上游静态站点和历史预览不参与 Tauri 打包。
+[PR build artifacts](../.github/workflows/pr-build.yml) 只在默认分支推送、PR 和手动触发时运行。仅改 Markdown 或 `docs/` 下的文件时跳过自动构建。
+
+| 触发方式 | Windows x64 | macOS ARM64 |
+| --- | --- | --- |
+| 推送或 PR | 前端、Rust 和回归测试 | 名为 `macOS DMG (arm64)`，只跑前端、回归测试和 `cargo check` |
+| 手动运行 PR build artifacts | 测试并生成临时安装包 | 可生成临时签名的 DMG |
+| 推送正式版标签 | 发布 EXE 和 ZIP | 默认关闭，需单独启用签名与公证 |
+
+手动打包和正式发布前都运行 Lite 构建检查。只有默认分支写入共享缓存。[发布缓存工作流](../.github/workflows/release-cache.yml)单独预热依赖。上游的图片浮层回归和 ClaudeMom 检查不在 Lite 上运行。
+
+## 发布 Lite
+
+Lite 跟随[上游正式版](https://github.com/BigPizzaV3/CodexPlusPlus/releases/latest)发布，独立维护版本号和标签。
+
+1. 在 `codex/lite` 完成验证并提交功能改动。确认 `origin` 指向 Lite 仓库，选择高于当前版本且本地和远端均未占用的版本号。
+2. 将[更新日志](../CHANGELOG.md)中本次发布的条目整理到 `## X.Y.Z - YYYY-MM-DD` 下。同号上游记录使用 `## 上游 X.Y.Z - YYYY-MM-DD`，避免混入 Lite 发布说明。
+3. 将 `X.Y.Z` 替换为目标版本，先运行预览。核对分支、版本文件和说明后，再执行正式命令。
+
+```powershell
+node --test scripts/tests/release-lite.test.cjs
+node scripts/release.mjs X.Y.Z --dry-run
+```
+
+正式发版执行 `node scripts/release.mjs X.Y.Z`。脚本同步 6 个版本文件，原子推送 `codex/lite` 和 `vX.Y.Z`，不更新 `main`。
+
+### 发布后核对
+
+- [Release assets](../.github/workflows/release-assets.yml) 校验附件后发布。在 [Latest](https://github.com/sliots/CodexPlusPlusLite/releases/latest) 核对版本、Windows 安装程序、ZIP、`SHA256SUMS.txt` 和 `latest.json`。
+- 工作流依据正式版的 `latest.json` 更新 [Scoop 清单](../bucket/codexplusplus-lite.json)中的 ZIP 地址和 SHA-256。草稿、预发布和旧版补包不会使清单回退。运行 `git pull --ff-only origin codex/lite` 取回清单提交。
+- 更新本指南的[开发分支说明](#开发分支)和[下载链接](#安装)。两份 README 始终指向 Latest。
+
+### 补包
+
+如需补发 Windows 附件，将下面的 `vX.Y.Z` 替换为已存在的 Lite 标签。无需重新打标签。
+
+```powershell
+gh workflow run release-assets.yml --repo sliots/CodexPlusPlusLite --ref codex/lite -f tag=vX.Y.Z -f platform=windows
+```
+
+macOS 正式包需要先配置 Developer ID 和 Apple 公证凭据，再将仓库 Actions 变量 `LITE_RELEASE_MACOS` 设为 `true`。启用后，ARM64 DMG 必须通过签名和公证校验。

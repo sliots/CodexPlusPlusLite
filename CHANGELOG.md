@@ -1,6 +1,6 @@
 # 更新日志
 
-[下载 Lite 正式版](https://github.com/sliots/CodexPlusPlusLite/releases/latest) · [安装](README.md#安装) · [版本切换](docs/LITE.md#版本切换)
+[下载 Lite 正式版](https://github.com/sliots/CodexPlusPlusLite/releases/latest) · [安装](docs/LITE.md#安装) · [版本切换](docs/LITE.md#版本切换)
 
 从「上游 2.9.12」起，条目记录的是原项目的历史变化，部分功能已在 Lite 中移除。详见 [Lite 功能范围](docs/LITE.md#运行范围)。
 
@@ -26,7 +26,7 @@
 ### 安装与迁移
 
 - Windows x64 可使用 `CodexPlusPlus-2.9.12-windows-x64-setup.exe` 安装，或解压 ZIP 后运行 `codex-plus-plus.exe`。下载后可对照 `SHA256SUMS.txt` 校验文件。
-- 支持 [Scoop 安装](https://github.com/sliots/CodexPlusPlusLite#安装)。已安装 Lite 2.9.13 的用户如需切换到本版，请先备份配置并退出管理器。版本号降低，常规更新可能不会自动切换。
+- 支持 [Scoop 安装](https://github.com/sliots/CodexPlusPlusLite/blob/codex/lite/docs/LITE.md#scoop)。从更高版本切换时，请先备份配置并退出管理器。常规更新可能会跳过较低版本。
 - Lite 与原版共用应用标识和默认配置目录。切换前请先在原版中断开仍由它接管的其他客户端，备份配置并退出原版。
 
 ## 上游 2.9.12 - 2026-12-12

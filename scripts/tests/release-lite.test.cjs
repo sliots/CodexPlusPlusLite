@@ -85,10 +85,16 @@ test("Scoop 从 Lite 正式版安装 x64 ZIP，使用独立命令和开始菜单
   assert.deepEqual(scoop.bin, [["codex-plus-plus.exe", "codexplusplus-lite"]]);
   assert.deepEqual(scoop.shortcuts, [["codex-plus-plus.exe", "Codex++ Lite"]]);
   assert.match(scoop.uninstaller.script, /^if \(\$cmd -eq 'uninstall'\) \{ .*--codex-plus-uninstall-cleanup.*-Wait \}$/);
+});
+
+test("中英文 README 引用 Lite 指南，Scoop 安装与更新命令集中在指南中", () => {
+  const guide = readFileSync(join(root, "docs/LITE.md"), "utf8");
+  assert.ok(guide.includes("scoop install https://raw.githubusercontent.com/sliots/CodexPlusPlusLite/HEAD/bucket/codexplusplus-lite.json"));
+  assert.ok(guide.includes("scoop update codexplusplus-lite"));
   for (const file of ["README.md", "README_EN.md"]) {
     const text = readFileSync(join(root, file), "utf8");
-    assert.ok(text.includes("scoop install https://raw.githubusercontent.com/sliots/CodexPlusPlusLite/HEAD/bucket/codexplusplus-lite.json"));
-    assert.ok(text.includes("scoop update codexplusplus-lite"));
+    assert.ok(text.includes("](docs/LITE.md)"), file);
+    assert.doesNotMatch(text, /^#{1,6}\s+(?:安装|Installation)\s*$|scoop (?:install|update) |\/releases\/download\//im, file);
   }
 });
 
