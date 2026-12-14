@@ -1,5 +1,9 @@
 # 更新日志
 
+[下载 Lite 正式版](https://github.com/sliots/CodexPlusPlusLite/releases/latest) · [安装](README.md#安装) · [版本切换](docs/LITE.md#版本切换)
+
+从「上游 2.9.12」起，条目记录的是原项目的历史变化，部分功能已在 Lite 中移除。详见 [Lite 功能范围](docs/LITE.md#运行范围)。
+
 ## 2.9.12 - 2026-12-14
 
 **CodexPlusPlus Lite 2.9.12** 仅接入 Codex。本次将版本号与上游正式版 2.9.12 对齐，保留 Lite 已合入的后续修复。

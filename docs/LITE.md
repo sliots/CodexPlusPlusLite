@@ -2,6 +2,27 @@
 
 `codex/lite` 保留 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的提交历史。`origin` 指向本仓库，`upstream` 指向原项目。Lite 独立维护发布版本号。维护者合并上游源码并重新构建，应用自身不检查、下载或安装新版本。
 
+## 版本切换
+
+[Lite v2.9.12](https://github.com/sliots/CodexPlusPlusLite/releases/tag/v2.9.12) 的版本号与上游正式版对齐，保留了 Lite 后续合入的修复。本版只发布 Windows x64 安装程序和免安装 ZIP，没有 macOS DMG。首次安装请看 [README](../README.md#安装)。
+
+**从 Lite v2.9.13 切换到 v2.9.12** 时，先备份配置并从托盘退出管理器。常规更新可能会跳过较低的版本号。
+
+| 原安装方式 | 切换方法 |
+| --- | --- |
+| Windows x64 安装版 | 运行 [v2.9.12 安装程序](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/CodexPlusPlus-2.9.12-windows-x64-setup.exe)，选择原安装目录。 |
+| 免安装 ZIP | 将 [v2.9.12 ZIP](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/CodexPlusPlus-2.9.12-windows-x64.zip) 解压到新目录，运行其中的 `codex-plus-plus.exe`。 |
+| 按 README 通过 Scoop 安装 | 先确认[在线清单](https://raw.githubusercontent.com/sliots/CodexPlusPlusLite/HEAD/bucket/codexplusplus-lite.json)中的 `version` 为 `2.9.12`，再运行 `scoop update --force codexplusplus-lite`。该命令使用清单当前版本。 |
+
+手动下载后，在下载目录打开 PowerShell，运行下面的命令。将输出的 `Hash` 与 [SHA256SUMS.txt](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/SHA256SUMS.txt) 中同名文件的摘要核对，确认一致后再安装或解压。
+
+```powershell
+Get-ChildItem -File -Filter 'CodexPlusPlus-2.9.12-windows-x64*' |
+    Get-FileHash -Algorithm SHA256 | Format-List Path, Hash
+```
+
+启动管理器后，打开「设置 → 关于」，确认 `Codex++` 旁的版本号为 `2.9.12`。下方的「Codex 版本」显示的是客户端版本。
+
 ## Windows 本地构建
 
 使用 [Node.js LTS](https://nodejs.org/en/about/previous-releases)、[Rust stable MSVC](https://rust-lang.org/tools/install/) 和 [Tauri 2 的 Windows 构建环境](https://v2.tauri.app/start/prerequisites/)。本地启动脚本使用 PowerShell 7.4 或更新版本。在仓库根目录执行以下命令。
@@ -31,7 +52,9 @@ Tauri 编译时需要前端 `dist` 目录。Rust 测试使用串行模式，避�
 
 ## GitHub Actions
 
-Lite 只构建 Windows x64 和 macOS ARM64。Windows 负责完整测试、安装包和 ZIP。macOS 在推送和 PR 时检查 Apple Silicon 编译，手动运行 `PR build artifacts` 时生成临时签名的 ARM64 DMG。手动打包和正式发版时，各平台都在打包或上传前对本次构建的程序运行 `scripts/check-lite-build.mjs`。Ubuntu 只处理版本元数据、校验和等辅助任务。
+Lite 的桌面构建目标只有 Windows x64 和 macOS ARM64。Windows x64 负责完整测试和正式版 EXE、ZIP 打包。推送和 PR 触发的 `macOS DMG (arm64)` 任务会构建前端、运行回归测试并检查 Apple Silicon 编译，不生成 DMG。手动运行 `PR build artifacts` 可生成临时签名的 DMG，正式发布 macOS 安装包需另行启用签名和公证。
+
+手动打包和正式发版时，各平台都在打包或上传前对本次构建的程序运行 `scripts/check-lite-build.mjs`。Ubuntu 只处理版本元数据、校验和等辅助任务。
 
 推送时，构建测试、图片浮层回归测试和发布缓存预热按各自的文件过滤规则运行，只在仓库当前默认分支执行。其他分支可能显示为跳过。只有默认分支写入共享缓存。站点自动部署还要求仓库已启用 GitHub Pages。
 
@@ -43,7 +66,9 @@ node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.tes
 
 ## 发布 Lite
 
-在 `codex/lite` 上准备新版本，确认 `origin` 指向 Lite 仓库。先提交功能改动，再在 `CHANGELOG.md` 顶部写入 `## X.Y.Z - YYYY-MM-DD` 和发布说明。使用高于当前版本且未被占用的补丁号，先预览，再执行正式命令。
+在 `codex/lite` 上准备新版本，确认 `origin` 指向 `sliots/CodexPlusPlusLite`。先提交功能改动，再在 [更新日志](../CHANGELOG.md) 的首个版本条目之前写入 `## X.Y.Z - YYYY-MM-DD` 和 Lite 发布说明。若上游存在同号记录，用 `## 上游 X.Y.Z - YYYY-MM-DD` 区分，避免提取到上游说明。
+
+Lite 跟随[上游正式版](https://github.com/BigPizzaV3/CodexPlusPlus/releases/latest)发版，独立维护版本号。常规发版选择高于当前版本且未占用的版本号。**Lite v2.9.13 的 Release 已撤下，Git 标签仍保留**，后续发版请跳过该标签。先预览，再执行正式命令。
 
 ```powershell
 node --test scripts/tests/release-lite.test.cjs
@@ -51,7 +76,7 @@ node scripts/release.mjs X.Y.Z --dry-run
 node scripts/release.mjs X.Y.Z
 ```
 
-脚本同步 6 处版本，原子推送 `codex/lite` 和 `vX.Y.Z`，不更新 `main`。Release assets 按标签构建，校验 Windows x64 安装包与 ZIP 后发布，发布清单与校验和只收录本次支持的安装包。
+脚本同步 6 处版本，原子推送 `codex/lite` 和 `vX.Y.Z`，不更新 `main`。`Release assets` 按标签构建，校验 Windows x64 安装程序和 ZIP，生成 `SHA256SUMS.txt` 与 `latest.json` 后发布。发布后核对 [Latest](https://github.com/sliots/CodexPlusPlusLite/releases/latest) 的版本和附件，再同步[中文 README](../README.md#安装) 和[英文 README](../README_EN.md#installation) 的下载链接。
 
 macOS 签名发版默认关闭。配齐工作流引用的 Developer ID 和 Apple 公证凭据后，在仓库 Actions 变量中将 `LITE_RELEASE_MACOS` 设为 `true`。启用后还要求 `CodexPlusPlus-<版本>-macos-arm64.dmg` 通过签名和公证校验。补跑时选择 `codex/lite` 上的工作流，并填写已有 Lite 标签，示例命令如下。
 
