@@ -6,7 +6,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/CodexPlusPlus-2.9.12-windows-x64.zip",
-            "hash": "ed00254c07139e31118e2859c1c0d1e0d05b61883964b62a0bf04325838af588"
+            "hash": "105963d98ff70075a2513dfd5539f713d0c8d2d89d9e35ac85bb28721e51c873"
         }
     },
     "bin": [
