@@ -1,16 +1,11 @@
-name: PR build artifacts
+name: Windows CI and manual build
 
 on:
-  pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
-  push:
-    # branches 只接受匹配模式，带斜杠的默认分支也要匹配。由各 job 判断是否为默认分支。
-    branches: ["**"]
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       rust_test_filter:
@@ -24,20 +19,15 @@ env:
 permissions:
   contents: read
 
-# 同一个 PR 或默认分支有新提交就取消旧的那轮，只跑最新的。多个会话轮流推送时，
-# 旧的一轮会一直压着新的排队（实测排过 11 分钟）。手动触发是专门要安装包的，单独成组、不被推送取消。
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
   windows-artifacts:
-    if: github.event_name != 'push' || (!github.event.deleted && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-    name: Windows artifacts (x64)
+    name: Windows CI (x64)
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -48,13 +38,13 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      # 只在默认分支保存第三方依赖缓存，PR 共享读取，避免重复占用缓存配额。
+      # 只在默认分支保存第三方依赖缓存，发版时只读，避免重复占用缓存配额。
       # 这份只有测试用的 dev 产物；发版用的 release 依赖缓存由 release-cache.yml 单独维护。
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows
-          save-if: ${{ env.IS_DEFAULT_BRANCH }}
+          save-if: ${{ !inputs.release_tag && env.IS_DEFAULT_BRANCH == 'true' }}
 
       - name: Check sherpa-onnx prebuilt cache
         shell: bash
@@ -65,8 +55,8 @@ jobs:
           cargo clean --package sherpa-onnx-sys
 
       - name: Install NSIS
-        # 安装包只在手动触发时打，PR 和推送默认分支都不需要 NSIS。
-        if: github.event_name == 'workflow_dispatch'
+        # 只有独立手动运行才打临时包，正式包由发版工作流生成。
+        if: ${{ !inputs.release_tag }}
         shell: pwsh
         run: |
           $makensis = $null
@@ -89,7 +79,7 @@ jobs:
             $makensis = $null
             if ($attempt -lt 3) { Start-Sleep -Seconds (10 * $attempt) }
           }
-          if (-not $makensis) { throw "NSIS 安装失败或编译器不可用，停止 PR 构建。" }
+          if (-not $makensis) { throw "NSIS 安装失败或编译器不可用，停止手动构建。" }
 
       - name: Install frontend dependencies
         working-directory: apps/codex-plus-manager
@@ -136,18 +126,15 @@ jobs:
         run: cargo test -p codex-plus-data -- --test-threads=1
 
       - name: Build release application
-        # PR 和推送默认分支只跑测试：release 是第二套完整编译，Windows 上要多 10 分钟左右。
-        # 要安装包时手动触发本 workflow；release profile 才有的问题由 release-cache.yml（Cargo.lock 变化时）
-        # 和发版的 release-assets.yml 兜住。
-        if: github.event_name == 'workflow_dispatch'
+        if: ${{ !inputs.release_tag }}
         run: cargo build --locked --release
 
       - name: Check Lite build
-        if: github.event_name == 'workflow_dispatch'
+        if: ${{ !inputs.release_tag }}
         run: node scripts/check-lite-build.mjs
 
       - name: Stage Windows app files
-        if: github.event_name == 'workflow_dispatch'
+        if: ${{ !inputs.release_tag }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/windows/app | Out-Null
@@ -155,7 +142,7 @@ jobs:
           if ((Get-ChildItem dist/windows/app -Filter *.exe).Count -ne 1) { throw "Windows 安装包必须只有一个应用程序。" }
 
       - name: Build Windows installer
-        if: github.event_name == 'workflow_dispatch'
+        if: ${{ !inputs.release_tag }}
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME.TrimStart("v", "V")
@@ -187,7 +174,7 @@ jobs:
           }
 
       - name: Upload Windows binaries
-        if: github.event_name == 'workflow_dispatch'
+        if: ${{ !inputs.release_tag }}
         uses: actions/upload-artifact@v7
         with:
           name: codex-plus-plus-windows-binaries
@@ -195,7 +182,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Windows installer
-        if: github.event_name == 'workflow_dispatch'
+        if: ${{ !inputs.release_tag }}
         uses: actions/upload-artifact@v7
         with:
           name: codex-plus-plus-windows-installer

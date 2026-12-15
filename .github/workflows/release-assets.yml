@@ -31,7 +31,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ci:
+    if: github.event_name != 'push' || !github.event.deleted
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pr-build.yml
+    with:
+      release_tag: ${{ inputs.tag || github.ref_name }}
+
   prepare:
+    needs: ci
     name: Prepare draft Release
     runs-on: ubuntu-latest
     outputs:
@@ -43,7 +52,7 @@ jobs:
       - name: Checkout release tag
         uses: actions/checkout@v7
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Verify version files match tag
         # 只拦推 tag 的新发版；补跑旧 tag 时那一版可能还没有这些文件或校验脚本。
@@ -94,7 +103,7 @@ jobs:
       - name: Checkout release tag
         uses: actions/checkout@v7
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Setup Node
         uses: actions/setup-node@v7

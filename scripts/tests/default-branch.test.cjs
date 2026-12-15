@@ -77,36 +77,39 @@ test("Lite 不自动运行已移除模块的上游工作流", () => {
   }
 });
 
-for (const [file, jobs] of [
-  ["pr-build.yml", ["windows-artifacts"]],
-  ["release-cache.yml", ["windows"]],
-  ["pages.yml", ["deploy"]],
-]) {
-  test(file + " 的自动任务跟随默认分支，其他事件保留原有入口", () => {
+test("普通提交和 PR 均不触发工作流，只有发版监听版本标签", () => {
+  for (const file of readdirSync(directory).filter((file) => /\.ya?ml$/.test(file))) {
     const source = read(file);
-    assert.match(source, /  push:\n(?:    #.*\n)*    branches: \["\*\*"\]\n    paths(?:-ignore)?:/);
-    assert.match(source, /^  workflow_dispatch:/m);
-    for (const job of jobs) {
-      const condition = source.match(new RegExp("^  " + job + ":\\n    if: (.+)$", "m"))?.[1];
-      assert.ok(condition, job);
-      assert.equal(matches(condition, "refs/heads/codex/lite"), true);
-      assert.equal(matches(condition, "refs/heads/main"), false);
-      assert.equal(matches(condition, "refs/heads/stable", { branch: "stable" }), true);
-      assert.equal(matches(condition, "refs/heads/codex/lite", { branch: "stable" }), false);
-      assert.equal(matches(condition, "refs/heads/codex/lite", { deleted: true }), false);
-      assert.equal(matches(condition, "refs/heads/codex/lite", { pages: false }), job !== "deploy");
-      assert.equal(matches(condition, "refs/heads/dev", { event: "workflow_dispatch" }), true);
-      if (file === "pr-build.yml") {
-        assert.match(source, /^  pull_request:/m);
-        assert.equal(matches(condition, "refs/pull/1/merge", { event: "pull_request" }), true);
-      }
-      if (file === "release-cache.yml") {
-        assert.match(source, /^  schedule:/m);
-        assert.equal(matches(condition, "refs/heads/codex/lite", { event: "schedule" }), true);
-      }
-    }
-  });
-}
+    assert.doesNotMatch(source, /^  pull_request(?:_target)?:/m, file);
+    if (file !== "release-assets.yml") assert.doesNotMatch(source, /^  push:/m, file);
+  }
+  for (const source of [builds, cache, read("pages.yml")]) assert.match(source, /^  workflow_dispatch:/m);
+  assert.match(cache, /^  schedule:/m);
+});
+
+test("发布和补包先对目标标签执行只读 CI，测试通过后才准备草稿", () => {
+  const release = read("release-assets.yml");
+  const ci = release.split("\n  ci:\n")[1].split("\n  prepare:")[0];
+  assert.match(ci, /permissions:\n      contents: read/);
+  assert.ok(ci.includes("uses: ./.github/workflows/pr-build.yml"));
+  assert.ok(ci.includes("release_tag: ${{ inputs.tag || github.ref_name }}"));
+  const condition = ci.match(/if: (.+)/)[1];
+  assert.equal(matches(condition, "refs/tags/v1.0.0", { deleted: true }), false);
+  assert.equal(matches(condition, "refs/tags/v1.0.0"), true);
+  assert.equal(matches(condition, "refs/heads/dev", { event: "workflow_dispatch" }), true);
+  assert.match(release, /\n  prepare:\n    needs: ci\n/);
+  assert.match(release, /\n  windows-installer:\n    name: .+\n    needs: prepare\n/);
+  assert.equal(release.split("ref: refs/tags/${{ env.RELEASE_TAG }}").length - 1, 2);
+  assert.match(builds, /workflow_call:\n    inputs:\n      release_tag:\n        required: true/);
+  assert.ok(builds.includes("format('refs/tags/{0}', inputs.release_tag)"));
+  for (const step of ["Frontend tests", "TypeScript check", "Rust tests", "Data tests (shared memory budget)"]) {
+    assert.ok(builds.includes("      - name: " + step + "\n"), step);
+  }
+  const packaging = builds.split("      - name: Build release application\n")[1];
+  for (const step of packaging.split("      - name: ")) {
+    assert.ok(step.includes("if: ${{ !inputs.release_tag }}"), step);
+  }
+});
 
 test("缓存写入和手动包版本号使用完整分支引用，同名标签和 PR 不算默认分支", () => {
   for (const source of [builds, cache]) {
@@ -117,7 +120,8 @@ test("缓存写入和手动包版本号使用完整分支引用，同名标签�
     assert.equal(matches(condition, "refs/tags/codex/lite"), false);
     assert.equal(matches(condition, "refs/pull/1/merge"), false);
     assert.equal(matches(condition, "refs/heads/vNext/dev", { branch: "vNext/dev" }), true);
-    assert.equal(source.match(/save-if: \$\{\{ env\.IS_DEFAULT_BRANCH \}\}/g)?.length, 1);
   }
+  assert.ok(builds.includes("save-if: ${{ !inputs.release_tag && env.IS_DEFAULT_BRANCH == 'true' }}"));
+  assert.ok(cache.includes("save-if: ${{ env.IS_DEFAULT_BRANCH }}"));
   assert.match(builds, /\$env:IS_DEFAULT_BRANCH -eq "true"/);
 });

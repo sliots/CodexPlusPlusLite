@@ -148,17 +148,11 @@ node --test apps/codex-plus-manager/src/lite.test.ts
 
 ## GitHub Actions
 
-[PR build artifacts](../.github/workflows/pr-build.yml) 只在默认分支推送、PR 和手动触发时运行。仅改 Markdown 或 `docs/` 下的文件时跳过自动构建。
+普通分支推送和 PR 不触发 GitHub Actions。Lite 仅构建 **Windows x64**，同步上游时检查工作流，避免恢复普通提交触发器或 macOS 任务。
 
-Lite 仅构建 **Windows x64**。同步上游时，检查 PR、发版和缓存预热工作流，避免重新引入 macOS 任务。
-
-| 触发方式 | Windows x64 |
-| --- | --- |
-| 推送或 PR | 前端、Rust 和回归测试 |
-| 手动运行 PR build artifacts | 测试并生成临时安装包 |
-| 推送正式版标签 | 发布 EXE 和 ZIP |
-
-手动打包和正式发布前都运行 Lite 构建检查。只有默认分支写入共享缓存。[发布缓存工作流](../.github/workflows/release-cache.yml)单独预热依赖。Windows 运行全部 `assets/inject/*.test.cjs` 回归测试。上游的图片浮层回归和 ClaudeMom 检查不在 Lite 上运行。
+- **发版和补包**　推送 `v*` 标签或手动运行 [Release assets](../.github/workflows/release-assets.yml) 时，先对目标标签运行完整 Windows CI，包括前端、注入脚本、工作流、类型检查和 Rust 测试。全部通过后才准备 Release、构建 EXE 和 ZIP、执行 Lite 检查并上传附件。测试失败时不会创建草稿或覆盖已有附件。
+- **临时打包**　手动运行 [Windows CI and manual build](../.github/workflows/pr-build.yml) 可测试并生成临时安装包，不发布 Release。此入口可按名称筛选 Rust 测试。
+- **维护**　[发布缓存](../.github/workflows/release-cache.yml)每周预热一次，也可手动运行。[站点部署](../.github/workflows/pages.yml)仅手动触发。
 
 ## 发布 Lite
 
