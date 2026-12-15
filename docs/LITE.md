@@ -15,9 +15,7 @@ Lite 是 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的精简�
 
 插件和 Skills 仍可单独更新。Lite 只加载 Codex 的活动绑定，保留其他客户端已有的配置与路由组。历史用量按 Codex 过滤，跳过无法区分客户端的小时汇总。
 
-### 开发分支
-
-以下改动已合入 `codex/lite`，尚未包含在[当前正式版](#安装)中。详见[未发布记录](../CHANGELOG.md#未发布)。
+### 界面与拓展
 
 - **管理器**　默认展开「Agent → Codex」，「设置」保留独立入口。
 - **本地拓展**　「万物皆拓展」仅保留「本地」，移除市场、我发布的、导入 dsh 插件和对话造拓展。停止分发和加载自带的 `agent-pet`、`image-overlay`、`typing-effects`，保留用户拓展。
@@ -36,6 +34,8 @@ Get-ChildItem -File -Filter 'CodexPlusPlus-*-windows-x64*' |
 
 校验一致后运行安装程序，或解压 ZIP 后运行 `codex-plus-plus.exe`。管理器版本显示在「设置 → 关于」的 `Codex++` 旁。
 
+**v2.9.12 于 2026 年 12 月 15 日重新发布。** 新旧安装包的版本号相同，请以本次发布的校验清单为准。已安装旧包的用户请先备份配置，从托盘退出管理器，再用新安装程序覆盖原目录，或将新 ZIP 解压到新目录。
+
 ### Scoop
 
 使用 [Scoop](https://scoop.sh/) 安装时，[清单](../bucket/codexplusplus-lite.json)随仓库默认分支更新。
@@ -47,6 +47,7 @@ scoop install https://raw.githubusercontent.com/sliots/CodexPlusPlusLite/HEAD/bu
 从开始菜单打开 **Codex++ Lite**，或运行 `codexplusplus-lite`。更新或卸载前先从托盘退出管理器。
 
 - `scoop update codexplusplus-lite` 更新应用，保留网关配置。
+- 已安装此前的 v2.9.12 时，先运行 `scoop cache rm codexplusplus-lite` 清除该应用的旧包缓存，再运行 `scoop update --force codexplusplus-lite` 获取重发版。
 - `scoop uninstall codexplusplus-lite` 卸载应用，执行与 Windows 安装版相同的清理程序。
 
 ### 版本切换
@@ -150,7 +151,7 @@ node --test apps/codex-plus-manager/src/lite.test.ts
 
 Lite 跟随[上游正式版](https://github.com/BigPizzaV3/CodexPlusPlus/releases/latest)发布，独立维护版本号和标签。
 
-1. 在 `codex/lite` 完成验证并提交功能改动。确认 `origin` 指向 Lite 仓库，选择高于当前版本且本地和远端均未占用的版本号。
+1. 在 `codex/lite` 完成验证并提交功能改动。确认 `origin` 指向 Lite 仓库。常规发版选择高于当前版本且本地和远端均未占用的版本号。
 2. 将[更新日志](../CHANGELOG.md)中本次发布的条目整理到 `## X.Y.Z - YYYY-MM-DD` 下。同号上游记录使用 `## 上游 X.Y.Z - YYYY-MM-DD`，避免混入 Lite 发布说明。
 3. 将 `X.Y.Z` 替换为目标版本，先运行预览。核对分支、版本文件和说明后，再执行正式命令。
 
@@ -165,7 +166,7 @@ node scripts/release.mjs X.Y.Z --dry-run
 
 - [Release assets](../.github/workflows/release-assets.yml) 校验附件后发布。在 [Latest](https://github.com/sliots/CodexPlusPlusLite/releases/latest) 核对版本、Windows 安装程序、ZIP、`SHA256SUMS.txt` 和 `latest.json`。
 - 工作流依据正式版的 `latest.json` 更新 [Scoop 清单](../bucket/codexplusplus-lite.json)中的 ZIP 地址和 SHA-256。草稿、预发布和旧版补包不会使清单回退。运行 `git pull --ff-only origin codex/lite` 取回清单提交。
-- 更新本指南的[开发分支说明](#开发分支)和[下载链接](#安装)。两份 README 始终指向 Latest。
+- 更新本指南的[运行范围](#运行范围)和[下载链接](#安装)。两份 README 始终指向 Latest。
 
 ### 补包
 

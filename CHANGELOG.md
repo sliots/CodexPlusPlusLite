@@ -4,18 +4,18 @@
 
 从「上游 2.9.12」起，条目记录的是原项目的历史变化，部分功能已在 Lite 中移除。详见 [Lite 功能范围](docs/LITE.md#运行范围)。
 
-## 未发布
+## 2.9.12 - 2026-12-15
+
+**CodexPlusPlus Lite 2.9.12** 仅接入 Codex。本次沿用 12 月 14 日发布的版本号，重新构建 Windows x64 安装包。已安装上一版的用户请按下方说明手动更新。
+
+### 本次重发
 
 - 管理器首页默认展开「Agent → Codex」，可点击收起或展开。「设置」保留独立菜单。
 - 「万物皆拓展」只保留「本地」，移除市场、我发布的、导入 dsh 插件和对话造拓展。停止分发和加载自带的 `agent-pet`、`image-overlay` 和 `typing-effects`，保留用户安装的本地拓展。
 - Codex 未运行且调试端点断开时，修改本地拓展的开关或配置只保存到本地，避免弹出热重载连接错误。
 - 注入后的 Codex 侧栏移除「拓展」和「任务面板」，「工具与关于」移除 Discord 和 Telegram 入口。移除「下一步建议」，保留「回答大纲」和提示词增强。
 
-## 2.9.12 - 2026-12-14
-
-**CodexPlusPlus Lite 2.9.12** 仅接入 Codex。本次将版本号与上游正式版 2.9.12 对齐，保留 Lite 已合入的后续修复。
-
-### 本版变化
+### 其他变化
 
 - 保留多供应商、第三方模型、按模型设置上下文窗口、本地网关、会话来源管理、MCP、Skills 和拓展。
 - 改进会话自动命名和结构化输出兼容性，修复修改受管会话上下文后下一轮可能等待 60 秒的问题。
@@ -23,11 +23,12 @@
 - 首次启动且尚未配置时保持用量采集关闭。可在「设置 → 日志与诊断」中打开诊断日志文件。
 - 移除广告与赞助推荐、皮肤、Agent 协作、应用自更新、多开、远程控制、微信、配置体检、其他客户端接入及「桌宠与活动」。
 
-### 安装与迁移
+### 安装与更新
 
-- Windows x64 可使用 `CodexPlusPlus-2.9.12-windows-x64-setup.exe` 安装，或解压 ZIP 后运行 `codex-plus-plus.exe`。下载后可对照 `SHA256SUMS.txt` 校验文件。
-- 支持 [Scoop 安装](https://github.com/sliots/CodexPlusPlusLite/blob/codex/lite/docs/LITE.md#scoop)。从更高版本切换时，请先备份配置并退出管理器。常规更新可能会跳过较低版本。
-- Lite 与原版共用应用标识和默认配置目录。切换前请先在原版中断开仍由它接管的其他客户端，备份配置并退出原版。
+- 首次安装可选 EXE、免安装 ZIP 或 [Scoop](https://github.com/sliots/CodexPlusPlusLite/blob/codex/lite/docs/LITE.md#scoop)。下载后请对照本次发布的 `SHA256SUMS.txt` 校验文件。
+- 已安装此前的 v2.9.12 时，先备份配置并从托盘退出管理器。安装版重新下载安装程序，选择原安装目录。免安装版将新 ZIP 解压到新目录，运行 `codex-plus-plus.exe`。
+- 已用 Scoop 安装的用户先运行 `scoop cache rm codexplusplus-lite` 清除旧包缓存，再运行 `scoop update --force codexplusplus-lite`。
+- 从原版迁移前，请先备份配置，在原版中断开其他已接管的客户端并退出。详见[版本切换](https://github.com/sliots/CodexPlusPlusLite/blob/codex/lite/docs/LITE.md#版本切换)。
 
 ## 上游 2.9.12 - 2026-12-12
 
