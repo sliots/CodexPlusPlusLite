@@ -13226,6 +13226,7 @@ ${key} = ${value}`]);
     memberLabel: () => memberLabel,
     memberStatus: () => memberStatus,
     memberTarget: () => memberTarget,
+    memoryTargetFromPicker: () => memoryTargetFromPicker,
     modelDispatch: () => modelDispatch,
     modelDisplay: () => modelDisplay,
     modelRoutable: () => modelRoutable,
@@ -13273,6 +13274,7 @@ ${key} = ${value}`]);
     slugify: () => slugify,
     speedOf: () => speedOf,
     splitModels: () => splitModels,
+    strictTargetAvailable: () => strictTargetAvailable,
     subscriptionBlockReason: () => subscriptionBlockReason,
     toGatewayPreset: () => toGatewayPreset,
     toggleFavoriteModel: () => toggleFavoriteModel,
@@ -13649,6 +13651,10 @@ ${count + 1}`;
       titleModel: source.titleModel ?? "",
       compactionModel: source.compactionModel ?? "",
       compactionReasoningEffort: source.compactionReasoningEffort ?? "",
+      memoryExtractModel: source.memoryExtractModel ?? "",
+      memoryExtractTarget: source.memoryExtractTarget,
+      memoryConsolidationModel: source.memoryConsolidationModel ?? "",
+      memoryConsolidationTarget: source.memoryConsolidationTarget,
       contextWindow: source.contextWindow ? String(source.contextWindow) : "",
       poolExclude: [...source.poolExclude ?? []],
       autoJoinProviders: source.autoJoinProviders !== false
@@ -13737,6 +13743,10 @@ ${count + 1}`;
       titleModel: draft.titleModel.trim(),
       compactionModel: draft.compactionModel.trim(),
       compactionReasoningEffort: draft.compactionReasoningEffort.trim(),
+      memoryExtractModel: draft.memoryExtractModel.trim(),
+      memoryExtractTarget: draft.memoryExtractTarget,
+      memoryConsolidationModel: draft.memoryConsolidationModel.trim(),
+      memoryConsolidationTarget: draft.memoryConsolidationTarget,
       contextWindow: window && Number.isFinite(window) ? window : null,
       poolExclude: [...draft.poolExclude],
       autoJoinProviders: draft.autoJoinProviders
@@ -13822,6 +13832,25 @@ ${count + 1}`;
     if (disabledGroup(payload, model)) return false;
     const lower = model.trim().toLowerCase();
     return agentModels(payload, exclude).some((known) => known.toLowerCase() === lower) || qualifiedProvider(payload, model.trim(), exclude) !== null;
+  }
+  function memoryTargetFromPicker(item, previous) {
+    if (item.defaultModelSelection) {
+      const reselect = previous?.kind === "provider" && previous.providerRemoved;
+      return { kind: "provider", ...item.defaultModelSelection, ...reselect ? { reselect: true } : {} };
+    }
+    return { kind: item.model.startsWith(GROUP_MODEL_PREFIX) ? "group" : "auto" };
+  }
+  function strictTargetAvailable(payload, model, exclude, target) {
+    const slug = modelSlugFromRowName(model.trim());
+    if (!slug || !payload) return true;
+    if (target?.kind === "provider") {
+      const upstream = modelSlugFromRowName(target.upstreamModel);
+      return !target.providerRemoved && slug === `${target.providerId}/${upstream}` && servingProviders(payload, upstream, exclude).some((entry) => entry.id === target.providerId && (entry.source ?? "") === target.providerSource);
+    }
+    if (target?.kind === "group") {
+      return payload.groups.some((group) => !group.disabled && groupModelId(group.id).toLowerCase() === slug.toLowerCase() && group.members.length > 0);
+    }
+    return target?.kind === "auto" && servingProviders(payload, slug, exclude).length > 0;
   }
   function validateDraft(draft, payload, retainedModel, retainedSelection) {
     if (payload) {
@@ -32068,12 +32097,12 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     // 严格锁死仅解析 "local"（不接收外部 hostId 参数），只校验并返回有效本机客户端。
     window.__codexPlusResolveLocalHostClient = async () => {
       const client = await codexPlusAppServerClient("local");
-      return client
-        && client.hostId === "local"
-        && client.disposed !== true
-        && typeof client.sendRequest === "function"
-        ? client
-        : null;
+      if (!client || client.disposed === true || typeof client.sendRequest !== "function") return null;
+      if (typeof client.hostId === "string") return client.hostId === "local" ? client : null;
+      // 新版跨进程代理的属性也是代理。只暴露已核实归属的请求入口，保留原方法的接收者。
+      if (typeof client.getHostId !== "function" ||
+          await client.getHostId() !== "local") return null;
+      return { hostId: "local", sendRequest: (method, params) => client.sendRequest(method, params) };
     };
     // 后台、工具、钩子经 CDP 调：window.__codexPlusUiCall("ask", 参数)。
     window.__codexPlusUiCall = (name, params) => {

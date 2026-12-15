@@ -44,6 +44,7 @@ import { preferredProviderSyncTarget } from "./provider-sync-target";
 import { resolveLaunchStatus, launchCompletionNotice } from "./launch-status";
 import { subscribeLanguage, getLanguage, t, tf, toggleLanguage } from "@/i18n";
 import { relayProfileSwitchValidation, isAggregateRelayProfile, activeRelayProfile, configureRelayProfileEditing, createRelayProfile, syncLegacyRelayFields } from "./relay-profile-editing";
+import { webSearchSettingsIssue } from "./web-search-settings";
 import {
   applyResolvedTheme,
   loadThemePreference,
@@ -107,6 +108,7 @@ import {
   statusClass,
   statusLabel,
   stringifyError,
+  webSearchSettingsValidationMessage,
 } from "./app-shared";
 import {
   agentEntryRoute,
@@ -357,6 +359,7 @@ export function App() {
     resolve: (selectedIds: string[] | null) => void;
   } | null>(null);
   const [overview, setOverview] = useState<OverviewResult | null>(null);
+  const inventorySequence = useRef(0);
   const [settings, setSettingsWithRuntime] = useState<SettingsResult | null>(null);
   // 只有 refresh_user_script_inventory / reload_user_scripts 的返回值问过 Codex 页面、带各拓展的运行状态，
   // 它们用 setSettingsWithRuntime 整份替换。其余命令（保存设置、切「下次启动跳过拓展」、保存拓展配置、
@@ -634,11 +637,16 @@ export function App() {
     return null;
   };
 
-  const refreshUserScriptInventory = async () => {
+  const refreshUserScriptInventory = async (external = false) => {
+    const sequence = ++inventorySequence.current;
     const result = await run(() => call<SettingsResult>("refresh_user_script_inventory"));
-    if (result) {
-      // 这份清单带页面运行状态（Codex 没开时就是实打实的「未加载」）：整份替换，不沿用旧状态。
-      setSettingsWithRuntime(result);
+    if (result && sequence === inventorySequence.current) {
+      // 外部更新只同步清单和运行状态，不回写其它设置。
+      if (external) {
+        setSettingsWithRuntime((current) => current ? { ...current, user_scripts: result.user_scripts } : result);
+      } else {
+        setSettingsWithRuntime(result);
+      }
     }
     return result;
   };
@@ -647,10 +655,11 @@ export function App() {
   const codexStopped = overview?.runtime_health?.codex_app?.status === "stopped"
     && overview.runtime_health.debugger?.status === "disconnected";
   const reloadUserScripts = async (silent = false) => {
+    const sequence = ++inventorySequence.current;
     const result = await run(() => call<SettingsResult>("reload_user_scripts"));
     if (result) {
       // 热重载的结果就是最新的运行状态（失败时是「未加载」/「状态待确认」）：整份替换。
-      setSettingsWithRuntime(result);
+      if (sequence === inventorySequence.current) setSettingsWithRuntime(result);
       showResultNotice(t("本地拓展"), result, { silentSuccess: silent });
     }
     return result?.status;
@@ -659,6 +668,7 @@ export function App() {
   const setUserScriptsEnabled = async (enabled: boolean) => {
     const result = await run(() => call<SettingsResult>("set_user_scripts_enabled", { enabled }));
     if (!result) return;
+    ++inventorySequence.current;
     setSettings(result);
     showResultNotice(t("本地拓展"), result);
     if (isSuccessStatus(result.status) && !codexStopped) await reloadUserScripts();
@@ -667,15 +677,17 @@ export function App() {
   const setUserScriptsSkipNextStart = async (skip: boolean) => {
     const result = await run(() => call<SettingsResult>("set_user_scripts_skip_next_start", { skip }));
     if (!result) return;
+    ++inventorySequence.current;
     setSettings(result);
     showResultNotice(t("本地拓展"), result);
   };
 
   /// 保存拓展配置后热重载，页面侧的 ctx.config 才会读到新值。
-  /// merge：拓展自己的面板保存（codexPlusManager.config.set），只覆盖给出的项；设置表单提交整份，照旧整份替换。
+  /// merge：通用表单与拓展自己的面板都只覆盖实际改动项。
   const setExtensionConfig = async (key: string, values: Record<string, unknown>, options: { silent?: boolean; merge?: boolean } = {}) => {
     const result = await run(() => call<SettingsResult>("set_extension_config", { key, values, merge: options.merge === true }));
     if (!result) return false;
+    ++inventorySequence.current;
     setSettings(result);
     // 拓展配置自动保存成功时不弹提示，失败照常提示。
     showResultNotice(t("本地拓展"), result, { silentSuccess: options.silent === true });
@@ -694,6 +706,7 @@ export function App() {
   const setUserScriptEnabled = async (key: string, enabled: boolean) => {
     const result = await run(() => call<SettingsResult>("set_user_script_enabled", { key, enabled }));
     if (result) {
+      ++inventorySequence.current;
       setSettings(result);
       if (!isSuccessStatus(result.status) || codexStopped) {
         showResultNotice(t("本地拓展"), result);
@@ -715,9 +728,11 @@ export function App() {
     if (!(await appConfirm(question, { title: isPackage ? t("卸载拓展") : t("删除脚本"), confirmText: isPackage ? t("卸载") : t("删除"), danger: true }))) return;
     const result = await run(() => call<SettingsResult>("delete_user_script", { key }));
     if (result) {
+      ++inventorySequence.current;
       setSettings(result);
       showResultNotice(t("本地拓展"), result);
-      await refreshUserScriptInventory();
+      if (isSuccessStatus(result.status) && !codexStopped) await reloadUserScripts(true);
+      else await refreshUserScriptInventory();
     }
   };
 
@@ -1347,6 +1362,11 @@ export function App() {
 
   const saveSettings = async () => {
     const next = normalizeSettings(settingsForm);
+    const webSearchIssue = webSearchSettingsValidationMessage(webSearchSettingsIssue(next.webSearch));
+    if (webSearchIssue) {
+      showNotice(t("Web 搜索"), webSearchIssue, "failed");
+      return;
+    }
     const result = await run(() => call<SettingsResult>("save_settings", { settings: next }));
     if (result) {
       if (isSuccessStatus(result.status)) {
@@ -1359,6 +1379,11 @@ export function App() {
 
   const saveSettingsValue = async (next: BackendSettings, silent = true) => {
     const normalized = normalizeSettings(next);
+    const webSearchIssue = webSearchSettingsValidationMessage(webSearchSettingsIssue(normalized.webSearch));
+    if (webSearchIssue) {
+      showNotice(t("Web 搜索"), webSearchIssue, "failed");
+      return null;
+    }
     const result = await run(() => call<SettingsResult>("save_settings", { settings: normalized }));
     if (result && isSuccessStatus(result.status)) {
       const saved = normalizeSettings(result.settings);
@@ -1406,6 +1431,8 @@ export function App() {
   /// 草稿仍是「有修改」，由页面下一轮再存。
   const autoSaveSettings = async (snapshot: BackendSettings): Promise<AutoSaveOutcome> => {
     const normalized = normalizeSettings(snapshot);
+    const webSearchIssue = webSearchSettingsValidationMessage(webSearchSettingsIssue(normalized.webSearch));
+    if (webSearchIssue) return { status: "invalid", message: webSearchIssue };
     try {
       const result = await call<SettingsResult>("save_settings", { settings: normalized });
       if (!isSuccessStatus(result.status)) return { status: "failed", message: result.message };
@@ -2237,6 +2264,19 @@ export function App() {
     };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
+  }, []);
+
+  // 拓展保存配置和热重载可能连续触发通知，只读取最后一次清单。
+  useEffect(() => {
+    let timer: number | undefined;
+    const listener = listen("codex-plus-user-scripts-changed", () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void refreshUserScriptInventory(true), 80);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      void listener.then((unlisten) => unlisten());
+    };
   }, []);
 
   // 网关改了 Codex 的直连设置（接入 / 断开网关），或在 Codex 设置页改了开关：

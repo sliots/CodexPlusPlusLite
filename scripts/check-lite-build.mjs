@@ -19,7 +19,7 @@ const modules = new Set(Array.from(
   deps.matchAll(/(?:crates\/codex-plus-(?:core|data)|apps\/codex-plus-manager\/src-tauri)\/src\/([\w/-]+\.rs)\b/g),
   (match) => match[1],
 ));
-for (const required of ["main.rs", "commands.rs", "gateway/server.rs", "extension_config.rs"]) {
+for (const required of ["main.rs", "commands.rs", "gateway/server.rs", "web_search.rs", "extension_config.rs"]) {
   check(modules.has(required), "编译清单缺少 " + required);
 }
 const retired = [
@@ -51,7 +51,9 @@ for (const file of files) {
 const renderer = readFileSync(join(root, "assets/inject/renderer-inject.js"));
 const binary = readFileSync(join(release, exe));
 check(renderer.length && binary.includes(renderer), "程序没有内嵌当前注入脚本");
-check(binary.includes("extension_manager_data"), "缺少 Codex 拓展命令");
+for (const command of ["extension_manager_data", "extension_manager_readme", "extension_manager_preview"]) {
+  check(binary.includes(command), "缺少本地拓展命令 " + command);
+}
 
 // 旧命令行参数仍需用于拒绝旧版启动请求。模型、供应商名也不代表客户端接入。
 const markers = [
@@ -61,6 +63,8 @@ const markers = [
   "cloudflared", "手机跨网访问", "Web 外出连接",
   "start_codex_multi_instance", "dream_skin_library", "data-dream-skin", "check_update", "perform_update",
   "config_doctor_run", "claude_local_status", "claudeDesktopLocal", "claude_provider_list",
+  "save_gateway_multi_agent_routing", "gateway-agent-roles.json", "sync_agent_role_configs",
+  "codexPlusPublishPayload", "codexPlusExtensionCardsCss", "openCodexPlusExtensionPublish",
   "scan_gateway_local_logins", "load_agent_mcp", "claude-gw-", "mythos-gw-",
   "桌宠与活动", "codexAppPetRealMouseLook", "codexAppActivityOverlayRight", "__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__",
   "codexPlusRailExtensionsId", "codexPlusRailTasksId", "renderCodexPlusExtensions", "openCodexPlusTaskBoardPage",

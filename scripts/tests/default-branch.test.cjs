@@ -23,7 +23,8 @@ test("Lite 构建、打包与预热仅包含 Windows x64 和 macOS arm64", () =>
     assert.match(source, /lipo -archs "\$binary"/);
   }
   const windows = builds.split("  macos-dmg:")[0];
-  for (const file of ["retired-features", "settings-groups", "default-branch", "release-lite"]) {
+  assert.ok(windows.includes('node --test "assets/inject/*.test.cjs" scripts/tests/check-native-fast.test.cjs'), "运行全部注入回归测试");
+  for (const file of ["default-branch", "release-lite"]) {
     assert.ok(windows.includes("/" + file + ".test.cjs"), "未运行 " + file);
   }
   assert.match(release, /--pattern "\$base-macos-arm64\.dmg"/);

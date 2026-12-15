@@ -78,6 +78,7 @@
     "src/extension-host-model.test.ts",
     "src/extension-host-model.ts",
     "src/extension-permissions.test.ts",
+    "src/extension-publish-sidebar.test.ts",
     "src/multi-launch-model.test.ts",
     "src/multi-launch-model.ts",
     "src/remote-control-page.test.ts",

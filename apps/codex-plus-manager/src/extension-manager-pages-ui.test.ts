@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { extensionImages } from "./extension-ecosystem-model.ts";
 import { localScriptState } from "./script-market-model.ts";
 import { managerExtensionPages, managerPageOverrideConflicts } from "./extension-manager-pages.ts";
 import { EN_TEMPLATE } from "./i18n-en.ts";
@@ -52,7 +53,7 @@ function renderRow(props: Record<string, unknown>) {
       return [states[index], (next: unknown) => { states[index] = typeof next === "function" ? (next as (value: unknown) => unknown)(states[index]) : next; }];
     },
     useEffect: () => {},
-    localScriptState,
+    localScriptState, extensionImages,
     isKnownRoute: (id: string) => Object.hasOwn(routeLabels, id),
     routeTitle: (id: string) => routeLabels[id],
     localServiceRoutes: ["gatewayProviders", "gatewayRouting", "gateway", "gatewaySettings"],
@@ -69,6 +70,21 @@ const extension = (extra: Record<string, unknown> = {}) => ({
 });
 const actions = new Proxy({}, { get: () => () => Promise.resolve() });
 const openPanel = (nodes: Element[]) => nodes.find((node) => node.type === "MenuItem" && /打开面板|收起面板/.test(textOf(node)));
+
+test("本地拓展卡片的封面、详情和说明只使用当前安装包", () => {
+  const script = extension();
+  const preview = "codexpp-preview:user:board:1";
+  const screenshot = "codexpp-preview:user:board:2";
+  Object.assign(script.package, { preview, screenshots: [screenshot, preview], readme: true });
+  const row = renderRow({ script, globalEnabled: true, actions, managerPageAvailable: true });
+  const nodes = row.render();
+  assert.equal(nodes.find((node) => node.type === "ExtensionCover")?.props.preview, preview);
+  nodes.find((node) => node.props.className === "ext-market-row-main")!.props.onClick();
+  const detail = row.render().find((node) => node.type === "ExtensionDetailDialog")?.props.detail;
+  assert.equal(detail.readmeKey, script.key);
+  assert.deepEqual(detail.images, [preview, screenshot]);
+  assert.ok(detail.metadata.some((item: { label: string; value: string }) => item.label === "版本" && item.value === script.package.version));
+});
 
 test("行菜单「打开面板」和侧栏入口同一个条件：运行出错不影响，清单有错或不可用时没有", () => {
   // 拓展在 Codex 页面里运行出错（status failed + error），清单没问题：页面可用，面板能打开。

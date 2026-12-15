@@ -101,3 +101,86 @@ fn package_icon_resolves_to_an_asset_data_url_or_https_and_ignores_the_rest() {
     assert_eq!(icon("f", json!("assets/click.mp3"), &[("assets/click.mp3", b"ID3")]), Value::Null, "不是图片不当图标");
     assert_eq!(icon("g", json!(""), &[]), Value::Null);
 }
+
+#[test]
+fn package_card_uses_only_local_images_and_never_duplicates_the_cover() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = manager(&temp);
+    write_package(&temp, "notes", &[("assets/cover.png", b"local"), ("assets/second.png", b"second")]);
+    let mut manifest = json!({
+        "id": "notes", "renderer": "main.js", "version": "1.2.3", "author": "Alice",
+        "repository": "https://github.com/alice/notes.git/", "preview": "./assets/cover.png",
+        "screenshots": ["assets/cover.png", "second.png", "docs/demo.png", "../invalid.png", "https://example.invalid/remote.png"],
+    });
+    let file = manager.user_dir().join("notes/codexpp.json");
+    fs::write(&file, manifest.to_string()).unwrap();
+    let item = script(&manager, "user:notes");
+    let package = &item["package"];
+    assert_eq!(package["author"], "Alice");
+    assert!(package.get("repo").is_none());
+    assert!(package.get("channel").is_none());
+    let preview = package["preview"].as_str().unwrap();
+    assert!(preview.starts_with("codexpp-preview:user:notes:"));
+    assert!(!package.to_string().contains("base64,"));
+    manager.set_script_enabled("user:notes", false).unwrap();
+    assert_eq!(manager.extension_preview(preview).unwrap(), "data:image/png;base64,bG9jYWw=");
+    assert_eq!(package["screenshots"].as_array().unwrap().len(), 1);
+    let second = package["screenshots"][0].as_str().unwrap();
+    assert_eq!(manager.extension_preview(second).unwrap(), "data:image/png;base64,c2Vjb25k");
+    assert!(!package.to_string().contains("https://"));
+    assert!(manager.extension_preview(&preview.replace("notes", "../notes")).is_err());
+    assert!(manager.extension_preview("file:///notes/assets/cover.png").is_err());
+
+    manifest["repository"] = Value::Null;
+    manifest["preview"] = Value::Null;
+    fs::write(file, manifest.to_string()).unwrap();
+    let item = script(&manager, "user:notes");
+    assert_eq!(item["package"]["preview"], package["preview"]);
+    assert_eq!(item["package"]["screenshots"].as_array().unwrap().len(), 1);
+
+    fs::write(manager.user_dir().join("notes/assets/cover.png"), b"modified").unwrap();
+    let changed = script(&manager, "user:notes");
+    assert_ne!(changed["package"]["preview"], package["preview"]);
+    assert!(manager.extension_preview(preview).is_err());
+    assert_eq!(manager.extension_preview(changed["package"]["preview"].as_str().unwrap()).unwrap(), "data:image/png;base64,bW9kaWZpZWQ=");
+}
+
+#[test]
+fn declared_root_and_docs_images_work_offline_without_exposing_other_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let manager = manager(&temp);
+    write_package(&temp, "notes", &[("cover.png", b"root"), ("assets/cover.png", b"other"), ("docs/demo.png", b"demo")]);
+    fs::write(manager.user_dir().join("outside.png"), b"outside").unwrap();
+    fs::write(manager.user_dir().join("notes/codexpp.json"), json!({
+        "id":"notes", "renderer":"main.js", "preview":"./cover.png",
+        "screenshots":["docs/demo.png", "../outside.png", "main.js", "cover.png"]
+    }).to_string()).unwrap();
+    let item = script(&manager, "user:notes");
+    let package = &item["package"];
+    let read = |src: &Value| manager.extension_preview(src.as_str().unwrap()).unwrap();
+    assert!(read(&package["preview"]).ends_with("cm9vdA=="));
+    assert_eq!(package["screenshots"].as_array().unwrap().len(), 1);
+    assert!(read(&package["screenshots"][0]).ends_with("ZGVtbw=="));
+}
+
+#[test]
+fn preview_cannot_read_retired_bundles_but_allows_same_named_user_packages() {
+    let temp = tempfile::tempdir().unwrap();
+    let bundled = temp.path().join("bundled");
+    let manager = manager(&temp).with_bundled_dir(bundled.clone());
+    for id in ["agent-pet", "image-overlay", "typing-effects"] {
+        write_package(&temp, id, &[("cover.png", b"local")]);
+        let manifest = json!({"id": id, "renderer": "main.js", "preview": "cover.png"});
+        let user_dir = manager.user_dir().join(id);
+        fs::write(user_dir.join("codexpp.json"), manifest.to_string()).unwrap();
+        let retired = bundled.join(id);
+        fs::create_dir_all(&retired).unwrap();
+        for name in ["codexpp.json", "main.js", "cover.png"] {
+            fs::copy(user_dir.join(name), retired.join(name)).unwrap();
+        }
+        let item = script(&manager, &format!("user:{id}"));
+        let preview = item["package"]["preview"].as_str().unwrap();
+        assert_eq!(manager.extension_preview(preview).unwrap(), "data:image/png;base64,bG9jYWw=");
+        assert!(manager.extension_preview(&preview.replace(":user:", ":bundled:")).is_err());
+    }
+}

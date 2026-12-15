@@ -1,6 +1,8 @@
 {
   "excluded": [
+    "09-extension-presentation.generated.js",
     "41-extension-detail.js",
+    "41-extension-publish.js",
     "41-extension-sources.js",
     "45-remote-control-page.js",
     "45-weixin-connect-page.js",
@@ -81,7 +83,7 @@
     {
       "name": "42-provider-editing.generated.js",
       "description": "生成文件：与管理器共用的供应商编辑纯函数（relay-profile-editing.ts，scripts/assemble-provider-editing.mjs 打包）",
-      "lines": 3797
+      "lines": 3826
     },
     {
       "name": "43-provider-page.js",

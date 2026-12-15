@@ -922,6 +922,57 @@ impl DictationSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum WebSearchProvider {
+    #[default]
+    Exa,
+    Tavily,
+}
+
+/// 服务端 Web 搜索配置。默认关闭，不影响既有 Chat/Responses 行为。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WebSearchSettings {
+    pub enabled: bool,
+    pub provider: WebSearchProvider,
+    pub exa_api_key: String,
+    pub exa_api_key_env: String,
+    pub tavily_api_key: String,
+    pub tavily_api_key_env: String,
+    pub result_limit: u8,
+    /// 单次用户请求内允许执行的最大 web_search 轮数。
+    pub max_rounds: u8,
+    pub timeout_seconds: u64,
+}
+
+impl Default for WebSearchSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            provider: WebSearchProvider::Exa,
+            exa_api_key: String::new(),
+            exa_api_key_env: "EXA_API_KEY".to_string(),
+            tavily_api_key: String::new(),
+            tavily_api_key_env: "TAVILY_API_KEY".to_string(),
+            result_limit: 5,
+            max_rounds: 3,
+            timeout_seconds: 20,
+        }
+    }
+}
+
+impl WebSearchSettings {
+    pub fn normalize(&mut self) {
+        self.exa_api_key = self.exa_api_key.trim().to_string();
+        self.exa_api_key_env = self.exa_api_key_env.trim().to_string();
+        self.tavily_api_key = self.tavily_api_key.trim().to_string();
+        self.tavily_api_key_env = self.tavily_api_key_env.trim().to_string();
+        self.result_limit = self.result_limit.clamp(1, 20);
+        self.max_rounds = self.max_rounds.clamp(1, 10);
+        self.timeout_seconds = self.timeout_seconds.clamp(1, 60);
+    }
+}
 const USAGE_DETAIL_CONSENT_KEY: &str = "usageExecutionDetailEnabled";
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -941,6 +992,8 @@ pub struct BackendSettings {
     pub settings_revision: String,
     #[serde(default)]
     pub dictation: DictationSettings,
+    #[serde(rename = "webSearch", default)]
+    pub web_search: WebSearchSettings,
     #[serde(rename = "codexAppPath", default)]
     pub codex_app_path: String,
     /// 自动接管官方 App：开启后用户自己双击启动官方 App 时由 Codex++ 接管并注入。
@@ -1256,6 +1309,7 @@ impl Default for BackendSettings {
         Self {
             settings_revision: String::new(),
             dictation: DictationSettings::default(),
+            web_search: WebSearchSettings::default(),
             codex_app_path: String::new(),
             codex_app_auto_takeover: false,
             codex_app_auto_takeover_when_active: default_auto_takeover_when_active(),
@@ -2277,9 +2331,14 @@ impl SettingsStore {
         let mut settings = normalize_settings_config_sections(settings.clone());
         settings.codex_extra_args = normalize_codex_extra_args(&settings.codex_extra_args);
         // 完整表单保存只保留已有授权，不能代替权限页上的明确开启。
-        settings.usage_history_enabled &= raw.get("usageHistoryEnabled") == Some(&Value::Bool(true))
-            && raw.get(USAGE_DETAIL_CONSENT_KEY) == Some(&Value::Bool(true));
+        let requested = raw.get("usageHistoryEnabled") == Some(&Value::Bool(true));
+        let consented = raw.get(USAGE_DETAIL_CONSENT_KEY) == Some(&Value::Bool(true));
+        settings.usage_history_enabled &= requested && consented;
         let mut next = settings_to_object(&settings);
+        // 旧配置待确认时，表单读到的是有效值 false，不是用户在权限页明确关闭。
+        if requested && !consented {
+            next.insert("usageHistoryEnabled".into(), Value::Bool(true));
+        }
         next.insert(
             USAGE_DETAIL_CONSENT_KEY.into(),
             Value::Bool(settings.usage_history_enabled),
@@ -2383,11 +2442,8 @@ impl SettingsStore {
             .unwrap_or_default();
         candidate.session_retention_policies =
             generic_retention_policies(&original_raw, &requested, &candidate.session_source_rules)?;
+        // raw 已合入显式开关；只对返回值应用授权，不能用有效值覆盖待迁移的原始开关。
         candidate.usage_history_enabled &= candidate.usage_execution_detail_consent;
-        raw.insert(
-            "usageHistoryEnabled".into(),
-            Value::Bool(candidate.usage_history_enabled),
-        );
         raw.insert(
             USAGE_DETAIL_CONSENT_KEY.into(),
             Value::Bool(candidate.usage_history_enabled),
@@ -2515,6 +2571,49 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
             );
         }
         target.insert("dictation".to_string(), Value::Object(dictation));
+    }
+    if let Some(patch) = source.get("webSearch").and_then(Value::as_object) {
+        let mut web_search = target
+            .get("webSearch")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        merge_bool_setting(&mut web_search, patch, "enabled");
+        if let Some(value @ ("exa" | "tavily")) = patch.get("provider").and_then(Value::as_str) {
+            web_search.insert("provider".to_string(), Value::String(value.to_string()));
+        }
+        for key in [
+            "exaApiKey",
+            "exaApiKeyEnv",
+            "tavilyApiKey",
+            "tavilyApiKeyEnv",
+        ] {
+            if let Some(value) = patch.get(key).and_then(Value::as_str) {
+                let value = value.trim();
+                // 页面只收到已配置状态，不会回显密钥；空白或缺失表示保留已有的密钥。
+                if matches!(key, "exaApiKey" | "tavilyApiKey") && value.is_empty() {
+                    continue;
+                }
+                web_search.insert(key.to_string(), Value::String(value.to_string()));
+            }
+        }
+        for key in ["resultLimit", "maxRounds", "timeoutSeconds"] {
+            if let Some(value) = patch.get(key).and_then(Value::as_u64) {
+                let (min, max) = match key {
+                    "resultLimit" => (1, 20),
+                    "maxRounds" => (1, 10),
+                    _ => (1, 60),
+                };
+                web_search.insert(key.to_string(), Value::from(value.clamp(min, max)));
+            }
+        }
+        let mut normalized: WebSearchSettings =
+            serde_json::from_value(Value::Object(web_search)).unwrap_or_default();
+        normalized.normalize();
+        target.insert(
+            "webSearch".to_string(),
+            serde_json::to_value(normalized).unwrap_or_default(),
+        );
     }
     merge_bool_setting(target, source, "relayPreserveNonproviderSettings");
     target.remove("codexAppPluginAutoExpand");
@@ -3225,6 +3324,7 @@ fn normalize_settings_config_sections(mut settings: BackendSettings) -> BackendS
         USAGE_HISTORY_MAX_STORAGE_MIB,
     );
     settings.dictation.normalize();
+    settings.web_search.normalize();
     settings.ccs_db_path = settings.ccs_db_path.trim().to_string();
     settings.ccs_import_sources.retain(|id, _| settings.relay_profiles.iter().any(|profile| &profile.id == id));
     let (common, extracted_context) =
@@ -3397,28 +3497,68 @@ pub fn atomic_write_with(
     path: &Path,
     write_contents: impl FnOnce(&mut File) -> std::io::Result<()>,
 ) -> anyhow::Result<()> {
+    atomic_write_stream(path, write_contents, false)
+}
+
+pub(crate) fn atomic_write_stream(
+    path: &Path,
+    write_contents: impl FnOnce(&mut File) -> std::io::Result<()>,
+    _preserve_windows_dacl: bool,
+) -> anyhow::Result<()> {
     // 目标是软链接时（常见于把 ~/.codex/config.toml 链到 dotfiles 仓库），
     // 原子替换要落在链接指向的真实文件上；直接 rename 会把链接本身换成普通文件，
     // 链接被悄悄断开，dotfiles 里的原文件不再更新。
     let resolved = resolve_symlink_target(path);
-    let path = resolved.as_deref().unwrap_or(path);
-    if let Some(parent) = path.parent() {
+    let target = resolved.as_deref().unwrap_or(path);
+    if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create directory {}", parent.display()))?;
     }
 
     // 保留原文件权限：临时文件默认权限不一定和它一致。
-    let existing_permissions = match fs::metadata(path) {
+    let existing_permissions = match fs::metadata(target) {
         Ok(metadata) => Some(metadata.permissions()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => {
             return Err(error)
-                .with_context(|| format!("failed to read permissions for {}", path.display()));
+                .with_context(|| format!("failed to read permissions for {}", target.display()));
         }
     };
-    let temp_path = temp_path_for(path);
+    let temp_path = temp_path_for(target);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if let Some(permissions) = &existing_permissions {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(permissions.mode() & 0o600);
+    }
+    // 创建失败时临时路径不属于本次写入，不能进入下方的失败清理。
+    let mut temp_file = options.open(&temp_path)
+        .with_context(|| format!("failed to create temp file {}", temp_path.display()))?;
     let write_result = (|| -> std::io::Result<()> {
-        let mut temp_file = File::create(&temp_path)?;
+        #[cfg(windows)]
+        if _preserve_windows_dacl && let Err(error) = copy_file_dacl(target, &temp_path) {
+            use std::os::windows::io::AsRawHandle;
+            use windows::Win32::Foundation::HANDLE;
+            use windows::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
+
+            // 只有卷明确不支持持久 ACL 时，才允许不复制权限。
+            const FILE_PERSISTENT_ACLS: u32 = 0x0000_0008;
+            let mut flags = 0;
+            let volume = unsafe {
+                GetVolumeInformationByHandleW(
+                    HANDLE(temp_file.as_raw_handle()),
+                    None,
+                    None,
+                    None,
+                    Some(&mut flags),
+                    None,
+                )
+            };
+            if volume.is_err() || flags & FILE_PERSISTENT_ACLS != 0 {
+                return Err(error);
+            }
+        }
         write_contents(&mut temp_file)?;
         temp_file.flush()?;
         if let Some(permissions) = existing_permissions {
@@ -3429,22 +3569,71 @@ pub fn atomic_write_with(
         temp_file.sync_all()?;
         Ok(())
     })();
+    drop(temp_file);
     if let Err(error) = write_result {
         let _ = fs::remove_file(&temp_path);
         return Err(error)
             .with_context(|| format!("failed to write temp file {}", temp_path.display()));
     }
-    if let Err(error) = replace_file(&temp_path, path) {
+    if let Err(error) = replace_file(&temp_path, target) {
         let _ = fs::remove_file(&temp_path);
         return Err(error).with_context(|| {
             format!(
                 "failed to replace {} with {}",
-                path.display(),
+                target.display(),
                 temp_path.display()
             )
         });
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn copy_file_dacl(source: &Path, target: &Path) -> std::io::Result<()> {
+    use windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
+    use windows::Win32::Security::{
+        DACL_SECURITY_INFORMATION, GetFileSecurityW, GetSecurityDescriptorControl,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
+        SetFileSecurityW, UNPROTECTED_DACL_SECURITY_INFORMATION,
+    };
+    use windows::core::HSTRING;
+
+    let source = HSTRING::from(source);
+    let target = HSTRING::from(target);
+    let mut len = 0;
+    // 先取安全描述符大小；用 DWORD 对齐的缓冲区接收自相对描述符。
+    unsafe {
+        if !GetFileSecurityW(
+            &source,
+            DACL_SECURITY_INFORMATION.0,
+            PSECURITY_DESCRIPTOR::default(),
+            0,
+            &mut len,
+        )
+        .as_bool()
+        {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_INSUFFICIENT_BUFFER.0 as i32) {
+                return Err(error);
+            }
+        }
+        let mut storage = vec![0u32; (len as usize).div_ceil(std::mem::size_of::<u32>())];
+        let descriptor = PSECURITY_DESCRIPTOR(storage.as_mut_ptr().cast());
+        GetFileSecurityW(&source, DACL_SECURITY_INFORMATION.0, descriptor, len, &mut len)
+            .ok()
+            .map_err(std::io::Error::other)?;
+        let (mut control, mut revision) = (0, 0);
+        GetSecurityDescriptorControl(descriptor, &mut control, &mut revision)
+            .map_err(std::io::Error::other)?;
+        let inheritance = if control & SE_DACL_PROTECTED.0 != 0 {
+            PROTECTED_DACL_SECURITY_INFORMATION
+        } else {
+            UNPROTECTED_DACL_SECURITY_INFORMATION
+        };
+        SetFileSecurityW(&target, DACL_SECURITY_INFORMATION | inheritance, descriptor)
+            .ok()
+            .map_err(std::io::Error::other)
+    }
 }
 
 #[cfg(not(windows))]
@@ -3780,6 +3969,19 @@ mod tests {
             .map(|entry| entry.file_name()).collect();
         assert_eq!(leftovers.len(), 1, "链接所在目录不应残留临时文件：{leftovers:?}");
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn atomic_write_aborts_before_staging_if_the_dacl_cannot_be_read() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("removed-request-log.jsonl");
+
+        let result = atomic_write_stream(&target, |_| panic!("staged data without DACL"), true);
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0);
+    }
+
     /// 每次新建一个随机命名的空目录。不能用「进程号 + 计数器」命名：目录不会删除，
     /// 进程号复用后会撞上上次留下的 settings.json，保存时报 settings_revision_conflict。
     fn temp_dir() -> std::path::PathBuf {
@@ -3792,15 +3994,24 @@ mod tests {
 
     #[test]
     fn atomic_write_replaces_existing_file_and_removes_temp_file() {
-        let dir = temp_dir();
-        let path = dir.join("settings.json");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
         std::fs::write(&path, b"old").unwrap();
+        let check = |expected: &[u8]| {
+            assert_eq!(std::fs::read(&path).unwrap(), expected);
+            let entries: Vec<_> = std::fs::read_dir(dir.path()).unwrap()
+                .map(|entry| entry.unwrap().path()).collect();
+            assert_eq!(entries, [path.clone()], "不应遗留临时文件");
+        };
 
+        let failed = atomic_write_with(&path, |file| {
+            std::io::Write::write_all(file, b"partial")?;
+            Err(std::io::Error::other("simulated write failure"))
+        });
+        assert!(failed.is_err());
+        check(b"old");
         atomic_write(&path, b"new").unwrap();
-
-        assert_eq!(std::fs::read(&path).unwrap(), b"new");
-        assert!(!dir.join("settings.json.tmp").exists());
-        std::fs::remove_dir_all(dir).unwrap();
+        check(b"new");
     }
 
     #[test]
@@ -3822,6 +4033,112 @@ mod tests {
         assert!(settings.relay_common_config_contents.is_empty());
         assert_eq!(settings.relay_test_model, default_relay_test_model());
         assert!(!settings.codex_app_answer_outline_enabled);
+    }
+
+    #[test]
+    fn web_search_settings_default_off_and_round_trip_per_provider() {
+        let dir = temp_dir();
+        let store = SettingsStore::new(dir.join("settings.json"));
+        let mut settings = BackendSettings::default();
+        assert_eq!(settings.web_search.max_rounds, 3);
+        settings.web_search = WebSearchSettings {
+            enabled: true,
+            provider: WebSearchProvider::Tavily,
+            exa_api_key: " exa-key ".to_string(),
+            exa_api_key_env: "EXA_TEST_KEY".to_string(),
+            tavily_api_key: "tavily-key".to_string(),
+            tavily_api_key_env: "TAVILY_TEST_KEY".to_string(),
+            result_limit: 99,
+            max_rounds: 99,
+            timeout_seconds: 0,
+        };
+
+        store.save(&settings).unwrap();
+        let loaded = store.load().unwrap();
+
+        assert!(loaded.web_search.enabled);
+        assert_eq!(loaded.web_search.provider, WebSearchProvider::Tavily);
+        assert_eq!(loaded.web_search.exa_api_key, "exa-key");
+        assert_eq!(loaded.web_search.exa_api_key_env, "EXA_TEST_KEY");
+        assert_eq!(loaded.web_search.tavily_api_key, "tavily-key");
+        assert_eq!(loaded.web_search.tavily_api_key_env, "TAVILY_TEST_KEY");
+        assert_eq!(loaded.web_search.result_limit, 20);
+        assert_eq!(loaded.web_search.max_rounds, 10);
+        assert_eq!(loaded.web_search.timeout_seconds, 1);
+    }
+
+    #[test]
+    fn web_search_update_patch_merges_without_resetting_other_settings() {
+        let dir = temp_dir();
+        let store = SettingsStore::new(dir.join("settings.json"));
+        let initial = BackendSettings::default();
+        store.save(&initial).unwrap();
+
+        let updated = store
+            .update(json!({
+                "webSearch": {
+                    "enabled": true,
+                    "provider": "tavily",
+                    "tavilyApiKey": "tavily-key",
+                    "resultLimit": 99,
+                    "maxRounds": 99,
+                    "timeoutSeconds": 61
+                }
+            }))
+            .unwrap();
+        let raw = store.load_raw_object().unwrap();
+        assert_eq!(raw["webSearch"]["enabled"], json!(true));
+
+        assert!(updated.web_search.enabled);
+        assert_eq!(updated.web_search.provider, WebSearchProvider::Tavily);
+        assert_eq!(updated.web_search.tavily_api_key, "tavily-key");
+        assert_eq!(updated.web_search.tavily_api_key_env, "TAVILY_API_KEY");
+        assert_eq!(updated.web_search.result_limit, 20);
+        assert_eq!(updated.web_search.max_rounds, 10);
+        assert_eq!(updated.web_search.timeout_seconds, 60);
+        assert_eq!(updated.codex_app_path, initial.codex_app_path);
+        assert_eq!(updated.relay_profiles, initial.relay_profiles);
+    }
+
+    #[test]
+    fn web_search_update_preserves_stored_keys_when_fields_are_blank_or_missing() {
+        const EXA_SENTINEL: &str = "SENTINEL_EXA_KEY_DO_NOT_LEAK";
+        const TAVILY_SENTINEL: &str = "SENTINEL_TAVILY_KEY_DO_NOT_LEAK";
+
+        let dir = temp_dir();
+        let store = SettingsStore::new(dir.join("settings.json"));
+        let mut initial = BackendSettings::default();
+        initial.web_search.exa_api_key = EXA_SENTINEL.to_string();
+        initial.web_search.tavily_api_key = TAVILY_SENTINEL.to_string();
+        store.save(&initial).unwrap();
+
+        let updated = store
+            .update(json!({
+                "webSearch": {
+                    "enabled": true,
+                    "provider": "tavily",
+                    "exaApiKey": "",
+                    "tavilyApiKey": "   ",
+                    "resultLimit": 7
+                }
+            }))
+            .unwrap();
+        assert_eq!(updated.web_search.exa_api_key, EXA_SENTINEL);
+        assert_eq!(updated.web_search.tavily_api_key, TAVILY_SENTINEL);
+        assert_eq!(updated.web_search.result_limit, 7);
+
+        let updated = store
+            .update(json!({
+                "webSearch": {
+                    "enabled": false,
+                    "exaApiKeyConfigured": false,
+                    "tavilyApiKeyConfigured": false
+                }
+            }))
+            .unwrap();
+        assert_eq!(updated.web_search.exa_api_key, EXA_SENTINEL);
+        assert_eq!(updated.web_search.tavily_api_key, TAVILY_SENTINEL);
+        assert!(!updated.web_search.enabled);
     }
 
     #[test]

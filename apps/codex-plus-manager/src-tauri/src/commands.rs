@@ -4453,6 +4453,23 @@ pub fn extension_manager_page(key: String, kind: Option<String>) -> Result<Value
         .map_err(|error| format!("{error:#}"))
 }
 
+/// 只解析本地清单声明的图片引用，不按前端传来的路径读文件。
+#[tauri::command]
+pub async fn extension_manager_preview(src: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || default_user_script_manager().extension_preview(&src))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+pub async fn extension_manager_readme(key: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || default_user_script_manager().extension_readme(&key))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("{error:#}"))
+}
+
 /// 管理器面板的 `codexPlusManager.asset(path)`：只读本拓展包 assets/ 里的资源（设置页在拓展停用时也能取）。
 #[tauri::command]
 pub fn extension_manager_asset(key: String, path: String, kind: Option<String>) -> Result<String, String> {

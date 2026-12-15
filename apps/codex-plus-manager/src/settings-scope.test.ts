@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
+import { action, find, gatewayUI, nodes } from "./gateway-ui.test-helper.ts";
 import { appDeclarationSource, readAppSource } from "./app-source.test-helper.ts";
 
 const text = readAppSource();
@@ -88,4 +89,50 @@ test("使用模式已经取消：页面不再按模式隐藏，也没有顺带�
   // 「只用增强功能」会在提交前关闭 relayProfilesEnabled；模式没了，这条写设置的路径也没了。
   assert.doesNotMatch(text, /commitAgentFocusSelection|relayProfilesEnabled: false \}\)/);
   assert.doesNotMatch(text, /relayOffRequested/);
+});
+
+test("从设置分类实际打开配置备份和外观，操作不出现在 Agent 启动参数里", () => {
+  const ui = gatewayUI();
+  const entries = ui.settingsNavEntries(true);
+  const calls: string[] = [];
+  const actions = {
+    exportSettings: () => calls.push("export"), importSettings: () => calls.push("import"),
+    setThemePreference: (theme: string) => calls.push(theme),
+  };
+  const settings = (key: string) => {
+    const { route, sections } = entries.find((item: any) => item.key === key);
+    assert.equal(ui.activeSettingsEntry(entries, route, sections), key);
+    return ui.mount(ui.GlobalSettingsScreen, { sections, form: {}, actions })();
+  };
+  const config = settings("config");
+  assert.ok(find(config, p => p.title === "配置文件路径"));
+  action(config, "导出").onClick();
+  action(config, "导入").onClick();
+  const general = settings("general");
+  find(general, p => p.ariaLabel === "界面主题").props.onChange("dark");
+  assert.deepEqual(calls, ["export", "import", "dark"]);
+  const agent = ui.mount(ui.AgentSettingsScreen, { form: { codexExtraArgs: ["--example"] }, actions })();
+  const args = (tree: any) => nodes(tree).find(n => n.props["aria-label"] === "Codex 启动参数");
+  assert.equal(args(agent)?.props.value, "--example");
+  assert.equal(args(config) ?? args(general), undefined);
+  assert.ok(!nodes(agent).some(n => ["界面主题", "配置备份与迁移", "配置文件路径"].includes(n.props.title)));
+});
+
+test("齿轮中的 Codex 分类随可用性切换，Agent 标签和全局管理互不侵入", () => {
+  const ui = gatewayUI();
+  const keys = (available: boolean): string[] => ui.settingsNavEntries(available).map((e: any) => e.key);
+  assert.ok(keys(true).includes("codex"));
+  assert.deepEqual(keys(false), keys(true).filter(key => key !== "codex"));
+  assert.ok(!keys(true).includes("computerUse"));
+  assert.equal(ui.routeTool("agentSettings"), "codex");
+  assert.equal(ui.activeSettingsEntry(ui.settingsNavEntries(true), "agentSettings", []), "codex");
+  assert.equal(ui.activeSettingsEntry(ui.settingsNavEntries(true), "settings", ["unknown"]), "general");
+  assert.ok(ui.settingsModeRoutes.has("settings") && ui.settingsModeRoutes.has("agentSettings"));
+  assert.ok(!ui.settingsModeRoutes.has("computerUse"));
+  assert.ok(ui.globalNavigationRoutes.includes("settings") && !ui.globalNavigationRoutes.includes("agentSettings"));
+  assert.ok(!ui.managementNavigationRoutes.includes("computerUse"));
+  assert.deepEqual(ui.gatewayNavigationRoutes, ["gateway", "gatewayRouting"]);
+  for (const tool of ["codex"]) {
+    assert.ok(ui.agentRoutes(tool).every((id: string) => !ui.settingsModeRoutes.has(id) && !ui.globalNavigationRoutes.includes(id)), tool);
+  }
 });

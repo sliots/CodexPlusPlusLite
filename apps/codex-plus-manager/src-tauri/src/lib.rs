@@ -170,6 +170,12 @@ pub fn run() {
                     gateway_commands::notify_settings_changed();
                 },
             );
+            let scripts_app = app.handle().clone();
+            codex_plus_core::user_scripts::on_user_scripts_changed(move || {
+                if let Err(error) = scripts_app.emit("codex-plus-user-scripts-changed", ()) {
+                    eprintln!("通知管理器刷新拓展状态失败：{error}");
+                }
+            });
             // Codex 页面里的「供应商」页经 bridge 调这里的保存 / 切换（core `provider_page`）。
             codex_plus_core::provider_page::set_provider_page_host(commands::provider_page_host());
             // Codex 设置页里的「全局听写热键」经 bridge 调这里保存并重新注册（热键回调在管理器进程里）。
@@ -378,6 +384,8 @@ pub fn run() {
             commands::update_extension_config_live,
             commands::extension_manager_page,
             commands::extension_manager_asset,
+            commands::extension_manager_preview,
+            commands::extension_manager_readme,
             commands::extension_page_call,
             commands::extension_manager_backend_call,
             commands::extension_manager_data,

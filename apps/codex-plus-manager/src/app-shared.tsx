@@ -6,6 +6,7 @@ import { parseContextEntries, splitContextConfigText, type CodexContextEntries }
 import { appConfirm } from "./app-dialog";
 import { enhancementPlatformFromUserAgent } from "./enhancement-catalog";
 import { defaultDictationSettings, normalizeDictationSettings } from "./dictation-settings";
+import { defaultWebSearchSettings, normalizeWebSearchSettings, type WebSearchSettingsIssue } from "./web-search-settings";
 import { providerAvatarText } from "./provider-name";
 import { normalizeUpstreamHeaderTimeoutSecs } from "./upstream-header-timeout";
 import { normalizeRetryTimeoutSettings } from "./retry-timeout-settings";
@@ -62,6 +63,7 @@ export const defaultSettings: BackendSettings = {
   codexAppAutoTakeoverWhenActive: "defer",
   codexExtraArgs: [],
   dictation: defaultDictationSettings(),
+  webSearch: defaultWebSearchSettings(),
   providerSyncEnabled: false,
   sessionIndexRepairEnabled: true,
   threadModelFollowSwitchEnabled: false,
@@ -211,6 +213,8 @@ export function gatewayProviderDeleteImpact(
       || refsModel(binding.titleModel, exclude)
       || refsModel(binding.compactionModel, exclude)
       || refsModel(binding.autoReviewModel, exclude)
+      || refsModel(binding.memoryExtractModel, exclude)
+      || refsModel(binding.memoryConsolidationModel, exclude)
     ));
     const imageHit = imageModel.trim().toLowerCase().startsWith(prefix);
     if (bindingHit || imageHit) {
@@ -736,6 +740,7 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
     usageHistoryEnabled: settings.usageHistoryEnabled === true,
     ccsDbPath: (settings.ccsDbPath || "").trim(),
     dictation: normalizeDictationSettings(settings.dictation),
+    webSearch: normalizeWebSearchSettings(settings.webSearch),
     relayProfilesEnabled: settings.relayProfilesEnabled !== false,
     // 「请求避震」默认关闭：只有显式开启才生效，旧设置里存过 true 的照旧开着。
     protocolProxyAutoRetry: settings.protocolProxyAutoRetry === true,
@@ -760,6 +765,11 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
   });
 }
 
+export function webSearchSettingsValidationMessage(issue: WebSearchSettingsIssue | null): string | null {
+  if (issue === "apiKey") return t("启用 Web 搜索时需要填写 API Key 或环境变量名称。");
+  if (issue === "apiKeyEnv") return t("Web 搜索 API Key 环境变量名称只能包含字母、数字和下划线，且不能以数字开头。");
+  return null;
+}
 /** 与 Rust `normalize_protocol_proxy_auto_retry_status_codes` 保持一致：400~599、去重升序、最多 20 个。 */
 export function normalizeRetryStatusCodes(value: unknown): number[] {
   if (!Array.isArray(value)) return [];

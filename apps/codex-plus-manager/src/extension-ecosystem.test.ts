@@ -3,12 +3,17 @@ import { it } from "node:test";
 import {
   AUTO_COVER_PALETTE_COUNT,
   autoCoverPalette,
-  buildExtensionShareMarkdown,
-  extensionDeepLinkUrl,
-  extensionWebPlazaUrl,
+  extensionImages,
   formatAutoCoverLabels,
   resolveSafetyProfile,
 } from "./extension-ecosystem-model.ts";
+
+it("本地预览只接受本机引用，封面排在截图前且不重复", () => {
+  const cover = "codexpp-preview:user:example:1";
+  const screenshot = "codexpp-preview:user:example:2";
+  assert.deepEqual(extensionImages(), []);
+  assert.deepEqual(extensionImages({ preview: cover, screenshots: [screenshot, cover, "https://example.org/s.png", ""] }), [cover, screenshot]);
+});
 
 it("resolveSafetyProfile classifies permissions into appearance / readonly / standard / elevated", () => {
   const base = { backend: null, hooks: [], gatewayRequest: 0, gatewayResponse: 0, tools: [], routes: [], renderer: ["main.js"] };
@@ -16,18 +21,6 @@ it("resolveSafetyProfile classifies permissions into appearance / readonly / sta
   assert.equal(resolveSafetyProfile({ ...base, routes: ["/usage/history"] }).level, "readonly");
   assert.equal(resolveSafetyProfile({ ...base, skills: ["skills/review"] }).level, "standard");
   assert.equal(resolveSafetyProfile({ ...base, backend: "backend/main.mjs" }).level, "elevated");
-});
-
-it("share and deep link helpers produce valid codexplusplus:// and codexpp.cc URLs", () => {
-  assert.equal(extensionWebPlazaUrl("alice/demo"), "https://codexpp.cc/extensions.html?repo=alice%2Fdemo");
-  assert.equal(
-    extensionDeepLinkUrl("alice/demo", { source: "publish" }),
-    "codexplusplus://v1/extension/install?repo=alice%2Fdemo&source=publish",
-  );
-  const md = buildExtensionShareMarkdown({ name: "Demo", repo: "alice/demo", description: "测试描述", version: "1.0.0" });
-  assert.match(md, /### Demo v1\.0\.0/);
-  assert.match(md, /https:\/\/codexpp\.cc\/extensions\.html\?repo=alice%2Fdemo/);
-  assert.match(md, /codexplusplus:\/\/v1\/extension\/install\?repo=alice%2Fdemo/);
 });
 
 it("autoCoverPalette deterministically maps seeds into valid palette slots", () => {

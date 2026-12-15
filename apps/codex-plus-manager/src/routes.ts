@@ -135,7 +135,7 @@ export function routeSubtitle(route: Route) {
     sessions: t("查看、删除、归档和修复 Codex 本地会话"),
     context: t("管理 Codex 的 MCP 服务器"),
     skills: t("从 GitHub 仓库安装 Skill，启用到 Codex"),
-    enhance: t("Codex 打不开或显示异常时用：增强总开关、独立模式补丁、本地拓展"),
+    enhance: t("管理启动选项、独立模式补丁、Web 搜索和本地拓展"),
     userScripts: t("管理本地拓展，查看运行状态和配置"),
     pluginMarket: t("Codex 官方插件目录：检索插件，按需下载并安装到 Codex"),
     agentCache: t("扫描 Codex 与 Codex++ 的已知缓存目录，由你选择清理项目。"),

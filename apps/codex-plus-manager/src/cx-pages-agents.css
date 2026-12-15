@@ -49,6 +49,25 @@
   font-size: 11px;
 }
 
+/* 网页搜索的密钥和高级参数与开关文字对齐。 */
+:root .shell #enhance-web-search .cx-feature-card > :not(.feature-toggle) { margin: 0 14px 14px; }
+:root .shell #enhance-web-search .form-row { align-items: end; gap: 12px; }
+:root .shell #enhance-web-search .enhance-service-advanced summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 13px;
+}
+:root .shell #enhance-web-search .enhance-service-advanced[open] summary { margin-bottom: 10px; }
+:root .shell #enhance-web-search .enhance-service-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  line-height: 18px;
+}
+:root .shell #enhance-web-search .enhance-service-note svg { flex: none; margin-top: 2px; }
+
 /* 打开后的子选项：同一张卡里缩进一级，细线隔开，不再套边框。 */
 
 :root .shell .cx-enhance-save {

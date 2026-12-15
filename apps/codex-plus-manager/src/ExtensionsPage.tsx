@@ -1,7 +1,11 @@
 // 本地拓展与启动急救页。
 import { invoke } from "@tauri-apps/api/core";
-import { AppWindow, ExternalLink, Loader2, PowerOff, RefreshCw, RotateCcw, Settings, Trash2 } from "lucide-react";
+import { AppWindow, ExternalLink, Info, Loader2, PowerOff, RefreshCw, RotateCcw, Settings, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { webSearchSettingsIssue, type WebSearchSettings } from "./web-search-settings";
+import { extensionImages } from "./extension-ecosystem-model";
 import { appConfirm } from "./app-dialog";
 import { ExtensionCover, ExtensionDetailDialog, type ExtensionDetailInfo } from "./ExtensionCard";
 import { AppSelect } from "./AppSelect";
@@ -25,11 +29,11 @@ import * as AgentCx from "./cx-layout"; // cx-pages:agents：Agent 页面在函�
 import type { Actions, BackendSettings, SettingsResult, UserScriptInventory } from "./app-types";
 import type { ManagerExtensionPage, ManagerPageConflict } from "./extension-manager-pages";
 import { isKnownRoute, localServiceRoutes, routeTitle } from "./routes";
-import { AutoSaveStatus, enhancementPlatform, ToggleVisual, useEnhanceAutoSave } from "./app-shared";
+import { AutoSaveStatus, enhancementPlatform, ToggleVisual, useEnhanceAutoSave, webSearchSettingsValidationMessage } from "./app-shared";
 
 /// 「启动急救」页：把所有能让 Codex 恢复启动 / 恢复正常显示的开关放在一处——
 /// 增强总开关（关掉后 Codex 不再注入，没法在 Codex 里再打开）、总开关关掉后仍生效的独立模式补丁、
-/// 本地拓展总开关与「下次启动跳过拓展」。其他内置增强及语音输入服务可在 Codex++ 设置页里配置。
+/// 本地拓展总开关与「下次启动跳过拓展」。服务端 Web 搜索也在这里管理。
 export function EnhanceScreen({
   dirty,
   form,
@@ -138,7 +142,7 @@ export function EnhanceScreen({
         <div className="feature-toggle cx-enhance-moved" data-enhance-moved="codex">
           <span>
             <strong>{t("Codex 打不开或显示异常时在这里处理")}</strong>
-            <small>{t("这里只放能让 Codex 恢复启动的开关；各项内置拓展的开关在 Codex 左侧栏的「Codex++」设置页里。")}</small>
+            <small>{t("在这里管理启动选项和 Web 搜索。要单独开关某项内置拓展，请打开 Codex 侧栏的「Codex++」。")}</small>
           </span>
         </div>
       </CxCard>
@@ -158,6 +162,7 @@ export function EnhanceScreen({
           <EnhancementSettingControl key={card.id} item={card.item} form={form} onFormChange={onFormChange} masterEnabled={masterEnabled} />
         ) : null))}
       </FeatureGroup>
+      <WebSearchSettingsPanel form={form} onFormChange={onFormChange} />
       {/* 本地拓展的整体开关立即生效（不走设置表单的自动保存），和「万物皆拓展」页的三点菜单是同一份状态。 */}
       <CxSection className="cx-feature-group" id="enhance-group-extensions" title={t("本地拓展")}>
         <CxCard className="cx-feature-card">
@@ -402,6 +407,118 @@ export function UserScriptsScreen({ settings, codexStopped, onOpenRescue, action
   );
 }
 
+function WebSearchSettingsPanel({ form, onFormChange }: {
+  form: BackendSettings;
+  onFormChange: (value: BackendSettings) => void;
+}) {
+  const { CxCard, CxSection } = AgentCx;
+  const updateWebSearch = (patch: Partial<WebSearchSettings>) => onFormChange({
+    ...form,
+    webSearch: { ...form.webSearch, ...patch },
+  });
+  const issue = webSearchSettingsValidationMessage(webSearchSettingsIssue(form.webSearch));
+  const providerKey = form.webSearch.provider === "exa" ? form.webSearch.exaApiKey : form.webSearch.tavilyApiKey;
+  const providerKeyEnv = form.webSearch.provider === "exa" ? form.webSearch.exaApiKeyEnv : form.webSearch.tavilyApiKeyEnv;
+  const number = (value: unknown, fallback: number, min: number, max: number) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.round(parsed))) : fallback;
+  };
+  return (
+    <CxSection className="cx-feature-group" id="enhance-web-search" title={t("Web 搜索")}>
+      <CxCard className="cx-feature-card">
+        <FeatureToggle
+          checked={form.webSearch.enabled}
+          detail={t("模型请求 web_search 时，由 Codex++ 调用搜索服务并把结果回填给模型。")}
+          disabled={!form.enhancementsEnabled}
+          onChange={(enabled) => updateWebSearch({ enabled })}
+          title={t("启用服务端 Web 搜索")}
+        />
+        <div className="form-row">
+          <Label className="field">
+            <span>{t("搜索提供商")}</span>
+            <AppSelect
+              ariaLabel={t("搜索提供商")}
+              onChange={(provider) => updateWebSearch({ provider })}
+              options={[
+                { value: "exa", label: "Exa" },
+                { value: "tavily", label: "Tavily" },
+              ]}
+              value={form.webSearch.provider}
+            />
+          </Label>
+          <Label className="field">
+            <span>{t("结果数量")}</span>
+            <Input
+              max={20}
+              min={1}
+              onChange={(event) => updateWebSearch({ resultLimit: number(event.currentTarget.value, 5, 1, 20) })}
+              type="number"
+              value={form.webSearch.resultLimit}
+            />
+          </Label>
+        </div>
+        <Label className="field">
+          <span>API Key</span>
+          <Input
+            autoComplete="off"
+            onChange={(event) => updateWebSearch(
+              form.webSearch.provider === "exa"
+                ? { exaApiKey: event.currentTarget.value }
+                : { tavilyApiKey: event.currentTarget.value },
+            )}
+            spellCheck={false}
+            type="password"
+            value={providerKey}
+          />
+        </Label>
+        <details className="enhance-service-advanced">
+          <summary>{t("高级参数")}</summary>
+          <div className="form-row">
+            <Label className="field">
+              <span>{t("API Key 环境变量")}</span>
+              <Input
+                onChange={(event) => updateWebSearch(
+                  form.webSearch.provider === "exa"
+                    ? { exaApiKeyEnv: event.currentTarget.value }
+                    : { tavilyApiKeyEnv: event.currentTarget.value },
+                )}
+                placeholder={form.webSearch.provider === "exa" ? "EXA_API_KEY" : "TAVILY_API_KEY"}
+                spellCheck={false}
+                value={providerKeyEnv}
+              />
+            </Label>
+            <Label className="field">
+              <span>{t("搜索超时（秒）")}</span>
+              <Input
+                max={60}
+                min={1}
+                onChange={(event) => updateWebSearch({ timeoutSeconds: number(event.currentTarget.value, 20, 1, 60) })}
+                type="number"
+                value={form.webSearch.timeoutSeconds}
+              />
+            </Label>
+            <Label className="field">
+              <span>{t("最大搜索轮数")}</span>
+              <Input
+                max={10}
+                min={1}
+                onChange={(event) => updateWebSearch({ maxRounds: number(event.currentTarget.value, 3, 1, 10) })}
+                type="number"
+                value={form.webSearch.maxRounds}
+              />
+            </Label>
+          </div>
+        </details>
+        {issue ? <p className="field-hint" role="alert">{issue}</p> : null}
+        <div className="hint-line enhance-service-note">
+          <Info size={14} aria-hidden="true" />
+          <span>{t("仅 Chat Completions 供应商会使用此能力；Responses 原生搜索仍由上游执行。查询词会发送到所选搜索服务。")}</span>
+        </div>
+      </CxCard>
+    </CxSection>
+  );
+}
+
 // 增强页的一组开关：卡片外的小标题（分组说明收进悬停）+ 一张卡，卡里一行一项。
 function FeatureGroup({ title, detail, children, id, hidden = false }: { title: string; detail: string; children: ReactNode; id?: string; hidden?: boolean }) {
   const { CxCard, CxSection } = AgentCx;
@@ -593,6 +710,8 @@ function ScriptRow({ iconUrl = "", script, globalEnabled, actions, managerPageAv
     name: displayName,
     subtitle: [source, label].filter(Boolean).join(" · "),
     icon: resolvedIcon || undefined,
+    images: extensionImages(script.package),
+    readmeKey: script.package?.readme ? script.key : undefined,
     badges: (
       <>
         <CxBadge>{source}</CxBadge>
@@ -603,6 +722,7 @@ function ScriptRow({ iconUrl = "", script, globalEnabled, actions, managerPageAv
     metadata: [
       { label: t("状态"), value: stateHint ? `${label} — ${stateHint}` : label },
       { label: t("标识"), value: script.package?.id || script.key },
+      { label: t("作者"), value: script.package?.author || "" },
       { label: t("版本"), value: script.package?.version || script.version || "" },
       { label: t("能力声明"), value: plainTags.length ? plainTags.map((tag) => tag.text).join("、") : "" },
       { label: t("主页"), value: script.homepage ? <button className="ext-detail-repo-link" onClick={() => void actions.openExternalUrl(script.homepage!)} type="button">{script.homepage}<ExternalLink size={12} /></button> : "" },
@@ -644,6 +764,7 @@ function ScriptRow({ iconUrl = "", script, globalEnabled, actions, managerPageAv
         type="button"
       >
         <ExtensionCover
+          preview={script.package?.preview}
           badge={
             state === "failed"
               ? <CxBadge tone="danger">{label}</CxBadge>
@@ -753,11 +874,12 @@ function ScriptRow({ iconUrl = "", script, globalEnabled, actions, managerPageAv
     ) : null}
     {configOpen && !settingsPage && configSchema.length ? (
       <div className="cx-row-expand"><ExtensionConfigForm
+        partial
         fields={configSchema}
         values={script.package?.config ?? {}}
         onCancel={() => setConfigOpen(false)}
         onSave={async (values) => {
-          if (await actions.setExtensionConfig(script.key, values)) setConfigOpen(false);
+          if (await actions.setExtensionConfig(script.key, values, { merge: true })) setConfigOpen(false);
         }}
       /></div>
     ) : null}

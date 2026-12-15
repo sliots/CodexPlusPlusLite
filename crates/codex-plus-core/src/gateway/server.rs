@@ -444,10 +444,19 @@ pub(crate) async fn open_responses_for_agent(
         .into_agent_scope(agent);
     let mut request: Value = serde_json::from_str(request_body)?;
     // 起名模型：Codex 给会话起名的请求改发到绑定指定的模型，不落到订阅额度上。
-    let title_model = route::title_model_override(&gateway, agent, &request);
+    // 记忆托管请求（cpx-memory/extract / cpx-memory/consolidation，#3718）由路由层按阶段严格解析，
+    // 不参与起名改写、子代理继承或已退役模型拦截。
+    let requested_model = request.get("model").and_then(Value::as_str).unwrap_or("");
+    let is_memory_request = crate::aggregate_catalog::is_aggregate_memory_model(requested_model);
+    let title_model = if is_memory_request {
+        None
+    } else {
+        route::title_model_override(&gateway, agent, &request)
+    };
     let conversation_request = title_model.is_none()
         && !route::is_codex_title_request(&request)
-        && request["model"] != crate::aggregate_catalog::CODEX_AUTO_REVIEW_MODEL;
+        && requested_model != crate::aggregate_catalog::CODEX_AUTO_REVIEW_MODEL
+        && !is_memory_request;
     if conversation_request {
         super::subagent_models::prepare(&gateway, agent, &mut request, session_headers).await?;
     }
@@ -475,7 +484,7 @@ pub(crate) async fn open_responses_for_agent(
         route::resolve_plan_for_request(&gateway, agent, model, conversation.as_deref(), &request)?;
     crate::responses_websocket::restrict_plan(&mut plan)?;
     // 压缩模型（#3142）：压缩请求先改发到绑定里的压缩模型，失败回退原模型；没配置时照原样走。
-    let (outcome, compaction_notes) = super::compaction_model::open(
+    let (outcome, compaction_notes) = Box::pin(super::compaction_model::open(
         &settings,
         &gateway,
         agent,
@@ -497,7 +506,7 @@ pub(crate) async fn open_responses_for_agent(
             queue_timeout: key_pool::LIMIT_QUEUE_TIMEOUT,
         },
         conversation.as_deref(),
-    )
+    ))
     .await?;
     let trace = outcome.trace;
     let slot = outcome.slot;
@@ -539,6 +548,7 @@ fn cooling_response(
     trace: crate::request_log::RequestTrace,
 ) -> UpstreamProxyResponse {
     UpstreamProxyResponse {
+        web_search_context: None,
         status_code: 429,
         content_type: JSON.to_string(),
         is_stream: false,

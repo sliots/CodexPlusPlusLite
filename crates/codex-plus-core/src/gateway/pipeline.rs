@@ -954,14 +954,16 @@ async fn attempt_pipeline(
             has_more_candidates: has_more,
         }),
     };
-    let mut response = match crate::protocol_proxy::open_responses_proxy_request_for_relay(
-        &body,
-        settings.clone(),
-        forced,
-        request.user_agent,
-        request.upstream_path,
-        session_headers,
-        request.live_request_id,
+    let mut response = match Box::pin(
+        crate::protocol_proxy::open_responses_proxy_request_for_relay(
+            &body,
+            settings.clone(),
+            forced,
+            request.user_agent,
+            request.upstream_path,
+            session_headers,
+            request.live_request_id,
+        ),
     )
     .await
     {

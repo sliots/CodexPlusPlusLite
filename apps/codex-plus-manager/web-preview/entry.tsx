@@ -38,6 +38,7 @@ async function start() {
     import("../src/ProviderFormDialog.css"),
     import("../src/NativeAuthControls.css"),
     import("../src/ManagementPages.css"),
+    import("../src/PluginMarketScreen.css"),
   ]);
   await import("../src/cursor-ui.css");
   await Promise.all([import("../src/cx-pages-gateway.css"), import("../src/cx-pages-resources.css"), import("../src/cx-pages-agents.css"), import("../src/cx-pages-settings.css")]);

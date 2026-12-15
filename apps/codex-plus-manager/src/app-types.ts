@@ -5,6 +5,7 @@ import type { ExtensionConfigField } from "./extension-config-form";
 import type { UsageCost } from "./gateway-model";
 import type { LocalSessionFilter, ManagedSession, SessionProjectCount, SessionSourceGroupSummary, SessionSourceRule } from "./management-model";
 import type { DictationSettings } from "./dictation-settings";
+import type { WebSearchSettings } from "./web-search-settings";
 import type { RelayModelRoute } from "./model-routes";
 import type { RelayApiKey } from "./provider-api-keys";
 import type { FrontendRecoveryReport } from "./history-recovery-report";
@@ -67,6 +68,7 @@ export type BackendSettings = {
   codexAppAutoTakeoverWhenActive: string;
   codexExtraArgs: string[];
   dictation: DictationSettings;
+  webSearch: WebSearchSettings;
   providerSyncEnabled: boolean;
   /** 「启动前修复会话索引」与 providerSyncEnabled 分开（#2846）：只补投影、不改会话归属。 */
   sessionIndexRepairEnabled?: boolean;
@@ -359,6 +361,7 @@ export type UserScriptInventory = {
     kind?: "script" | "package";
     package?: {
       id: string; version: string; description: string; icon?: string | null; engine: number; routes: string[]; hookEvents?: string[]; tools?: string[];
+      author?: string; preview?: string; screenshots?: string[]; readme?: boolean;
       configSchema?: ExtensionConfigField[]; config?: Record<string, unknown>; backend?: boolean;
       gatewayRequest?: number; gatewayResponse?: number; gatewayError?: number; services?: string[];
       providers?: Array<{ id: string; name: string; models: string[] }>;

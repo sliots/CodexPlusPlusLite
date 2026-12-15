@@ -95,27 +95,15 @@ jobs:
         working-directory: apps/codex-plus-manager
         run: npm ci
 
-      - name: Test Lite workflows and retired enhancements
-        run: >-
-          node --test
-          assets/inject/retired-features.test.cjs
-          assets/inject/settings-groups.test.cjs
-          scripts/tests/default-branch.test.cjs
-          scripts/tests/release-lite.test.cjs
+      - name: Test Lite workflows
+        run: node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs
 
       - name: Frontend tests
         working-directory: apps/codex-plus-manager
         run: npm test
 
-      - name: Native Fast regression tests
-        run: >-
-          node --test
-          assets/inject/native-fast-unlock.test.cjs
-          assets/inject/native-fast-module.test.cjs
-          assets/inject/native-fast-settings.test.cjs
-          assets/inject/native-fast-rspack.test.cjs
-          assets/inject/native-predictions.test.cjs
-          scripts/tests/check-native-fast.test.cjs
+      - name: Test Codex injection and Native Fast
+        run: node --test "assets/inject/*.test.cjs" scripts/tests/check-native-fast.test.cjs
 
       - name: Check native browser inspector bundle
         run: node scripts/assemble-native-browser-inspector.mjs --check

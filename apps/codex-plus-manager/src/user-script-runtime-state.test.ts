@@ -44,6 +44,7 @@ function harness(actionNames: string[] = [], health?: { app: string; debugger: s
     overview: health ? { runtime_health: { codex_app: { status: health.app }, debugger: { status: health.debugger } } } : null,
     useCallback: (callback: unknown) => callback,
     keepUserScriptRuntime,
+    inventorySequence: { current: 0 },
     setSettingsWithRuntime: (next: Result | null | ((current: Result | null) => Result | null)) => {
       state.settings = typeof next === "function" ? next(state.settings) : next;
     },
@@ -156,4 +157,23 @@ test("带运行状态的刷新与热重载整份替换，不被合并挡住", as
   // 进「万物皆拓展」只拉本地清单，只有刷新与热重载直接替换运行状态。
   assert.match(text, /case "userScripts":\s*loads\.push\(refreshUserScriptInventory\(\)\);/);
   assert.equal(text.match(/setSettingsWithRuntime\(result\);/g)?.length, 2);
+});
+
+test("外部变更通知只更新拓展清单，晚到的旧刷新不能覆盖热重载结果", async () => {
+  const h = harness(["refreshUserScriptInventory", "reloadUserScripts"]);
+  const saved = result([script("user:a", "disabled")]);
+  saved.settings.revision = "local";
+  h.state.settings = saved;
+  h.responses.set("refresh_user_script_inventory", result([script("user:a", "loaded")]));
+  await h.actions.refreshUserScriptInventory(true);
+  assert.deepEqual(statuses(h.state.settings), { "user:a": "loaded" });
+  assert.equal(h.state.settings.settings.revision, "local");
+  let finish!: (result: Result) => void;
+  h.responses.set("refresh_user_script_inventory", new Promise<Result>((resolve) => { finish = resolve; }));
+  const old = h.actions.refreshUserScriptInventory(true);
+  h.responses.set("reload_user_scripts", saved);
+  await h.actions.reloadUserScripts();
+  finish(result([script("user:a", "loaded")]));
+  await old;
+  assert.equal(h.state.settings, saved);
 });

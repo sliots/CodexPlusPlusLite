@@ -8773,7 +8773,7 @@ fn aggregate_memory_member_syncs_and_cleans_managed_memories_without_touching_us
         relay_mode: RelayMode::Aggregate,
         ..RelayProfile::default()
     };
-    let mut settings = codex_plus_core::settings::BackendSettings {
+    let settings = codex_plus_core::settings::BackendSettings {
         relay_profiles_enabled: true,
         active_relay_id: aggregate_profile.id.clone(),
         active_aggregate_relay_id: aggregate_profile.id.clone(),

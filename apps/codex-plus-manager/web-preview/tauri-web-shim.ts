@@ -505,7 +505,8 @@ const demoUserScripts = { enabled: true, skip_next_start: false, builtins: demoB
   { key: "user:copy-title.js", name: "copy-title.js", source: "user", kind: "script", package: null, enabled: true, status: "loaded", error: "" },
   { key: "user:pomodoro_timer", name: "番茄钟", source: "user", kind: "package", enabled: true, status: "loaded", error: "",
     package: { id: "pomodoro_timer", version: "0.1.0", description: "在左侧图标栏提供可持久化的 25 分钟番茄钟", engine: 1, routes: [],
-      hookEvents: ["Stop"], tools: ["remaining"],
+      hookEvents: ["Stop"], tools: ["remaining"], readme: true,
+      preview: "codexpp-preview:user:pomodoro_timer:1",
       configSchema: [
         { key: "minutes", type: "number", title: "专注时长（分钟）", description: "每个番茄钟的长度", default: 25, options: [], secret: false },
         { key: "sound", type: "boolean", title: "结束时提示音", description: "", default: true, options: [], secret: false },
@@ -529,6 +530,11 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
   switch (command) {
     case "list_tools": return tools as T;
     case "load_gateway": return gateway as T;
+    case "save_gateway_binding":
+      if (args.agent === "codex" && args.binding && typeof args.binding === "object") {
+        gateway.gateway.bindings.codex = { ...gateway.gateway.bindings.codex, ...args.binding };
+      }
+      return { ...gateway, gateway: { ...gateway.gateway, bindings: { ...gateway.gateway.bindings } } } as T;
     case "save_gateway_options": {
       if (typeof args.keyRotation === "string") gateway.gateway.keyPolicy.mode = args.keyRotation;
       if (typeof args.restoreOnExit === "boolean") gateway.gateway.restoreOnExit = args.restoreOnExit;
@@ -646,7 +652,19 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       }) as T;
       return ok({ platform: null, rate: null, usage: null, detail: "演示模式" }) as T;
     }
-    case "set_extension_config": return settingsResult() as T;
+    case "extension_manager_preview":
+      if (args.src !== "codexpp-preview:user:pomodoro_timer:1") throw new Error("Unknown preview");
+      return ("data:image/svg+xml," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 180"><rect width="360" height="180" fill="#ecede6"/><circle cx="180" cy="90" r="72" fill="#c74733"/><text x="180" y="102" text-anchor="middle" fill="white" font-size="36" font-family="monospace">25:00</text></svg>'
+      )) as T;
+    case "extension_manager_readme":
+      if (args.key !== "user:pomodoro_timer") throw new Error("Unknown extension");
+      return { markdown: L("## 番茄钟\n\n在设置中调整专注时长和结束提示音。", "## Pomodoro timer\n\nAdjust focus time and the notification sound in settings."), assets: {}, truncated: false } as T;
+    case "set_extension_config": {
+      const pkg = demoUserScripts.scripts.find((item) => item.key === args.key)?.package;
+      if (pkg?.config && args.values && typeof args.values === "object") Object.assign(pkg.config, args.values);
+      return settingsResult() as T;
+    }
     case "reload_user_scripts": return settingsResult() as T;
     // DeepSeek 工具（MCP 与 Skills 页的「Codex++ 提供」一节）
     case "deepseek_tools_request": return {

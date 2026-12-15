@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, Image as ImageIcon, X } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { loadExtensionPreview } from "./extension-markdown.js";
+import { ExtensionReadme } from "./ExtensionReadme";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CxBadge } from "./cx-layout";
@@ -16,10 +19,46 @@ export type ExtensionDetailInfo = {
   badges?: ReactNode;
   description?: string;
   images?: string[];
+  readmeKey?: string;
   metadata: Array<{ label: string; value: ReactNode }>;
   tags?: string[];
   actions?: ReactNode;
 };
+
+// 引用包含文件版本。换包或卸载后，旧请求不能覆盖当前图片。
+function useExtensionImage(src?: string) {
+  const [image, setImage] = useState<{ src: string; url: string }>();
+  useEffect(() => {
+    if (!src?.startsWith("codexpp-preview:")) return;
+    let active = true;
+    void loadExtensionPreview(src, async (_, payload) => ({
+      url: await invoke<string>("extension_manager_preview", payload),
+    })).then((url) => {
+      if (active) setImage({ src, url });
+    }).catch(() => {
+      if (active) setImage(undefined);
+    });
+    return () => { active = false; };
+  }, [src]);
+  return src && image?.src === src ? image.url : undefined;
+}
+
+function LocalPreview({ src, name }: { src: string; name: string }) {
+  const image = useExtensionImage(src);
+  const [expanded, setExpanded] = useState(false);
+  if (!image) return null;
+  return (
+    <button
+      aria-label={tf("查看 {0} 预览图", [name])}
+      aria-pressed={expanded}
+      className="ext-detail-preview-item"
+      onClick={() => setExpanded(!expanded)}
+      type="button"
+    >
+      <img alt="" decoding="async" loading="lazy" src={image} />
+    </button>
+  );
+}
 
 /** 拓展头像：40px 圆角图标或作者头像，加载中或读不到时显示名字首字，避免出现空白灰方块。 */
 export function ExtensionIcon({ src, name }: { src?: string; name: string }) {
@@ -53,11 +92,9 @@ export function ExtensionIcon({ src, name }: { src?: string; name: string }) {
 export function ExtensionDetailDialog({
   detail,
   onClose,
-  onPreviewImages,
 }: {
   detail: ExtensionDetailInfo | null;
   onClose: () => void;
-  onPreviewImages?: (name: string, images: string[]) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
@@ -101,22 +138,7 @@ export function ExtensionDetailDialog({
       <p className="plugin-market-detail-description">{detail.description || t("暂无描述。")}</p>
       {images.length ? (
         <div className="ext-detail-previews">
-          {images.slice(0, 4).map((img, index) => (
-            <button
-              aria-label={tf("查看 {0} 预览图", [detail.name])}
-              className="ext-detail-preview-item"
-              key={`${img}:${index}`}
-              onClick={() => {
-                if (onPreviewImages) {
-                  dialogRef.current?.close();
-                  onPreviewImages(detail.name, images);
-                }
-              }}
-              type="button"
-            >
-              <img alt="" decoding="async" loading="lazy" referrerPolicy="no-referrer" src={img} />
-            </button>
-          ))}
+          {images.slice(0, 4).map((src) => <LocalPreview key={src} name={detail.name} src={src} />)}
         </div>
       ) : null}
       <dl className="plugin-market-detail-metadata">
@@ -135,6 +157,7 @@ export function ExtensionDetailDialog({
           </div>
         ) : null}
       </dl>
+      {detail.readmeKey ? <ExtensionReadme key={detail.readmeKey} scriptKey={detail.readmeKey} /> : null}
       {detail.actions ? <div className="plugin-market-detail-actions">{detail.actions}</div> : null}
     </dialog>
   );
@@ -142,7 +165,7 @@ export function ExtensionDetailDialog({
 
 /** 拓展卡片封面：有 preview 时展示真实预览图，加载失败或无图时自动生成等高渐变排版封面（不重复渲染主体标题）。 */
 export function ExtensionCover({
-  preview,
+  preview: reference,
   name,
   subtitle,
   badge,
@@ -156,6 +179,7 @@ export function ExtensionCover({
   tags?: string[];
   seed?: string;
 }) {
+  const preview = useExtensionImage(reference);
   const [imgStatus, setImgStatus] = useState<"loading" | "loaded" | "failed">("loading");
   useEffect(() => { setImgStatus("loading"); }, [preview]);
   const palette = autoCoverPalette(seed || subtitle || name);

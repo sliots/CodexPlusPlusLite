@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { managerNavigationDestination } from "./enhancement-navigation.ts";
 
 test("old settings links with a service section open the enhancement page", () => {
-  for (const section of ["stepwise", "dictation"] as const) {
+  for (const section of ["stepwise", "dictation", "webSearch"] as const) {
     const intent = { page: "settings", section } as const;
     assert.deepEqual(managerNavigationDestination(intent), { route: "enhance" });
     assert.deepEqual(intent, { page: "settings", section });
@@ -12,7 +12,7 @@ test("old settings links with a service section open the enhancement page", () =
 
 test("enhancement links open the enhancement page whatever the section", () => {
   assert.deepEqual(managerNavigationDestination({ page: "enhance" }), { route: "enhance" });
-  for (const section of ["stepwise", "dictation"] as const) {
+  for (const section of ["stepwise", "dictation", "webSearch"] as const) {
     assert.deepEqual(managerNavigationDestination({ page: "enhance", section }), { route: "enhance" });
   }
 });
