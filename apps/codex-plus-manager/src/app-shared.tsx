@@ -8,6 +8,7 @@ import { enhancementPlatformFromUserAgent } from "./enhancement-catalog";
 import { defaultDictationSettings, normalizeDictationSettings } from "./dictation-settings";
 import { providerAvatarText } from "./provider-name";
 import { normalizeUpstreamHeaderTimeoutSecs } from "./upstream-header-timeout";
+import { normalizeRetryTimeoutSettings } from "./retry-timeout-settings";
 import { t, tf } from "@/i18n";
 import { allGroups, globMatches, isPattern, maskAccountName, type GatewayPayload, type GatewayPoolEntry } from "./gateway-model";
 import { getGatewayState } from "./gateway-store";
@@ -105,6 +106,7 @@ export const defaultSettings: BackendSettings = {
   // 「请求避震」默认关闭（#3336），与 Rust 默认值一致。
   protocolProxyAutoRetry: false,
   protocolProxyAutoRetryMaxAttempts: 5,
+  protocolProxyAutoRetryAttemptsVersion: 1,
   protocolProxyAutoRetryIntervalSeconds: 2,
   protocolProxyAutoRetryStatusCodes: [],
   protocolProxyAutoRetryMode: "streaming",
@@ -112,6 +114,8 @@ export const defaultSettings: BackendSettings = {
   protocolProxyMapUnlistedModels: false,
   helperMaxRequestBodyMib: 128,
   upstreamStreamHeaderTimeoutSecs: null,
+  upstreamConnectTimeoutSecs: 5,
+  upstreamStreamIdleTimeoutSecs: 300,
   codexAppCapacityAutoRetry: false,
   codexAppTurnRewind: false,
   codexAppAnswerOutlineEnabled: false,
@@ -737,7 +741,7 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
     protocolProxyAutoRetry: settings.protocolProxyAutoRetry === true,
     // 默认关闭（opt-in），只有显式开启才生效。
     protocolProxyMapUnlistedModels: settings.protocolProxyMapUnlistedModels === true,
-    protocolProxyAutoRetryMaxAttempts: clampNumber(settings.protocolProxyAutoRetryMaxAttempts ?? 5, 0, 20),
+    ...normalizeRetryTimeoutSettings(settings),
     protocolProxyAutoRetryMode:
       settings.protocolProxyAutoRetryMode === "buffered"
         ? "buffered"
@@ -745,7 +749,6 @@ export function normalizeSettings(settings: BackendSettings): BackendSettings {
           ? "streaming-legacy"
           : "streaming",
     protocolProxyAutoRetryCommitDelayMs: clampNumber(settings.protocolProxyAutoRetryCommitDelayMs ?? 1000, 0, 10000),
-    protocolProxyAutoRetryIntervalSeconds: clampNumber(settings.protocolProxyAutoRetryIntervalSeconds ?? 2, 0, 30),
     protocolProxyAutoRetryStatusCodes: normalizeRetryStatusCodes(settings.protocolProxyAutoRetryStatusCodes),
     helperMaxRequestBodyMib: clampNumber(settings.helperMaxRequestBodyMib ?? 128, 32, 512),
     // 未设置（null / 缺失）沿用后端默认（流式 120 / 非流式 600）；0 表示关闭超时；正数按 120~86400 夹取。

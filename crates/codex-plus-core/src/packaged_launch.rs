@@ -39,7 +39,9 @@
 //! 3. cmdlet 是否返回带 `Id` 的对象——决定 [`activate_in_package_context`] 返回的 PID 是否
 //!    可用；返回 [`UNKNOWN_PROCESS_ID`] 说明没报回；
 //! 4. `start /b` 出来的子进程在 cmd.exe 退出后是否继续存活（控制台生命周期）；
-//! 5. 含非 ASCII 的路径（中文用户名）在 cmd 按 OEM 代码页解析 .cmd 时是否仍然正确；
+//! 5. 含非 ASCII 的路径（中文用户名）在 cmd 按 OEM 代码页解析 .cmd 时会乱码（issue #3709）；
+//!    wrapper 现已在首行之后显式执行 `chcp 65001 >nul 2>&1` 切到 UTF-8 代码页，仍需在中文
+//!    Windows 实机确认包上下文下的控制台代码页切换生效；
 //! 6. 包上下文里拉起的 Codex 是否依赖发起激活的 PowerShell 宿主存活（issue #2764：宿主一直
 //!    存活的交互式 shell 能拉起，宿主立刻退出的 Codex++ 拉不起）。主实例兜底因此让宿主活到
 //!    调试端口可连，再看 Codex 在宿主退出后是否仍在（诊断日志的 `codex_pids_after`）。
@@ -267,6 +269,8 @@ pub fn build_main_instance_wrapper_script_with_env(
 
     let mut script = String::new();
     script.push_str("@echo off\r\n");
+    // 在读取含中文的路径或参数之前切到 UTF-8 代码页（issue #3709）。
+    script.push_str("chcp 65001 >nul 2>&1\r\n");
     script.push_str("setlocal\r\n");
     // issue #2764：包上下文里的 cmd 输出拿不到，失败时分不清「wrapper 根本没执行」还是
     // 「start 执行了但 Codex 起来又退了」。这里只往 wrapper 旁写两行轨迹（时间 + start 的
@@ -2157,5 +2161,76 @@ mod tests {
             &[("BAD\"KEY", "1".to_string())],
         )
         .is_err());
+    }
+
+    #[test]
+    fn main_wrapper_switches_to_utf8_before_non_ascii_paths() {
+        let script = build_main_instance_wrapper_script_with_env(
+            Path::new(r"C:\程序\Codex.exe"),
+            &[r"--user-data-dir=C:\Users\力作02\用户 目录".to_owned()],
+            &[("CODEX_TEST_NON_ASCII", r"C:\Users\力作02\资料".to_owned())],
+        )
+        .unwrap();
+        assert!(script.starts_with("@echo off\r\nchcp 65001 >nul 2>&1\r\nsetlocal\r\n"));
+        assert!(script.contains(r#"set "CODEX_TEST_NON_ASCII=C:\Users\力作02\资料""#));
+        assert!(script.contains(
+            r#"start "" /b "C:\程序\Codex.exe" "--user-data-dir=C:\Users\力作02\用户 目录""#
+        ));
+        assert!(!script.replace("\r\n", "").contains(['\r', '\n']));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_wrapper_script_preserves_chinese_user_data_dir_through_cmd_exe() {
+        use std::os::windows::process::CommandExt;
+
+        let temp = tempfile::tempdir().unwrap();
+        let chinese_root = temp.path().join("力作02");
+        let user_data_dir = chinese_root.join("用户 目录");
+        let args = vec![
+            "--remote-debugging-port=9229".to_owned(),
+            "--remote-allow-origins=http://127.0.0.1:9229".to_owned(),
+            format!("--user-data-dir={}", user_data_dir.display()),
+        ];
+        // 用可执行程序直接接收环境与参数，避免第二层批处理再次解码。
+        let probe_out = temp.path().join("probe.json");
+        std::fs::write(
+            temp.path().join("probe.cjs"),
+            r#"require('node:fs').writeFileSync('probe.json', JSON.stringify({
+                value: process.env.CODEX_TEST_NON_ASCII,
+                args: process.argv.slice(2)
+            }));"#,
+        )
+        .unwrap();
+        let wrapper = prepare_main_instance_wrapper_with_env(
+            &chinese_root,
+            Path::new("node.exe"),
+            &args,
+            &[("CODEX_TEST_NON_ASCII", chinese_root.display().to_string())],
+        )
+        .unwrap();
+        // 仅插入探针入口和同步等待，保留主实例启动时的环境赋值及完整参数。
+        let script = std::fs::read_to_string(&wrapper).unwrap();
+        let launch = r#"start "" /b "node.exe" "#;
+        assert_eq!(script.matches(launch).count(), 1);
+        let script = script.replacen(launch, r#"start "" /b /wait "node.exe" probe.cjs "#, 1);
+        std::fs::write(&wrapper, script).unwrap();
+        let output = Command::new("cmd.exe")
+            .current_dir(temp.path())
+            .args(["/d", "/c"])
+            .arg(&wrapper)
+            .creation_flags(crate::windows_integration::CREATE_NO_WINDOW)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && probe_out.is_file(),
+            "探针失败：{output:?}"
+        );
+        let captured: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(probe_out).unwrap()).unwrap();
+        assert_eq!(
+            captured,
+            serde_json::json!({ "value": chinese_root, "args": args })
+        );
     }
 }

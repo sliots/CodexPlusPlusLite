@@ -133,5 +133,11 @@ test("Apple Silicon packaging validates the release cache before linking", () =>
     const clean = body.indexOf("cargo clean --release --package sherpa-onnx-sys --target aarch64-apple-darwin");
     const build = body.search(/cargo build (?:--locked )?--release --target aarch64-apple-darwin/);
     assert.ok(cache >= 0 && prepare > cache && clean > prepare && build > clean, file);
+    assert.doesNotMatch(body, /x86_64-apple-darwin|universal-apple-darwin/, file);
+    if (file === "pr-build") {
+      const step = body.slice(body.indexOf("- name: Check sherpa-onnx prebuilt cache"), prepare);
+      assert.match(step, /if: github\.event_name == 'workflow_dispatch'/);
+      assert.match(step, /node --test scripts\/tests\/prepare-sherpa-cache\.test\.cjs/);
+    }
   }
 });

@@ -250,6 +250,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
+          node --test scripts/tests/prepare-sherpa-cache.test.cjs
           node scripts/prepare-sherpa-cache.mjs
           cargo clean --release --package sherpa-onnx-sys --target aarch64-apple-darwin
 

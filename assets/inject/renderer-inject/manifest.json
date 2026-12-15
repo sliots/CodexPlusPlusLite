@@ -31,7 +31,7 @@
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射与持久化",
-      "lines": 2133
+      "lines": 2138
     },
     {
       "name": "20-menu.js",
@@ -76,7 +76,7 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页和导航",
-      "lines": 2677
+      "lines": 2723
     },
     {
       "name": "42-provider-editing.generated.js",
@@ -86,7 +86,7 @@
     {
       "name": "43-provider-page.js",
       "description": "左侧图标栏「供应商」页：在 Codex 里增删改切供应商，经 /providers/* 走管理器的保存与切换",
-      "lines": 1929
+      "lines": 1937
     },
     {
       "name": "44-provider-gateway.js",
