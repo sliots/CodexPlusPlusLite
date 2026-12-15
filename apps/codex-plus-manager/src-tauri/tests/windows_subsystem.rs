@@ -338,7 +338,7 @@ fn macos_packager_builds_one_visible_native_gui_with_legacy_update_shim() {
 }
 
 #[test]
-fn github_release_workflow_builds_only_apple_silicon_dmg() {
+fn github_release_workflow_only_packages_windows_x64() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let workflow = manifest_dir
         .parent()
@@ -348,16 +348,11 @@ fn github_release_workflow_builds_only_apple_silicon_dmg() {
         .join(".github/workflows/release-assets.yml");
     let workflow = std::fs::read_to_string(&workflow).expect("read release assets workflow");
 
-    // 签名任务只能下载构建任务上传的同一份 Apple Silicon 二进制。
-    assert!(workflow.contains("cargo build --locked --release --target aarch64-apple-darwin"));
-    assert!(workflow.contains("needs: [prepare, macos-build]"));
-    assert_eq!(workflow.matches("name: macos-bin-aarch64-apple-darwin").count(), 2);
-    assert!(workflow.contains("package-dmg.sh \"$VERSION\" arm64"));
-    assert!(workflow.contains("test \"$(lipo -archs \"$binary\")\" = \"arm64\""));
-    assert!(workflow.contains("-macos-arm64.dmg"));
-    assert!(!workflow.contains("x86_64-apple-darwin"));
-    assert!(!workflow.contains("build-universal.sh"));
-    assert!(!workflow.contains("macos-universal.dmg"));
+    assert!(workflow.contains("windows-installer:"));
+    assert!(workflow.contains("-windows-x64-setup.exe"));
+    assert!(workflow.contains("-windows-x64.zip"));
+    assert!(!workflow.to_lowercase().contains("macos"));
+    assert!(!workflow.contains(".dmg"));
 }
 
 #[test]

@@ -144,17 +144,19 @@ node --test apps/codex-plus-manager/src/lite.test.ts
 
 从第一条 `--check` 命令开始完成[测试与构建](#测试与构建)和[本地验收](#本地启动验收)。逐个暂存已核对的文件，执行 `git diff --cached --check` 和 `git status`。本地验证通过后，直接执行 `git commit` 完成合并，用 `git -c push.followTags=false push origin codex/lite` 推送分支。
 
-**推送成功即完成本次同步。** 立即汇报合并提交和本地验证结果，不等待 GitHub CI，也不重试 macOS 任务。
+**推送成功即完成本次同步。** 立即汇报合并提交和本地验证结果，不等待 GitHub CI。
 
 ## GitHub Actions
 
 [PR build artifacts](../.github/workflows/pr-build.yml) 只在默认分支推送、PR 和手动触发时运行。仅改 Markdown 或 `docs/` 下的文件时跳过自动构建。
 
-| 触发方式 | Windows x64 | macOS ARM64 |
-| --- | --- | --- |
-| 推送或 PR | 前端、Rust 和回归测试 | 名为 `macOS DMG (arm64)`，只跑前端、回归测试和 `cargo check` |
-| 手动运行 PR build artifacts | 测试并生成临时安装包 | 可生成临时签名的 DMG |
-| 推送正式版标签 | 发布 EXE 和 ZIP | 默认关闭，需单独启用签名与公证 |
+Lite 仅构建 **Windows x64**。同步上游时，检查 PR、发版和缓存预热工作流，避免重新引入 macOS 任务。
+
+| 触发方式 | Windows x64 |
+| --- | --- |
+| 推送或 PR | 前端、Rust 和回归测试 |
+| 手动运行 PR build artifacts | 测试并生成临时安装包 |
+| 推送正式版标签 | 发布 EXE 和 ZIP |
 
 手动打包和正式发布前都运行 Lite 构建检查。只有默认分支写入共享缓存。[发布缓存工作流](../.github/workflows/release-cache.yml)单独预热依赖。Windows 运行全部 `assets/inject/*.test.cjs` 回归测试。上游的图片浮层回归和 ClaudeMom 检查不在 Lite 上运行。
 
@@ -184,7 +186,5 @@ node scripts/release.mjs X.Y.Z --dry-run
 如需补发 Windows 附件，将下面的 `vX.Y.Z` 替换为已存在的 Lite 标签。无需重新打标签。
 
 ```powershell
-gh workflow run release-assets.yml --repo sliots/CodexPlusPlusLite --ref codex/lite -f tag=vX.Y.Z -f platform=windows
+gh workflow run release-assets.yml --repo sliots/CodexPlusPlusLite --ref codex/lite -f tag=vX.Y.Z
 ```
-
-macOS 正式包需要先配置 Developer ID 和 Apple 公证凭据，再将仓库 Actions 变量 `LITE_RELEASE_MACOS` 设为 `true`。启用后，ARM64 DMG 必须通过签名和公证校验。

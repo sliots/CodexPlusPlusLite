@@ -9,43 +9,31 @@ const read = (file) => readFileSync(join(directory, file), "utf8").replaceAll("\
 const builds = read("pr-build.yml");
 const cache = read("release-cache.yml");
 
-test("Lite 构建、打包与预热仅包含 Windows x64 和 macOS arm64", () => {
+test("Lite 构建、打包与预热仅包含 Windows x64", () => {
   const release = read("release-assets.yml");
   for (const source of [builds, cache, release]) {
     assert.match(source, /runs-on: windows-latest/);
-    assert.match(source, /runs-on: macos-(?:\d+|latest)\n/);
-    assert.match(source, /aarch64-apple-darwin/);
-    assert.doesNotMatch(source, /windows-11-arm|windows-arm64|x86_64-apple|macos-universal|\blinux\b/i);
+    assert.doesNotMatch(source, /windows-11-arm|windows-arm64|apple-darwin|macos|\.dmg|\blinux\b/i);
   }
   for (const source of [builds, release]) {
     assert.match(source, /\/DARCH=x64/);
-    assert.match(source, /package-dmg\.sh "\$VERSION" arm64/);
-    assert.match(source, /lipo -archs "\$binary"/);
   }
-  const windows = builds.split("  macos-dmg:")[0];
-  assert.ok(windows.includes('node --test "assets/inject/*.test.cjs" scripts/tests/check-native-fast.test.cjs'), "运行全部注入回归测试");
+  assert.doesNotMatch(release, /inputs\.platform|^\s+platform:/m);
+  assert.match(release, /needs:\n      - prepare\n      - windows-installer\n    steps:/);
+  assert.match(release, /--pattern "\$base-windows-x64-setup\.exe" --pattern "\$base-windows-x64\.zip"/);
+  assert.ok(builds.includes('node --test "assets/inject/*.test.cjs" scripts/tests/check-native-fast.test.cjs'), "运行全部注入回归测试");
   for (const file of ["default-branch", "release-lite"]) {
-    assert.ok(windows.includes("/" + file + ".test.cjs"), "未运行 " + file);
+    assert.ok(builds.includes("/" + file + ".test.cjs"), "未运行 " + file);
   }
-  assert.match(release, /--pattern "\$base-macos-arm64\.dmg"/);
-  assert.match(release, /xcrun stapler validate/);
 });
 
-test("手动打包和正式发版都在交付前检查各自的 Lite 二进制", () => {
-  for (const [file, windows, macos, macosStage] of [
-    ["pr-build.yml", "windows-artifacts", "macos-dmg", "bash scripts/installer/macos/package-dmg.sh"],
-    ["release-assets.yml", "windows-installer", "macos-build", "uses: actions/upload-artifact@"],
-  ]) {
-    const source = read(file);
-    for (const [job, target, stage] of [
-      [windows, "", "Copy-Item target/release/codex-plus-plus.exe"],
-      [macos, "aarch64-apple-darwin", macosStage],
-    ]) {
-      const body = source.split("\n  " + job + ":\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
-      const build = body.indexOf("cargo build --locked --release" + (target ? " --target " + target : "") + "\n");
-      const check = body.indexOf("node scripts/check-lite-build.mjs" + (target ? " target/" + target + "/release" : "") + "\n");
-      assert.ok(build >= 0 && build < check && check < body.indexOf(stage), file + " " + job);
-    }
+test("手动打包和正式发版都在交付前检查 Windows Lite 二进制", () => {
+  for (const [source, job] of [[builds, "windows-artifacts"], [read("release-assets.yml"), "windows-installer"]]) {
+    const body = source.split("\n  " + job + ":\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
+    const build = body.indexOf("cargo build --locked --release\n");
+    const check = body.indexOf("node scripts/check-lite-build.mjs\n");
+    const stage = body.indexOf("Copy-Item target/release/codex-plus-plus.exe");
+    assert.ok(build >= 0 && build < check && check < stage, job);
   }
 });
 
@@ -90,8 +78,8 @@ test("Lite 不自动运行已移除模块的上游工作流", () => {
 });
 
 for (const [file, jobs] of [
-  ["pr-build.yml", ["windows-artifacts", "macos-dmg"]],
-  ["release-cache.yml", ["windows", "macos"]],
+  ["pr-build.yml", ["windows-artifacts"]],
+  ["release-cache.yml", ["windows"]],
   ["pages.yml", ["deploy"]],
 ]) {
   test(file + " 的自动任务跟随默认分支，其他事件保留原有入口", () => {
@@ -121,7 +109,7 @@ for (const [file, jobs] of [
 }
 
 test("缓存写入和手动包版本号使用完整分支引用，同名标签和 PR 不算默认分支", () => {
-  for (const [source, count] of [[builds, 2], [cache, 2]]) {
+  for (const source of [builds, cache]) {
     const condition = source.match(/IS_DEFAULT_BRANCH: \$\{\{ (.+) \}\}/)?.[1];
     assert.ok(condition);
     assert.equal(matches(condition, "refs/heads/codex/lite"), true);
@@ -129,8 +117,7 @@ test("缓存写入和手动包版本号使用完整分支引用，同名标签�
     assert.equal(matches(condition, "refs/tags/codex/lite"), false);
     assert.equal(matches(condition, "refs/pull/1/merge"), false);
     assert.equal(matches(condition, "refs/heads/vNext/dev", { branch: "vNext/dev" }), true);
-    assert.equal(source.match(/save-if: \$\{\{ env\.IS_DEFAULT_BRANCH \}\}/g)?.length, count);
+    assert.equal(source.match(/save-if: \$\{\{ env\.IS_DEFAULT_BRANCH \}\}/g)?.length, 1);
   }
   assert.match(builds, /\$env:IS_DEFAULT_BRANCH -eq "true"/);
-  assert.match(builds, /"\$IS_DEFAULT_BRANCH" = "true"/);
 });

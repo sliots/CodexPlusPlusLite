@@ -124,20 +124,13 @@ test("Windows CI repairs caches and invalidates build scripts before Rust tests"
   assert.doesNotMatch(step, /\n        if:/, "cache recovery also runs when only build-script outputs were restored");
 });
 
-test("Apple Silicon packaging validates the release cache before linking", () => {
-  for (const [file, job] of [["pr-build", "macos-dmg"], ["release-assets", "macos-build"], ["release-cache", "macos"]]) {
-    const workflow = fs.readFileSync(path.join(__dirname, "../../.github/workflows", file + ".yml"), "utf8");
-    const body = workflow.split("  " + job + ":")[1].split(/\n  [a-z][\w-]*:/)[0];
-    const cache = body.indexOf("macos-release-aarch64-apple-darwin");
+test("Windows packaging and cache warmup validate the same release cache before building", () => {
+  for (const file of ["release-assets", "release-cache"]) {
+    const body = fs.readFileSync(path.join(__dirname, "../../.github/workflows", file + ".yml"), "utf8");
+    const cache = body.indexOf("shared-key: windows-release");
     const prepare = body.indexOf("node scripts/prepare-sherpa-cache.mjs");
-    const clean = body.indexOf("cargo clean --release --package sherpa-onnx-sys --target aarch64-apple-darwin");
-    const build = body.search(/cargo build (?:--locked )?--release --target aarch64-apple-darwin/);
+    const clean = body.indexOf("cargo clean --release --package sherpa-onnx-sys");
+    const build = body.search(/cargo build (?:--locked )?--release/);
     assert.ok(cache >= 0 && prepare > cache && clean > prepare && build > clean, file);
-    assert.doesNotMatch(body, /x86_64-apple-darwin|universal-apple-darwin/, file);
-    if (file === "pr-build") {
-      const step = body.slice(body.indexOf("- name: Check sherpa-onnx prebuilt cache"), prepare);
-      assert.match(step, /if: github\.event_name == 'workflow_dispatch'/);
-      assert.match(step, /node --test scripts\/tests\/prepare-sherpa-cache\.test\.cjs/);
-    }
   }
 });

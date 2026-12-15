@@ -28,7 +28,7 @@ test("所有版本文件都能在当前检出环境更新，包含 npm 锁文件
 });
 
 // 对实际的工作流脚本传入模拟附件，避免连接 GitHub 或写入工作区。
-function generate(names, macos, repo = "test/lite") {
+function generate(names, repo = "test/lite") {
   const code = workflow.split("node <<'NODE'\n")[1].split("\n          NODE")[0];
   const assets = names.map((name) => ({ name, size: 123 }));
   const files = new Map([
@@ -42,35 +42,30 @@ function generate(names, macos, repo = "test/lite") {
   };
   runInNewContext(code, {
     require: (id) => { assert.equal(id, "fs"); return fs; },
-    process: { env: { REPO: repo, REQUIRE_MACOS: String(macos) } },
+    process: { env: { REPO: repo } },
   });
   return JSON.parse(files.get("latest.json"));
 }
 
-test("Windows x64 两个附件均必需，启用 macOS 时还要求 DMG", () => {
+test("Windows x64 两个附件均必需", () => {
   const setup = "CodexPlusPlus-1.2.3-windows-x64-setup.exe";
   const zip = "CodexPlusPlus-1.2.3-windows-x64.zip";
-  const dmg = "CodexPlusPlus-1.2.3-macos-arm64.dmg";
-  assert.throws(() => generate([zip], false), /windows-x64-setup/);
-  assert.throws(() => generate([setup], false), /windows-x64.zip/);
-  assert.throws(() => generate([setup, zip], true), /macos-arm64.dmg/);
-  assert.equal(generate([setup, zip, dmg], true).assets.length, 3);
-  const release = generate([setup, zip], false);
+  assert.throws(() => generate([zip]), /windows-x64-setup/);
+  assert.throws(() => generate([setup]), /windows-x64.zip/);
+  const release = generate([setup, zip]);
   assert.equal(release.url, "https://github.com/test/lite/releases/tag/v1.2.3");
   assert.equal(release.assets.length, 2);
   assert.ok(release.assets.every((asset) => asset.sha256 === "a".repeat(64)));
 });
 
-test("补跑只列出 Windows x64 与启用的 Apple Silicon 附件", () => {
+test("补跑只列出 Windows x64 附件与校验清单", () => {
   const setup = "CodexPlusPlus-1.2.3-windows-x64-setup.exe";
   const zip = "CodexPlusPlus-1.2.3-windows-x64.zip";
   const mac = "CodexPlusPlus-1.2.3-macos-arm64.dmg";
   const old = ["windows-arm64.zip", "windows-arm64-setup.exe", "linux-amd64.deb", "macos-universal.dmg", "macos-x64.dmg"]
     .map((suffix) => "CodexPlusPlus-1.2.3-" + suffix);
-  assert.throws(() => generate([setup, zip, ...old], true), /macos-arm64/);
   const names = [setup, zip, mac, "SHA256SUMS.txt", ...old];
-  assert.deepEqual(generate(names, false).assets.map((asset) => asset.name), [setup, zip, "SHA256SUMS.txt"]);
-  assert.deepEqual(generate(names, true).assets.map((asset) => asset.name), [setup, zip, mac, "SHA256SUMS.txt"]);
+  assert.deepEqual(generate(names).assets.map((asset) => asset.name), [setup, zip, "SHA256SUMS.txt"]);
 });
 
 const scoop = JSON.parse(readFileSync(join(root, "bucket/codexplusplus-lite.json"), "utf8"));
@@ -102,7 +97,7 @@ test("Scoop 跟踪已发布的 Latest，补包可更新摘要，旧版与预发�
   const { updateScoop } = await import("../update-scoop.mjs");
   const manifest = { ...scoop, version: "1.2.2" };
   const zip = "CodexPlusPlus-1.2.3-windows-x64.zip";
-  const release = generate(["CodexPlusPlus-1.2.3-windows-x64-setup.exe", zip], false, "sliots/CodexPlusPlusLite");
+  const release = generate(["CodexPlusPlus-1.2.3-windows-x64-setup.exe", zip], "sliots/CodexPlusPlusLite");
   const updated = updateScoop(manifest, release, "v1.2.3");
   assert.equal(updated.version, "1.2.3");
   assert.deepEqual(updated.architecture["64bit"], { url: release.assets[1].url, hash: "a".repeat(64) });

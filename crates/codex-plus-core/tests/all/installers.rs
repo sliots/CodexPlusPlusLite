@@ -680,6 +680,6 @@ fn upstream_pacman_script_keeps_epoch_without_enabling_linux_builds() {
         assert!(!text.contains("linux-"), "{workflow} 不应包含 Linux 构建");
         assert!(!text.contains("x86_64-apple-darwin"));
         assert!(!text.contains("build-universal.sh"));
-        assert!(text.contains("aarch64-apple-darwin"));
+        assert!(!text.contains("aarch64-apple-darwin"));
     }
 }
