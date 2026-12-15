@@ -142,7 +142,9 @@ node scripts/assemble-native-browser-inspector.mjs
 node --test apps/codex-plus-manager/src/lite.test.ts
 ```
 
-从第一条 `--check` 命令开始完成[测试与构建](#测试与构建)和[本地验收](#本地启动验收)。逐个暂存已核对的文件，执行 `git diff --cached --check` 和 `git status`。确认无误后执行 `git commit` 完成合并，用 `git -c push.followTags=false push origin codex/lite` 推送分支。
+从第一条 `--check` 命令开始完成[测试与构建](#测试与构建)和[本地验收](#本地启动验收)。逐个暂存已核对的文件，执行 `git diff --cached --check` 和 `git status`。本地验证通过后，直接执行 `git commit` 完成合并，用 `git -c push.followTags=false push origin codex/lite` 推送分支。
+
+**推送成功即完成本次同步。** 立即汇报合并提交和本地验证结果，不等待 GitHub CI，也不重试 macOS 任务。
 
 ## GitHub Actions
 
