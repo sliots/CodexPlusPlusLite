@@ -6,4 +6,6 @@
 
 移除了广告、皮肤、应用自更新和远程控制等功能。[功能范围](docs/LITE.md#运行范围)
 
+- 友情链接：[Linux.do](https://linux.do)
+
 Copyright © 2026 BigPizzaV3 · [AGPL-3.0-only](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
