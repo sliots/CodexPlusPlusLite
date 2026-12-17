@@ -23,6 +23,8 @@ rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+aes-gcm = "0.10"
+hmac = "0.12"
 sha1 = "0.10"
 sherpa-onnx.workspace = true
 # 纯 Rust 音频解封装与解码（WebM/Opus、OGG/Opus、WAV、MP4/AAC、MP3、FLAC），供本地 SenseVoice 兼容原生语音听写。

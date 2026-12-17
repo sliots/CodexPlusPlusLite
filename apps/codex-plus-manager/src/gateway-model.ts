@@ -4,6 +4,7 @@
  * 模型名三种写法：裸模型名（池里提供它的供应商依次尝试）、`<供应商 id>/<模型>`、`group/<组 id>`。
  */
 import { PRESETS, type ProviderPreset } from "./presets.ts";
+import { imageCompressionForProtocol } from "./compat-toggle-options.ts";
 import { modelSlugFromRowName } from "./model-metadata.ts";
 import { normalizeSubscriptionPolicy, type SubscriptionPolicy, type SubscriptionPolicyInput } from "./subscription-policy.ts";
 import { providerHeaderInputs, providerHeaderRows, providerHeadersValidationMessage, type ProviderHeaderRow, type ProviderHeaderView } from "./relay-headers.ts";
@@ -74,11 +75,21 @@ export type GatewaySettings = {
   hideOwnModels?: string[];
   /** 子智能体按 Codex 实际请求的模型发送，不继承父回合身份（默认关）。 */
   subagentModelFollowRequest?: boolean;
+  /** 按子请求的模型发送时，优先沿用明确的父供应商（默认关）。 */
+  subagentPreferParentProvider?: boolean;
   /** 敏感数据脱敏与还原配置（#3181）。 */
   redaction?: {
     enabled?: boolean;
     builtinPatterns?: boolean;
     rules?: Array<{ id: string; name: string; pattern: string; isRegex?: boolean; enabled?: boolean }>;
+  };
+  /** 请求报文抓包与重放开关（默认关闭）。 */
+  bodyCapture?: boolean;
+  /** 动态路由（规则路由与可选意图分类）。 */
+  dynamicRouting?: {
+    enabled?: boolean;
+    rules?: unknown[];
+    intent?: unknown;
   };
 };
 
@@ -120,7 +131,7 @@ export type GatewayPoolEntry = {
   /** 转发前移除 Responses `include` 里的 `output.encrypted_content`。旧版后端没有。 */
   stripResponsesOutputEncryptedContent?: boolean;
   /** 大图压缩：超过阈值的 base64 图片缩放转 JPEG。旧版后端没有。 */
-  imageCompress?: boolean;
+  imageCompress?: import("./compat-toggle-options").ImageCompression;
   /** 上游 Zstd 请求体压缩（#3578）：发往上游前以 Zstd 无损压缩 JSON 请求体。旧版后端没有。 */
   zstdRequestCompression?: boolean;
   /** 供应商专属压缩模型（#3575）：空串沿用全局，"self" 跟随主模型。旧版后端没有。 */
@@ -158,6 +169,7 @@ export type GatewayPoolEntry = {
   /** new-api 访问令牌（打码，#2793）：只用来查账户余额；没配置为空。令牌原文不出后端。 */
   newapiAccess?: NewApiAccessView | null;
   /** 自定义请求头（#3075）：敏感头只有打码后的 `masked`；订阅账号等不开放编辑的为空。旧版后端没有。 */
+  responsesFiles?: boolean;
   customHeaders?: ProviderHeaderView[];
   /** 这家的全部 Key / 登录账号（打码），各自的设置和额度。旧版后端没有。 */
   credentials?: CredentialView[];
@@ -1616,7 +1628,7 @@ export type ProviderDraft = {
   /** 转发前移除 Responses `include` 里的 `output.encrypted_content`。 */
   stripResponsesOutputEncryptedContent?: boolean;
   /** 大图压缩：超过阈值的 base64 图片缩放转 JPEG。 */
-  imageCompress?: boolean;
+  imageCompress?: import("./compat-toggle-options").ImageCompression;
   /** 上游 Zstd 请求体压缩（#3578）。 */
   zstdRequestCompression?: boolean;
   /** 供应商专属压缩模型（#3575）：空串沿用全局，"self" 跟随主模型。 */
@@ -1662,7 +1674,7 @@ export function providerDraftFromEntry(entry: GatewayPoolEntry): ProviderDraft {
     subscriptionPolicy: entry.subscriptionPolicy == null ? entry.subscriptionPolicy : normalizeSubscriptionPolicy(entry.subscriptionPolicy),
     stripResponsesImageDetail: entry.stripResponsesImageDetail === true,
     stripResponsesOutputEncryptedContent: entry.stripResponsesOutputEncryptedContent === true,
-    imageCompress: entry.imageCompress === true,
+    imageCompress: entry.imageCompress ?? false,
     zstdRequestCompression: entry.zstdRequestCompression === true,
     disableToolSearch: entry.disableToolSearch === true,
     multiAgent: entry.multiAgent === "v1" || entry.multiAgent === "v2" ? entry.multiAgent : "",
@@ -1687,7 +1699,7 @@ export function providerInput(draft: ProviderDraft) {
     ...(draft.subscriptionPolicy !== undefined ? { subscriptionPolicy: draft.subscriptionPolicy } : {}),
     stripResponsesImageDetail: draft.stripResponsesImageDetail === true,
     stripResponsesOutputEncryptedContent: draft.stripResponsesOutputEncryptedContent === true,
-    imageCompress: draft.imageCompress === true,
+    imageCompress: imageCompressionForProtocol(draft.imageCompress, draft.protocol),
     zstdRequestCompression: draft.zstdRequestCompression === true,
     disableToolSearch: draft.disableToolSearch === true,
     multiAgent: draft.multiAgent === "v1" || draft.multiAgent === "v2" ? draft.multiAgent : "",
@@ -1764,15 +1776,13 @@ export type UsageSummary = {
   costs: UsageCost[];
 };
 export type ProviderBalance = { providerId: string; provider: string; baseUrl: string; amount?: number | null; currency: string; error?: string | null; note?: string | null };
-export type UsageRange = "today" | "7d" | "30d" | "all";
+export type UsageRange = "today" | "yesterday" | "7d" | "30d" | "all";
 
-/** 统计范围从哪一刻开始（本地时间当天零点往前推）；「全部」没有起点。 */
-export function usageRangeStart(range: UsageRange, now: Date = new Date()): number | undefined {
-  const days = range === "today" ? 1 : range === "7d" ? 7 : range === "30d" ? 30 : 0;
-  if (!days) return undefined;
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  start.setDate(start.getDate() - (days - 1));
-  return start.getTime();
+/** 本地日历范围，含起点、不含终点。昨天可能有 23 或 25 小时。 */
+export function usageRangeBounds(range: UsageRange, now: Date = new Date()) {
+  const days = { today: 1, yesterday: 2, "7d": 7, "30d": 30, all: 0 }[range];
+  const midnight = (offset: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).getTime();
+  return { sinceMs: days ? midnight(1 - days) : null, untilMs: range === "yesterday" ? midnight(0) : null };
 }
 
 /** 请求页的供应商筛选：`unknown` 为真表示「未知」（没有供应商归属的请求），和 null（全部供应商）是两种状态。 */

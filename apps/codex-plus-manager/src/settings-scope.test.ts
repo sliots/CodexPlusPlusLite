@@ -62,7 +62,7 @@ test("主侧栏和设置模式都不暴露外部客户端专用入口", () => {
   assert.doesNotMatch(globalNavigation, /computerUse|claude|grok|configDoctor/i);
   assert.doesNotMatch(text, /toolNavigationRoutes/);
   assert.match(globalNavigation, /const gatewayNavigationRoutes: Route\[\] = \["gateway", "gatewayRouting"\];/);
-  assert.match(globalNavigation, /const managementNavigationRoutes: Route\[\] = \["gatewayUsage", "sessions", "context", "skills"\];/);
+  assert.match(globalNavigation, /const managementNavigationRoutes: Route\[\] = \["gatewayUsage", "sessions", "context", "skills", "prompts"\];/);
   assert.doesNotMatch(routesSource.slice(routesSource.indexOf("const settingsModeRoutes")), /^export const settingsModeRoutes[^\n]*"computerUse"/m);
   const entries = appDeclarationSource("settingsNavEntries");
   assert.doesNotMatch(entries, /key: "computerUse"/);

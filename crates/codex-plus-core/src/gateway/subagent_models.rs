@@ -125,6 +125,21 @@ fn record_is_unreliable(key: &IdentityKey) -> bool {
         .contains_key(key)
 }
 
+/// 继承和已指定供应商的子请求不能被后续动态路由二次改派。
+pub(super) fn pinned_child(
+    gateway: &GatewaySettings,
+    agent: &ToolId,
+    headers: ProxySessionHeaders<'_>,
+    model: &str,
+) -> bool {
+    *agent == ToolId::Codex
+        && marked_child(headers)
+        && gateway.active_binding(agent).is_some_and(|binding| {
+            !gateway.subagent_model_follow_request
+                || route::has_explicit_model_identity(gateway, binding, model)
+        })
+}
+
 fn marked_child(headers: ProxySessionHeaders<'_>) -> bool {
     headers.client_identity.iter().any(|(name, value)| {
         (name.eq_ignore_ascii_case("x-openai-subagent") && value == "collab_spawn")
@@ -501,9 +516,11 @@ fn decide_at(
     // 路由组按 Agent 各自一份（#2972）。
     let scoped = gateway.for_agent(agent);
     let gateway: &GatewaySettings = &scoped;
-    // #2987：打开「子智能体使用自己请求的模型」后不做继承处理——不改写 `request.model`，
-    // 也不往 spawn 工具描述注入继承指引；在任何登记 / sqlite 读取之前直接放行。
-    if gateway.subagent_model_follow_request {
+    // #2987：仅按请求发送时，在任何登记 / sqlite 读取之前放行。
+    // #3743：另开同供应商优先时才需要登记父回合，仍不注入继承模型指引。
+    let follow_only =
+        gateway.subagent_model_follow_request && !gateway.subagent_prefer_parent_provider;
+    if follow_only {
         return Ok(Decision::default());
     }
     let Some(binding) = gateway.active_binding(agent) else {
@@ -551,9 +568,10 @@ fn decide_at(
         report("invalid_child_identity");
         bail!("子智能体不能把自己声明为父回合");
     }
+    // 请求模型优先时只尝试沿用父供应商，不能用登记过的父模型覆盖本次请求。
     let explicit = identity.child
-        && !identity.native_spawn
-        && route::has_explicit_model_identity(gateway, binding, requested);
+        && ((gateway.subagent_model_follow_request && gateway.subagent_prefer_parent_provider)
+            || (!identity.native_spawn && route::has_explicit_model_identity(gateway, binding, requested)));
     let key = identity_key(path, home, sqlite_home, &identity.thread, &identity.turn);
     let pending = (!identity.child || explicit).then(|| begin_record(&key));
     let parent = identity_key(
@@ -621,9 +639,19 @@ fn record_decision(
     sqlite_home: &Path,
     report: &dyn Fn(&str),
 ) -> anyhow::Result<Decision> {
+    let prefer_parent =
+        gateway.subagent_model_follow_request && gateway.subagent_prefer_parent_provider;
+    let parent_key = (prefer_parent && identity.child && explicit).then(|| {
+        identity_key(path, home, sqlite_home, &identity.parent, &identity.parent_turn)
+    });
     let home = std::fs::canonicalize(home)?;
     let sqlite_home = std::fs::canonicalize(sqlite_home)?;
-    let scope = serde_json::to_string(&(&home, &sqlite_home))?;
+    // 关闭偏好后，不能把按子请求选出的模型当成严格继承的历史登记。
+    let scope = if prefer_parent {
+        serde_json::to_string(&(&home, &sqlite_home, "prefer_parent_provider"))?
+    } else {
+        serde_json::to_string(&(&home, &sqlite_home))?
+    };
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?
     }
@@ -739,6 +767,19 @@ fn record_decision(
     } else {
         saved
     };
+    // 只参考同一作用域、同一父回合已确认的供应商。无法确认就按原请求正常路由。
+    let preferred = if let Some(key) = &parent_key
+        && !record_is_unreliable(key)
+        && let Some((parent, _, _, kind, version)) =
+            recorded_model(&transaction, &scope, &identity.parent, &identity.parent_turn)?
+        && version == barrier
+        && kind == "provider"
+    {
+        route::subagent_model_on_parent_provider(gateway, binding, &parent, requested)
+    } else {
+        None
+    };
+    let rewrite = (identity.child && !explicit) || preferred.is_some();
     let (model, kind) = if identity.child && !explicit {
         if let Some((model, _, _, kind, saved_barrier)) = saved {
             if saved_barrier != barrier {
@@ -780,12 +821,17 @@ fn record_decision(
             }
         }
     } else {
-        let model = route::effective_model(
-            gateway,
-            binding,
-            &route::binding_default_model(gateway, binding),
-            requested,
-        );
+        let model = if prefer_parent {
+            // 默认回退（空请求或未知模型）不代表父回合明确选定了该供应商。
+            preferred.unwrap_or_else(|| crate::model_suffix::parse_model_suffix(requested.trim()).0)
+        } else {
+            route::effective_model(
+                gateway,
+                binding,
+                &route::binding_default_model(gateway, binding),
+                requested,
+            )
+        };
         let kind = route::model_identity_kind(gateway, binding, &model).to_string();
         (model, kind)
     };
@@ -816,13 +862,17 @@ fn record_decision(
     )?;
     touch_ancestors(&transaction, &scope, &identity.thread, &identity.turn, now)?;
     transaction.commit()?;
-    if identity.child && !explicit && read_barrier(path)? != barrier {
+    if rewrite
+        && (read_barrier(path)? != barrier
+            || parent_key.as_ref().is_some_and(record_is_unreliable))
+    {
         bail!("父回合模型登记在请求期间发生变化");
     }
     maybe_cleanup(&database, now, report);
     Ok(Decision {
-        replacement: (identity.child && !explicit && requested != model).then(|| model.clone()),
-        guidance: route::has_explicit_model_identity(gateway, binding, &model).then_some(model),
+        replacement: (rewrite && requested != model).then(|| model.clone()),
+        guidance: (!prefer_parent && route::has_explicit_model_identity(gateway, binding, &model))
+            .then_some(model),
     })
 }
 

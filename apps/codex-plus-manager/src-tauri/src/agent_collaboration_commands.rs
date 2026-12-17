@@ -15,6 +15,14 @@ pub async fn agent_collaboration_request(
     action: String,
     payload: Option<Value>,
 ) -> Result<Value, String> {
+    if action == "discuss" {
+        let turn = serde_json::from_value(payload.unwrap_or(Value::Null))
+            .map_err(|_| "讨论参数格式无效".to_string())?;
+        return codex_plus_core::agent_collaboration::discussion::speak(turn)
+            .await
+            .map(Value::String)
+            .map_err(|error| error.to_string());
+    }
     let store = Store::default();
     if action == "mcp_config" {
         return mcp_configuration(
@@ -53,10 +61,16 @@ pub async fn agent_collaboration_request(
                     store.save_config(config)?;
                     None
                 }
-                "submit" => {
+                "submit" | "submit_by_role" => {
                     let request: TaskRequest =
                         serde_json::from_value(payload).context("任务参数格式无效")?;
-                    Some(store.submit(request)?.id)
+                    let task = if action == "submit_by_role" {
+                        store.submit_by_role(request)?
+                    } else {
+                        store.submit(request)?
+                    };
+                    // 待批准任务只写入记录，批准时才启动 CLI。
+                    (!task.requires_approval).then_some(task.id)
                 }
                 "approve" => {
                     let id = payload

@@ -260,7 +260,7 @@ const gateway = ok({
     { id: "budget", name: L("便宜轮换", "Budget rotation"), mode: "rotate", sticky: "session", members: [{ model: "deepseek/deepseek-v4-flash", weight: 2 }, { model: "zhipu/glm-5", weight: 1 }, { model: "kimi/kimi-k2-turbo", weight: 1 }] },
   ],
   agentGroups: [
-    { agent: "codex", name: "Codex", connected: true, customized: false, unavailable: {}, groups: [
+    { agent: "codex", name: "Codex", connected: true, sharedFrom: {}, customized: false, unavailable: {}, groups: [
       { id: "coding", name: L("主力编程", "Main coding"), mode: "inOrder", sticky: "cache", members: [{ model: "chatgpt-pro/gpt-5.5", weight: 1 }, { model: "sub2api-pool/gpt-5.5", weight: 1 }, { model: "deepseek/deepseek-v4-pro", weight: 1 }] },
       { id: "budget", name: L("便宜轮换", "Budget rotation"), mode: "rotate", sticky: "session", members: [{ model: "deepseek/deepseek-v4-flash", weight: 2 }, { model: "zhipu/glm-5", weight: 1 }, { model: "kimi/kimi-k2-turbo", weight: 1 }] },
     ] },
@@ -452,7 +452,11 @@ const agentCacheReport = {
 
 // Skills 演示数据覆盖内置、启用、停用和待安装。
 const demoSkill = (id: string, repoKey: string, description: string, extra: Record<string, unknown> = {}) =>
-  ({ id, name: id, description, repoKey, installed: false, enabled: false, bundled: false, updateAvailable: false, agents: [], managed: true, ...extra });
+  ({ id, name: id, description, repoKey, installed: false, enabled: false, bundled: false, updateAvailable: false, agents: [], managed: true,
+    locations: extra.installed && !extra.bundled && extra.enabled ? [{ rootKind: "codex", selectable: true,
+      originalPath: `~/.codex/skills/${id}`,
+      manifestPath: `~/.codex/skills/${id}/SKILL.md` }] : [],
+    ...extra });
 const demoSkills = {
   status: "ok", message: "",
   skills: [
@@ -468,6 +472,19 @@ const demoSkills = {
   skillsDir: "~/.codex-plus/skills", codexSkillsDir: "~/.codex/skills",
   agentSkillsDirs: {},
 };
+
+// 预览与桌面命令共用列表形状，版本、文件及详情中的安装位置必须对应。
+const demoModifiedAt = Date.now();
+function demoSkillVersions(id: unknown) {
+  const skill = demoSkills.skills.find(item => item.id === id);
+  if (!skill) return [];
+  return skill.locations.map(({ rootKind, originalPath }, index) => ({
+    root: rootKind, path: originalPath, modifiedAtMs: demoModifiedAt - (index + 1) * 86_400_000,
+    revision: `demo-${skill.id}-${rootKind}`, comparisonError: null, linked: false, managed: false,
+    version: index === 0 ? "1.2.0" : "1.1.0", managementMode: "independent", contentId: `demo-${skill.id}-${index}`,
+    baseline: index === 0, canSeparate: false, defaultUnified: false, repoKey: skill.repoKey, repoPath: `skills/${skill.id}`,
+  }));
+}
 
 // 插件市场演示数据：几条长短不一的说明，看卡片排版。
 const demoMarketPlugin = (id: string, description: string, extra: Record<string, unknown> = {}) =>
@@ -529,6 +546,7 @@ const settingsResult = () => ok({ revision: "web-preview", settings: demoSetting
 export async function invoke<T = unknown>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   switch (command) {
     case "list_tools": return tools as T;
+    case "test_gateway_provider": return ok({ ok: true, model: args.model, wireApi: "chat", httpStatus: 200, firstTokenMs: 180, totalMs: 260, reply: "OK", cooldownSeconds: args.id === "zhipu" ? 42 : undefined }) as T;
     case "load_gateway": return gateway as T;
     case "save_gateway_binding":
       if (args.agent === "codex" && args.binding && typeof args.binding === "object") {
@@ -562,14 +580,29 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
         { windowMinutes: 10080, usedPercent: 42, deltaPercent: 18, observedCostUsd: 21.6, equivalentFullUsd: 120, remainingUsd: 69.6, requestCount: 34, unpricedRequests: 0, confidence: "high", basis: "interval", fromMs: Date.now() - 172_800_000, toMs: Date.now(), note: "基于本机同区间实测百分比增量与 API 基准价推算" },
       ],
     } as T;
-    case "get_native_auth_state":
-    case "set_codex_login_identity": return ok(nativeAuthState) as T;
+    case "get_native_auth_state": return ok({ ...nativeAuthState }) as T;
+    case "set_codex_login_identity": {
+      // 照参数切换登录身份：选「虚拟账号」点「应用」后停在虚拟账号上（宣传片里会演示这一步）。
+      const kind = String(args.kind ?? "none");
+      Object.assign(nativeAuthState, {
+        localLogin: kind === "local",
+        selection: kind === "account" ? { mode: "account", accountRef: String(args.accountRef ?? "") } : { mode: kind },
+        actualAccountRef: kind === "account" ? String(args.accountRef ?? "") : null,
+        actualLabel: kind === "local" ? L("虚拟账号", "Virtual account") : kind === "account" ? "demo@example.com" : "",
+      });
+      return ok({ ...nativeAuthState }) as T;
+    }
     case "start_gateway_subscription_login": return ok({ start: { message: "", state: {} } }) as T;
     case "scan_agent_cache": return ok({ report: agentCacheReport }) as T;
     case "fetch_provider_models": return ok({ models: ["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"], endpoint: "https://api.anthropic.com/v1/models" }) as T;
     case "lookup_model_prices": return ok({ source: "models.dev", fetchedAtMs: Date.now(), prices: ((args.models as string[]) ?? []).map((model) => ({ model, price: { providerId: "anthropic", providerName: "Anthropic", modelId: model, currency: "USD", input: 3, cachedInput: 0.3, output: 15, context: 200000 } })) }) as T;
-    case "list_installed_skills":
-    case "refresh_skill_catalog": return demoSkills as T;
+    case "list_skill_versions": return demoSkillVersions(args.id) as T;
+    case "list_skill_file_times": {
+      const copy = demoSkillVersions(args.id).find(item => item.root === args.rootKind);
+      return (copy && !args.backupId ? [{ path: "SKILL.md", modifiedAtMs: copy.modifiedAtMs, isLink: false }] : []) as T;
+    }
+    case "list_installed_skills": return demoSkills as T;
+    case "refresh_skill_catalog": return { ...demoSkills, catalog: demoSkills.skills.filter(skill => !skill.installed) } as T;
     case "refresh_plugin_market": return demoPluginMarket as T;
     case "load_gateway_usage": return gatewayUsage as T;
     case "load_request_logs": return ok({ entries: demoRequestLogs() }) as T;

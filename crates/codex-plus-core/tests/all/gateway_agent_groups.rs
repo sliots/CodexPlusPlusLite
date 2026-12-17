@@ -192,7 +192,7 @@ fn edits_for_one_agent_do_not_touch_others() {
     set_group_enabled_for(&store, Some("claude"), "own-shared", false).unwrap();
 
     let gateway = store.load().unwrap();
-    assert_eq!(member_ids(gateway.groups_for("claude"), &id), ["own-b/own-m", "own-a/own-m"]);
+    assert_eq!(member_ids(&gateway.groups_for("claude"), &id), ["own-b/own-m", "own-a/own-m"]);
     assert!(gateway.groups_for("claude").iter().any(|group| group.id == "own-shared" && group.disabled));
     assert!(gateway.groups_for("codex").iter().any(|group| group.id == "own-shared" && !group.disabled));
     assert!(gateway.groups_for("codex").iter().all(|group| group.id != id));
@@ -284,8 +284,8 @@ fn unavailable_members_stay_but_never_route_and_removed_providers_are_dropped() 
     // 删 na-a：共用的那份和 Codex 自己的都去掉它的成员。
     let (_temp, store) = store_with(&restored);
     let removed = apply::delete_provider(&store, "na-a").unwrap();
-    assert_eq!(member_ids(removed.groups_for("claude"), "na-group"), ["na-b/na-m", "na-c/na-solo"]);
-    assert_eq!(member_ids(removed.groups_for("codex"), "na-group"), ["na-b/na-m", "na-c/na-solo"]);
+    assert_eq!(member_ids(&removed.groups_for("claude"), "na-group"), ["na-b/na-m", "na-c/na-solo"]);
+    assert_eq!(member_ids(&removed.groups_for("codex"), "na-group"), ["na-b/na-m", "na-c/na-solo"]);
     let value = disk(&store);
     assert_eq!(value["groups"][0]["members"].as_array().unwrap().len(), 2);
     assert_eq!(value["agentGroups"]["codex"][0]["members"].as_array().unwrap().len(), 2);
@@ -311,4 +311,20 @@ fn scoped_settings_cannot_be_saved() {
     // 历史客户端的专用组不影响 Codex。
     gateway.agent_groups.insert("claude-desktop".into(), vec![group("sc-desktop", &["z"])]);
     assert_eq!(gateway.groups_for("codex")[0].id, "sc-shared");
+}
+
+
+#[test]
+fn lite_preserves_but_does_not_activate_cross_client_sharing() {
+    let gateway: GatewaySettings = serde_json::from_value(serde_json::json!({
+        "agentGroups": { "external": [{
+            "id": "team", "name": "Team", "sharedWith": ["codex"],
+            "members": [{ "model": "a/m" }]
+        }] }
+    })).unwrap();
+    let (_dir, store) = store_with(&gateway);
+    let loaded = store.load().unwrap();
+    assert!(loaded.groups_for("codex").is_empty());
+    assert!(loaded.for_agent(&ToolId::Codex).groups.is_empty());
+    assert_eq!(disk(&store)["agentGroups"]["external"][0]["sharedWith"][0], "codex");
 }

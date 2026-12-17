@@ -70,6 +70,25 @@ async fn write_error(
     Ok(())
 }
 
+async fn write_files_response(
+    stream: &mut tokio::net::TcpStream,
+    result: Result<(u16, Value), (u16, &'static str)>,
+) -> anyhow::Result<()> {
+    let (status, reply) = match result {
+        Ok(reply) => reply,
+        Err((status, message)) => return write_error(stream, status, message).await,
+    };
+    write_http_response(
+        stream,
+        &crate::protocol_proxy::http_status_line(status),
+        JSON,
+        &serde_json::to_vec(&reply)?,
+    )
+    .await?;
+    stream.shutdown().await?;
+    Ok(())
+}
+
 /// `/gw/*` 的总入口，由 helper 连接处理函数调用。
 pub(crate) async fn handle(
     stream: &mut tokio::net::TcpStream,
@@ -118,7 +137,8 @@ pub(crate) async fn handle(
         )
         .await;
     }
-    match (method, tail.as_str()) {
+    let tail = tail.split('?').next().unwrap_or_default();
+    match (method, tail) {
         ("GET", "/models") => handle_models(stream, &gateway, &agent).await,
         ("GET", "/responses") => {
             crate::responses_websocket::handle(
@@ -129,6 +149,15 @@ pub(crate) async fn handle(
                 ProxyOpener::Gateway(agent),
             )
             .await
+        }
+        ("POST", "/files") => {
+            let result = super::responses_files::upload(&gateway, headers, body).await;
+            write_files_response(stream, result).await
+        }
+        ("DELETE", file) if file.starts_with("/files/") => {
+            let id = &file["/files/".len()..];
+            let result = super::responses_files::delete(&gateway, headers, id).await;
+            write_files_response(stream, result).await
         }
         ("POST", "/responses" | "/responses/compact") => {
             let request_body = match decode_protocol_proxy_request_body(
@@ -358,7 +387,7 @@ async fn handle_images(
                 &answer,
             )
             && let Some(minimal_request) =
-                crate::gateway::images::strip_optional_json_fields(&request, content_type)
+                crate::gateway::images::strip_optional_fields_for_target(&request, content_type, Some(&relay))
             && let Ok(mut retry_upstream) = crate::protocol_proxy::open_gateway_image_request(
                 &relay,
                 edits,
@@ -443,6 +472,10 @@ pub(crate) async fn open_responses_for_agent(
         .with_extension_providers()
         .into_agent_scope(agent);
     let mut request: Value = serde_json::from_str(request_body)?;
+    // 文件在改派、压缩回退、协议转换之前固定到上传账号。失效的本地 id 也不能回落到普通路由。
+    if let Some(opened) = super::responses_files::open_if_bound(&gateway, agent, request_path, &mut request).await {
+        return Ok(opened);
+    }
     // 起名模型：Codex 给会话起名的请求改发到绑定指定的模型，不落到订阅额度上。
     // 记忆托管请求（cpx-memory/extract / cpx-memory/consolidation，#3718）由路由层按阶段严格解析，
     // 不参与起名改写、子代理继承或已退役模型拦截。
@@ -463,14 +496,36 @@ pub(crate) async fn open_responses_for_agent(
     let model = title_model
         .as_deref()
         .unwrap_or_else(|| request.get("model").and_then(Value::as_str).unwrap_or(""));
-    if *agent == ToolId::Codex
-        && conversation_request
+    if super::capture::is_enabled()
+        && let Some(id) = live_request_id
+    {
+        let mut capture_headers = Vec::new();
+        if let Some(ua) = user_agent {
+            capture_headers.push(("user-agent".to_string(), ua.to_string()));
+        }
+        let is_stream = request
+            .get("stream")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        super::capture::begin_capture(
+            id,
+            agent.as_str(),
+            "POST",
+            request_path,
+            model,
+            is_stream,
+            &capture_headers,
+            request_body.as_bytes(),
+        );
+    }
+    if *agent == ToolId::Codex && conversation_request
         && let Some(binding) = gateway.active_binding(agent)
     {
         let (slug, _) = crate::model_suffix::parse_model_suffix(model.trim());
-        if route::retired_codex_model(&gateway, binding, &slug)
-            || route::is_disabled_group_model(&gateway, &slug)
-        {
+        if route::retired_codex_model(&gateway, binding, &slug) || route::is_disabled_group_model(&gateway, &slug) {
+            if let Some(id) = live_request_id {
+                crate::request_log::mark_local_rejection(id);
+            }
             return Err(RetiredCodexModel(slug).into());
         }
     }
@@ -480,8 +535,75 @@ pub(crate) async fn open_responses_for_agent(
             .and_then(Value::as_str)
             .map(str::to_string)
     });
-    let mut plan =
-        route::resolve_plan_for_request(&gateway, agent, model, conversation.as_deref(), &request)?;
+    let mut dynamic_notes = Vec::new();
+    let mut effective_target_model: Option<String> = None;
+    if gateway.dynamic_routing.enabled
+        && conversation_request
+        && !super::subagent_models::pinned_child(&gateway, agent, session_headers, model)
+        && !super::dynamic_route::is_websocket_continuation(&request)
+    {
+        let signals = super::dynamic_route::RequestSignals::extract(&request, request_path, model);
+        let matched = match super::dynamic_route::evaluate_rules(
+            &gateway.dynamic_routing,
+            agent.as_str(),
+            model,
+            &signals,
+        ) {
+            Some(found) => Some(found),
+            None if gateway.dynamic_routing.intent.enabled => {
+                super::dynamic_route::classify_intent(
+                    &settings,
+                    &gateway,
+                    &gateway.dynamic_routing,
+                    agent.as_str(),
+                    model,
+                    &signals,
+                )
+                .await
+            }
+            None => None,
+        };
+        if let Some(m) = matched {
+            if route::preview_plan_for_request(
+                &gateway,
+                agent,
+                &m.target_model,
+                conversation.as_deref(),
+                &request,
+            )
+            .is_ok()
+            {
+                dynamic_notes.push(m.reason);
+                effective_target_model = Some(m.target_model);
+            }
+        }
+    }
+    let mut plan = route::resolve_plan_for_request(
+        &gateway,
+        agent,
+        effective_target_model.as_deref().unwrap_or(model),
+        conversation.as_deref(),
+        &request,
+    ).inspect_err(|_| {
+        // 托管记忆请求不走意图分类，此处失败时还没有向上游发过请求。
+        if is_memory_request && let Some(id) = live_request_id {
+            crate::request_log::mark_local_rejection(id);
+        }
+    })?;
+    if effective_target_model.is_some() {
+        // 动态规则改派时不覆盖原模型组的会话粘滞记录。
+        plan.sticky_ttl = None;
+    }
+    // 工具输出省 Token 压缩（默认关闭，保守白名单仅压缩 CLI 工具输出）。
+    if gateway.tool_output_compression.enabled {
+        let stats = super::tool_compress::compress_request_json(
+            &mut request,
+            &gateway.tool_output_compression,
+        );
+        if let Some(note) = stats.note() {
+            dynamic_notes.push(note);
+        }
+    }
     crate::responses_websocket::restrict_plan(&mut plan)?;
     // 压缩模型（#3142）：压缩请求先改发到绑定里的压缩模型，失败回退原模型；没配置时照原样走。
     let (outcome, compaction_notes) = Box::pin(super::compaction_model::open(
@@ -525,7 +647,8 @@ pub(crate) async fn open_responses_for_agent(
                 merged.relay_name = trace.relay_name;
                 merged.upstream_model = trace.upstream_model;
             }
-            // 请求日志标出这次压缩用了哪个模型、有没有回退（只是说明，不算重试）。
+            // 请求日志标出这次压缩或动态路由用了哪个模型、有没有回退（只是说明，不算重试）。
+            merged.retry_reasons.extend(dynamic_notes);
             merged.retry_reasons.extend(compaction_notes);
             response.request_trace = Some(merged);
             Ok((response, slot))

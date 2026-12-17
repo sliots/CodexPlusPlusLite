@@ -191,12 +191,12 @@ test("紧凑密度层：管理页不再套外框，覆盖规则带 .shell 前缀
   for (const selector of selectors) assert.match(selector, /^\.shell /, selector);
 });
 
-test("全局管理保留 Codex 请求日志、会话、MCP 和 Skills", () => {
+test("全局管理保留 Codex 请求日志、会话、MCP、Skills 和提示词", () => {
   assert.match(text, /id: "userScripts", get label\(\) \{ return t\("万物皆拓展"\); \}/);
   // 「用量」入口在全局管理里：统计（gatewayUsage）与请求日志（requestLog）是同一页的两个页签。
-  assert.match(text, /const managementNavigationRoutes: Route\[\] = \["gatewayUsage", "sessions", "context", "skills"\]/);
+  assert.match(text, /const managementNavigationRoutes: Route\[\] = \["gatewayUsage", "sessions", "context", "skills", "prompts"\]/);
   assert.match(text, /const navAliasRoute: Partial<Record<Route, Route>> = \{ requestLog: "gatewayUsage" \};/);
-  for (const id of ["requestLog", "sessions", "context", "skills"]) {
+  for (const id of ["requestLog", "sessions", "context", "skills", "prompts"]) {
     const line = text.split("\n").find((row) => row.includes(`{ id: "${id}",`));
     assert.ok(line, id);
     assert.doesNotMatch(line, /tool: "codex"/, `${id} 不再只属于 Codex`);
@@ -205,7 +205,7 @@ test("全局管理保留 Codex 请求日志、会话、MCP 和 Skills", () => {
   assert.doesNotMatch(sections, /"requestLog"|"sessions"|"context"|"skills"/);
   const sidebar = functionSource("AppSidebar");
   assert.doesNotMatch(sidebar, /key: "extensions"|route: "userScripts"/);
-  assert.match(sidebar, /\{ key: "customize", route: "context", label: t\("MCP 与 Skills"\), icon: Network, match: customizeRoutes, tour: "management" \}/, "导览的「全局管理」一步指到 MCP 与 Skills");
+  assert.match(sidebar, /\{ key: "customize", route: "context", label: t\("工具与提示词"\), icon: Network, match: customizeRoutes, tour: "management" \}/, "导览的「全局管理」一步指到 工具与提示词");
   assert.match(sidebar, /match: customizeRoutes/);
   assert.match(sidebar, /key: "usage"/);
   // 用量也记直连代理的请求，放在第一组。
@@ -214,7 +214,7 @@ test("全局管理保留 Codex 请求日志、会话、MCP 和 Skills", () => {
   // 使用模式已经取消：第一组的入口全部显示，不再按模式过滤。
   assert.match(sidebar, /<div className="cx-side-group">\{general\.map\(renderEntry\)\}<\/div>/);
   assert.doesNotMatch(text, /routeVisible|visibleRoutes|agent-focus/);
-  assert.match(text, /const customizeRoutes: Route\[\] = \["context", "skills"\];/);
+  assert.match(text, /const customizeRoutes: Route\[\] = \["context", "skills", "prompts"\];/);
   // 本地服务的几页不进设置模式。
   assert.doesNotMatch(text.slice(text.indexOf("const settingsModeRoutes"), text.indexOf("export const localServiceRoutes")), /"gateway/);
   assert.doesNotMatch(text, /"gatewaySessions"/);
@@ -401,11 +401,11 @@ test("代理设置按归属拆开：本地服务与请求避震移到网关设�
   assert.match(shared, /helperMaxRequestBodyMib/);
   // 「请求避震」（#3336 恢复，默认关闭）单独一节，放在本地服务选项下面；说明里写清与 Codex 原生重试的分工。
   const retry = functionSource("RequestRetrySettings");
-  assert.match(retry, /<CxSection title=\{<span title=\{t\("本地服务和旧版本地协议代理共用这些设置"\)\}>\{t\("请求避震"\)\}<\/span>\}>/);
+  assert.match(retry, /<CxSection title=\{<span title=\{t\("本地服务和旧版本地协议代理共用这些设置"\)\}>\{t\("失败自动重试（请求避震）"\)\}<\/span>\}>/);
   assert.match(retry, /protocolProxyAutoRetry: !retry/);
   assert.match(retry, /request_max_retries \/ stream_max_retries/);
   assert.match(retry, /protocolProxyAutoRetryStatusCodes/);
-  assert.match(functionSource("App"), /extraSections=\{\s*<Suspense fallback=\{null\}>\s*<RequestRetrySettings form=\{settingsForm\} onFormChange=\{setSettingsForm\} \/>/);
+  assert.match(functionSource("App"), /extraSections=\{\s*<Suspense fallback=\{null\}>\s*<WebSearchSettingsPanel [^>]*[\s\S]*?<RequestRetrySettings form=\{settingsForm\} onFormChange=\{setSettingsForm\} \/>/);
   const legacy = functionSource("ProxySettingsScreen");
   assert.doesNotMatch(legacy, /helperMaxRequestBodyMib|protocolProxyAutoRetryMaxAttempts/);
   assert.match(legacy, /const takenOverByGateway = form\.activeRelayId === CODEX_GATEWAY_RELAY_ID;/);

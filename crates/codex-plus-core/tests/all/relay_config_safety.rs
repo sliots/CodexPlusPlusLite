@@ -726,6 +726,172 @@ fn official_api_official_roundtrip_restores_non_auth_profile_and_common_contract
 }
 
 #[test]
+fn official_plain_model_names_do_not_freeze_the_native_catalog() {
+    let home = tempfile::tempdir().unwrap();
+    let profile = RelayProfile {
+        id: "official".into(),
+        relay_mode: RelayMode::Official,
+        config_contents: "model = 'gpt-5.5'\napproval_policy = 'never'\n".into(),
+        model_list: "gpt-5.5\ngpt-6.3-astra".into(),
+        auth_contents: "{}".into(),
+        ..RelayProfile::default()
+    };
+    apply_relay_profile_to_home_with_switch_rules(home.path(), &profile, "").unwrap();
+    let path = home.path().join("config.toml");
+    let config = std::fs::read_to_string(&path).unwrap();
+    assert!(!config.contains("model_catalog_json"));
+    assert!(config.contains("gpt-5.5"));
+    assert!(config.contains("approval_policy"));
+
+    // 升级旧版时只解除自己生成的目录指针，保留原文件和默认模型。
+    let catalog_dir = home.path().join("model-catalogs");
+    std::fs::create_dir_all(&catalog_dir).unwrap();
+    let catalog = catalog_dir.join("official.json");
+    let original = r#"{"models":[{"slug":"gpt-5.5"}]}"#;
+    std::fs::write(&catalog, original).unwrap();
+    std::fs::write(&path, format!("model_catalog_json = 'model-catalogs/official.json'\n{config}")).unwrap();
+    let settings = BackendSettings {
+        relay_profiles_enabled: true,
+        active_relay_id: profile.id.clone(),
+        relay_profiles: vec![profile],
+        ..BackendSettings::default()
+    };
+    let migrate = codex_plus_core::relay_config::migrate_managed_model_catalog_pointer_in_home;
+    assert!(migrate(home.path(), &settings).unwrap());
+    let upgraded = std::fs::read_to_string(&path).unwrap();
+    assert!(!upgraded.contains("model_catalog_json"));
+    assert!(upgraded.contains("gpt-5.5"));
+    assert_eq!(std::fs::read_to_string(&catalog).unwrap(), original);
+    assert!(!migrate(home.path(), &settings).unwrap());
+}
+
+#[test]
+fn direct_responses_does_not_forward_unmatched_gateway_credentials() {
+    let gateway = "http://127.0.0.1:57321/gw/codex/v1";
+    let mut profile = api("direct", gateway, "fixture-gateway");
+    profile.base_url = "https://relay.example/v1".into();
+    profile.upstream_base_url = profile.base_url.clone();
+    profile.api_key = "fixture-direct".into();
+    for compat in [false, true] {
+        profile.strip_image_generation_tool = compat;
+        let original = profile.clone();
+        assert_eq!(relay_profile_base_url(&profile), gateway);
+        assert!(normalize_relay_profile_for_storage(&mut profile).is_err());
+        assert_eq!(profile, original);
+        let home = tempfile::tempdir().unwrap();
+        assert!(apply_relay_profile_to_home_with_switch_rules(home.path(), &profile, "").is_err());
+        assert!(!home.path().join("config.toml").exists());
+    }
+}
+
+#[test]
+fn explicit_adoption_rejects_our_gateway_but_keeps_a_self_hosted_path() {
+    for (port, managed) in [(57321, true), (65420, false)] {
+        let home = tempfile::tempdir().unwrap();
+        let endpoint = format!("http://127.0.0.1:{port}/gw/codex/v1");
+        write_live(home.path(), &api("local", &endpoint, "fixture-local"));
+        let mut profile = api("direct", "https://relay.example/v1", "fixture-direct");
+        let original = profile.clone();
+        let result = backfill_relay_profile_from_home_with_common_and_policy(
+            home.path(), &mut profile, &mut String::new(), RelayBackfillPolicy::AdoptLiveIdentity,
+        );
+        if managed {
+            assert!(result.is_err());
+            assert_eq!(profile, original);
+        } else {
+            result.unwrap();
+            assert_eq!(relay_profile_base_url(&profile), endpoint);
+            assert_eq!(relay_profile_api_key(&profile), "fixture-local");
+        }
+    }
+}
+
+#[test]
+fn saved_direct_gateway_snapshot_restores_only_a_verified_upstream_key() {
+    let gateway = "http://127.0.0.1:57321/gw/codex/v1";
+    let upstream = "https://relay.example/v1";
+    let mut profile = api("direct", upstream, "fixture-direct");
+    normalize_relay_profile_for_storage(&mut profile).unwrap();
+    profile.config_contents = api("direct", gateway, "fixture-local").config_contents;
+    let mut loaded: RelayProfile = serde_json::from_value(serde_json::to_value(profile).unwrap()).unwrap();
+    assert!(loaded.base_url.is_empty() && loaded.api_key.is_empty());
+    let mut invalid = loaded.clone();
+    invalid.api_keys[0].api_key = "cpx-gw-codex-fixture".into();
+    assert_eq!(relay_profile_base_url(&invalid), gateway);
+    assert!(normalize_relay_profile_for_storage(&mut invalid).is_err());
+    normalize_relay_profile_for_storage(&mut loaded).unwrap();
+    assert_eq!(loaded.base_url, upstream);
+    assert_eq!(relay_profile_api_key(&loaded), "fixture-direct");
+    assert!(loaded.config_contents.contains(upstream));
+    assert!(!loaded.config_contents.contains(gateway));
+}
+
+#[test]
+fn self_hosted_loopback_does_not_inherit_a_stale_upstream() {
+    let local = "http://127.0.0.1:65420/v1";
+    let mut profile = api("local", local, "fixture-local");
+    profile.upstream_base_url = "https://stale.example/v1".into();
+    profile.config_contents = format!("openai_base_url = '{local}'\n{}", profile.config_contents);
+    let home = tempfile::tempdir().unwrap();
+    write_live(home.path(), &profile);
+    backfill_relay_profile_from_home_with_common(home.path(), &mut profile, &mut String::new()).unwrap();
+    normalize_relay_profile_for_storage(&mut profile).unwrap();
+    assert_eq!(profile.upstream_base_url, local);
+    assert_eq!(relay_profile_api_key(&profile), "fixture-local");
+    assert!(!profile.config_contents.contains("stale.example"));
+    let config: toml::Value = profile.config_contents.parse().unwrap();
+    assert_eq!(config["openai_base_url"].as_str(), Some(local));
+    assert_eq!(config["model_providers"]["custom"]["base_url"].as_str(), Some(local));
+}
+
+#[test]
+fn openai_identity_uses_the_same_custom_transport_for_endpoint_and_key() {
+    let mut profile = api("direct", "https://relay.example/v1", "fixture-direct");
+    profile.auth_contents.clear();
+    profile.api_key.clear();
+    profile.config_contents = r#"model_provider = "openai"
+[model_providers.previous]
+base_url = "https://previous.example/v1"
+[model_providers.openai]
+experimental_bearer_token = "fixture-stale"
+[model_providers.custom]
+base_url = "https://relay.example/v1"
+experimental_bearer_token = "fixture-direct"
+"#.into();
+    assert_eq!(relay_profile_base_url(&profile), "https://relay.example/v1");
+    assert_eq!(relay_profile_api_key(&profile), "fixture-direct");
+    normalize_relay_profile_for_storage(&mut profile).unwrap();
+    assert!(!profile.config_contents.contains("previous.example"));
+    assert!(!profile.config_contents.contains("fixture-stale"));
+}
+
+#[test]
+fn direct_responses_restores_upstream_only_for_our_gateway_snapshot() {
+    let upstream = "https://relay.example/v1";
+    for (endpoint, managed) in [
+        ("http://127.0.0.1:57321/gw/codex/v1", true),
+        ("https://external.example/gw/codex/v1", false),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let mut profile = api("direct", endpoint, "fixture-direct");
+        profile.base_url = upstream.into();
+        profile.upstream_base_url = upstream.into();
+        profile.config_contents = format!(
+            "openai_base_url = '{endpoint}'\nchatgpt_base_url = '{endpoint}'\n{}",
+            profile.config_contents
+        );
+        apply_relay_profile_to_home_with_switch_rules(home.path(), &profile, "").unwrap();
+        let config: toml::Value = std::fs::read_to_string(home.path().join("config.toml"))
+            .unwrap().parse().unwrap();
+        assert_eq!(config["model_providers"]["custom"]["base_url"].as_str(),
+            Some(if managed { upstream } else { endpoint }));
+        for key in ["openai_base_url", "chatgpt_base_url"] {
+            assert_eq!(config.get(key).and_then(toml::Value::as_str), (!managed).then_some(endpoint));
+        }
+    }
+}
+
+#[test]
 fn official_restore_rebuilds_its_catalog_and_keeps_per_model_limits() {
     let home = tempfile::tempdir().unwrap();
     let mut previous_api = api("api", "https://a.example/v1", "fixture-a");

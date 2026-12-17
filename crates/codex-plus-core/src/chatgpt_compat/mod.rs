@@ -12,6 +12,8 @@
 //! `*.openai.com` / `chatgpt.com` 会附带登录 token），不能改。
 
 pub mod account_settings;
+#[cfg(any(windows, test))]
+mod native_images;
 pub mod plugins;
 pub mod tls;
 mod recordings;
@@ -242,6 +244,14 @@ fn reply_for_with_store(
         .get(&format!("{method} {path_only}"))
         .map(|recording| (path_only, recording))
         .or_else(|| {
+            // 新版定时任务表用 POST 分页，和旧版 GET 共用列表结构。页面直接
+            // flatMap(page => page.items)，返回 {} 会产生 [undefined]（#3769）。
+            // 只复用查询响应，不能将保存、删除或本机存储登记误当成列表。
+            if method == "POST" && path_only == "/backend-api/automations/query" {
+                return recordings()
+                    .get("GET /backend-api/automations")
+                    .map(|recording| ("/backend-api/automations", recording));
+            }
             // Codex / ChatGPT 26.1201 新增 `/backend-api/accounts/check/v4-promotion-eligibility`
             // 等版本路径并读取 `.accounts[accountId]`（#3618）：未单独录制时复用账号检查录制体。
             const ACCOUNTS_CHECK_CANONICAL: &str = "/backend-api/accounts/check/v4-2023-04-27";
@@ -766,6 +776,18 @@ async fn handle_connection(
     let method = parts.next().unwrap_or("GET").to_string();
     let path = parts.next().unwrap_or("/").to_string();
     let path_only = path.split('?').next().unwrap_or(&path);
+    #[cfg(windows)]
+    if native_images::candidate(&method, path_only, &body)
+        && native_images::allowed_headers_for(&method, path_only, &request)
+        && native_images::enabled()
+        && let Some(session) = native_images::Session::capture(
+            stream.get_ref().0.peer_addr()?, stream.get_ref().0.local_addr()?,
+        )
+        && native_images::handle(&session, &mut stream, &method, &path, &body, req.body_too_large).await?
+    {
+        stream.shutdown().await?;
+        return Ok(());
+    }
     // 原生语音听写（`POST /backend-api/transcribe`）：复用 Codex++ 语音转写后端
     // （同时支持云端 OpenAI 兼容 ASR 与本地 SenseVoice 多格式解码）。音频与文本不落日志。
     if method.eq_ignore_ascii_case("POST") && path_only.ends_with("/transcribe") {
@@ -995,6 +1017,11 @@ async fn read_request(
     }
     let headers = String::from_utf8_lossy(&buffer[..header_end]).into_owned();
     let limit = body_limit_for_headers(&headers);
+    #[cfg(windows)]
+    let limit = if native_images::upload_headers(&headers) && native_images::enabled()
+        && native_images::Session::capture(stream.get_ref().0.peer_addr()?, stream.get_ref().0.local_addr()?).is_some() {
+        20 * 1024 * 1024
+    } else { limit };
     let initial = buffer[header_end.min(buffer.len())..].to_vec();
     let is_chunked = request_header(&headers, "transfer-encoding")
         .is_some_and(|value| value.to_ascii_lowercase().contains("chunked"));
@@ -1086,6 +1113,31 @@ mod tests {
         let auth = &claims["https://api.openai.com/auth"];
         assert_eq!(auth["chatgpt_account_id"], ACCOUNT_ID);
         assert_eq!(auth["chatgpt_plan_type"], PLAN);
+    }
+
+    #[test]
+    fn scheduled_tasks_query_matches_recorded_list_without_intercepting_writes() {
+        let (source, list) = reply_for("GET", "/backend-api/automations?filter=local&limit=100");
+        assert_eq!(source, ReplySource::Recorded);
+        let expected = json!({"items": [], "cursor": null});
+        assert_eq!(serde_json::from_str::<Value>(&list.body).unwrap(), expected);
+        for path in ["/backend-api/automations/query", "/backend-api/automations/query?scope=all"] {
+            let (_, page) = reply_for("POST", path);
+            assert_eq!(page.status, 200);
+            assert_eq!(serde_json::from_str::<Value>(&page.body).unwrap(), expected, "{path}");
+        }
+        for path in [
+            "/backend-api/automations/save",
+            "/backend-api/automations/remove",
+            "/backend-api/automations/set_status",
+            "/backend-api/automations/local_storage_enrollment",
+            "/backend-api/other/automations/query",
+        ] {
+            let (_, reply) = reply_for("POST", path);
+            assert_eq!(serde_json::from_str::<Value>(&reply.body).unwrap(), json!({}), "{path}");
+        }
+        let (_, suggested) = reply_for("GET", "/backend-api/suggested_automations");
+        assert!(serde_json::from_str::<Value>(&suggested.body).unwrap().is_array());
     }
 
     #[test]
@@ -1217,6 +1269,18 @@ mod tests {
             .await
             .unwrap();
         assert!(token["access_token"].as_str().unwrap().contains('.'));
+        let page: Value = client
+            .post(format!("{base}/backend-api/automations/query"))
+            .json(&json!({"scope": "all", "status": "all", "cursor": null}))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(page, json!({"items": [], "cursor": null}));
         let missing = client.get(format!("{base}/.well-known/openid-configuration")).send().await.unwrap();
         assert_eq!(missing.status().as_u16(), 404);
         // 1.3MB 的 statsig 录制要完整读回来。

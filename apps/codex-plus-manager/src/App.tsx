@@ -31,6 +31,7 @@ import { TOUR_STORAGE_KEY, TOUR_VERSION } from "./onboarding-model";
 import "./ToolPages.css";
 import { BACKEND_SETTINGS_CHANGED_EVENT } from "./settings-events";
 import { McpPage } from "./ManagementPages";
+import { useSkillInstallers } from "./SkillInstaller";
 import { ProjectSessionPage } from "./ProjectSessionPage";
 import { sessionDeleteSucceeded, sameLocalSessionFilter, type ListSourceGroupSessionsRequest, type LocalSessionFilter, type SessionSourceRule } from "./management-model";
 import { managerNavigationDestination, type ManagerNavigationIntent } from "./enhancement-navigation";
@@ -136,6 +137,11 @@ import {
 } from "./routes";
 import { HomeScreen } from "./HomeScreen";
 import {
+  ResourceImportDialog,
+  type PendingResourceImportPayload,
+  type ResourceImportConfirmOptions,
+} from "./ResourceImportDialog";
+import {
   LiveConflictDialog,
   NoticeDialog,
   PendingProviderImportDialog,
@@ -150,6 +156,7 @@ import { PageErrorBoundary } from "./page-error-boundary";
 const GatewayPage = lazyNamed(() => import("./GatewayPage"), "GatewayPage");
 const HubOverview = lazyNamed(() => import("./HubOverview"), "HubOverview");
 const SkillsPage = lazyNamed(() => import("./SkillsPage"), "SkillsPage");
+const PromptsPage = lazyNamed(() => import("./PromptsPage"), "PromptsPage");
 const PluginMarketScreen = lazyNamed(() => import("./PluginMarketScreen"), "PluginMarketScreen");
 const UserScriptsScreen = lazyNamed(() => import("./ExtensionsPage"), "UserScriptsScreen");
 const EnhanceScreen = lazyNamed(() => import("./ExtensionsPage"), "EnhanceScreen");
@@ -160,6 +167,7 @@ const AppSettingsFocus = lazyNamed(() => import("./SettingsScreens"), "AppSettin
 const MaintenanceScreen = lazyNamed(() => import("./SettingsScreens"), "MaintenanceScreen");
 const AgentSettingsScreen = lazyNamed(() => import("./SettingsScreens"), "AgentSettingsScreen");
 const SharedServiceSettings = lazyNamed(() => import("./SettingsScreens"), "SharedServiceSettings");
+const WebSearchSettingsPanel = lazyNamed(() => import("./SettingsScreens"), "WebSearchSettingsPanel");
 const RequestRetrySettings = lazyNamed(() => import("./SettingsScreens"), "RequestRetrySettings");
 const AgentCachePanel = lazyNamed(() => import("./agent-cache"), "AgentCachePanel");
 const OnboardingTour = lazyNamed(() => import("./OnboardingTour"), "OnboardingTour");
@@ -377,6 +385,7 @@ export function App() {
   const [disconnectBusy, setDisconnectBusy] = useState(false);
   /** 断开本地服务成功后要切到的直连供应商：经本地服务时在列表里点了某个直连供应商的「使用」。 */
   const legacyDisconnectThen = useRef<string | null>(null);
+  const [imageSettingsRequested, setImageSettingsRequested] = useState(false);
   const [addDirectProviderRequested, setAddDirectProviderRequested] = useState(false);
   // 外部改设置时要拿「上次读到的设置」与当前编辑比对，监听回调里读这个 ref 拿最新值。
   const settingsRef = useRef<SettingsResult | null>(null);
@@ -386,6 +395,8 @@ export function App() {
   const [relayEnvironment, setRelayEnvironment] = useState<RelayEnvironmentResult | null>(null);
   const [ccsProviders, setCcsProviders] = useState<CcsProvidersResult | null>(null);
   const [pendingProviderImport, setPendingProviderImport] = useState<PendingProviderImport | null>(null);
+  const [pendingResourceImport, setPendingResourceImport] = useState<PendingResourceImportPayload | null>(null);
+  const [resourceImportBusy, setResourceImportBusy] = useState(false);
   const [localSessions, setLocalSessions] = useState<LocalSessionsResult | null>(null);
   const localSessionsRef = useRef(localSessions);
   localSessionsRef.current = localSessions;
@@ -840,6 +851,73 @@ export function App() {
     }
   };
 
+  const refreshPendingResourceImport = async () => {
+    try {
+      const result = await invoke<{ status?: string; pending?: PendingResourceImportPayload["request"] | null; fingerprint?: string }>(
+        "resource_import_request",
+        { action: "loadPending" },
+      );
+      if (result?.status === "ok" && result.pending && result.fingerprint) {
+        setPendingResourceImport({ request: result.pending, fingerprint: result.fingerprint });
+      } else {
+        setPendingResourceImport(null);
+      }
+    } catch {
+      // 忽略后台启动读取失败
+    }
+  };
+
+  const confirmPendingResourceImport = async (options: ResourceImportConfirmOptions) => {
+    if (!pendingResourceImport || resourceImportBusy) return;
+    setResourceImportBusy(true);
+    try {
+      const result = await invoke<{ status?: string; message?: string; changed?: boolean; kind?: string }>(
+        "resource_import_request",
+        {
+          action: "confirmPending",
+          payload: {
+            fingerprint: pendingResourceImport.fingerprint,
+            agents: options.agents,
+            applyPrompt: options.applyPrompt,
+          },
+        },
+      );
+      if (result?.status === "ok") {
+        setPendingResourceImport(null);
+        showNotice(t("一键导入"), result.message || t("导入成功。"), "ok");
+        if (result.kind === "mcp") {
+          void refreshSettings(true);
+        }
+      } else {
+        showNotice(t("一键导入"), result?.message || t("导入失败。"), "failed");
+        if (result?.changed) {
+          await refreshPendingResourceImport();
+        }
+      }
+    } catch (error) {
+      showNotice(t("一键导入"), stringifyError(error), "failed");
+    } finally {
+      setResourceImportBusy(false);
+    }
+  };
+
+  const dismissPendingResourceImport = async () => {
+    const fingerprint = pendingResourceImport?.fingerprint ?? null;
+    try {
+      const result = await invoke<{ status?: string; pending?: PendingResourceImportPayload["request"] | null; fingerprint?: string }>(
+        "resource_import_request",
+        { action: "dismissPending", payload: { fingerprint } },
+      );
+      if (result?.status === "ok" && result.pending && result.fingerprint) {
+        setPendingResourceImport({ request: result.pending, fingerprint: result.fingerprint });
+      } else {
+        setPendingResourceImport(null);
+      }
+    } catch {
+      setPendingResourceImport(null);
+    }
+  };
+
   /** 会话页的搜索词和归档筛选；导航、删除后的刷新沿用最近一次的条件。 */
   const localSessionFilter = useRef<LocalSessionFilter>({ query: "", archived: false });
   const localSessionRequest = useRef(0);
@@ -1055,11 +1133,16 @@ export function App() {
     }
   };
 
-  const refreshDiagnostics = async (silent = false) => {
-    const result = await run(() => call<DiagnosticsResult>("copy_diagnostics"));
-    if (result) {
+  const diagnosticsRequest = useRef(0);
+  const refreshDiagnostics = async (mode: "silent" | "normal" | "windowsCrashes" | "layout" = "normal") => {
+    const request = ++diagnosticsRequest.current;
+    const result = await run(() => call<DiagnosticsResult>("copy_diagnostics", {
+      includeWindowsCrashes: mode === "windowsCrashes",
+      includeLayout: mode === "layout",
+    }));
+    if (result && request === diagnosticsRequest.current) {
       setDiagnostics(result);
-      if (!silent) showResultNotice(t("诊断已生成"), result, { silentSuccess: true });
+      if (mode !== "silent") showResultNotice(t("诊断已生成"), result, { silentSuccess: true });
     }
   };
 
@@ -1190,6 +1273,7 @@ export function App() {
     void navigateRef.current("requestLog");
   }), []);
 
+  const [focusSearch, setFocusSearch] = useState(false);
   const consumePendingManagerNavigation = async (): Promise<boolean> => {
     try {
       const navigation = await invoke<ManagerNavigationIntent | null>("consume_pending_manager_navigation");
@@ -2104,6 +2188,7 @@ export function App() {
       refreshEnvConflicts(true),
       refreshProviderSyncTargets(true),
       refreshPendingProviderImport(true),
+      refreshPendingResourceImport(),
     ]);
     void (async () => {
       await consumePendingManagerNavigation();
@@ -2137,6 +2222,7 @@ export function App() {
       void consumeNavigationRef.current();
       // 窗口被唤起或获得焦点：顺带读一次待确认的网页导入。
       void refreshPendingProviderImport(true);
+      void refreshPendingResourceImport();
     }).then((unlisten) => {
       if (disposed) {
         unlisten();
@@ -2233,6 +2319,7 @@ export function App() {
     void listen(PENDING_IMPORT_CHANGED_EVENT, () => {
       if (disposed) return;
       void refreshPendingProviderImport(true);
+      void refreshPendingResourceImport();
     }).then((unlisten) => {
       if (disposed) unlisten();
       else stopListening = unlisten;
@@ -2532,7 +2619,7 @@ export function App() {
   useEffect(() => {
     if (!settingsLogsShown) return;
     void refreshLogs(true);
-    void refreshDiagnostics(true);
+    void refreshDiagnostics("silent");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsLogsShown]);
   useEffect(() => {
@@ -2572,7 +2659,7 @@ export function App() {
   ) : null;
   const restorableOverride = route !== "extension" && builtinPagesShown.has(route) ? pageOverrides[route] ?? null : null;
   const isGlobalPage = globalNavigationRoutes.includes(route);
-  const isManagementScreen = route === "relay" || route === "sessions" || route === "context" || route === "skills";
+  const isManagementScreen = route === "relay" || route === "sessions" || route === "context" || route === "skills" || route === "prompts";
   const codexAppRunning = overview?.runtime_health?.codex_app?.status === "running";
   // Codex 可能在它自己的窗口里被退出，既不经过 Codex++ 也不触发窗口聚焦（#2778）。
   // 窗口可见时每 5 秒只查一次进程是否还在，和当前显示不一致再完整刷新概览；隐藏到托盘时彻底停掉定时器（#3623）。
@@ -2868,6 +2955,15 @@ export function App() {
     const entries = contextEntriesWithLiveEntries(settingsForm, liveContextEntries);
     return contextEntriesByKind(entries, "mcp");
   }, [settingsForm, liveContextEntries]);
+  const showInstallers = route === "context" || route === "skills";
+  const { installers, drawer: installerDrawer } = useSkillInstallers(actions.showMessage, () => {
+    void actions.refreshLiveContextEntries();
+    void actions.refreshRelayFiles();
+  });
+  useEffect(() => {
+    if (showInstallers) installers.discover();
+    else installers.close();
+  }, [showInstallers, mcpPageEntries]);
   // 「Codex 插件」页「本机配置」：config.toml 里的 [plugins.*] 条目（原来在 MCP 页的「管理插件配置」里）。
   const pluginConfigEntries = useMemo(
     () => contextEntriesByKind(contextEntriesWithLiveEntries(settingsForm, liveContextEntries), "plugin"),
@@ -2949,7 +3045,7 @@ export function App() {
     : settingsEntryKey
       ? settingsEntries.find((entry) => entry.key === settingsEntryKey)?.label ?? routeTitle(route)
       : customizeRoutes.includes(route)
-        ? t("MCP 与 Skills")
+        ? t("工具与提示词")
         : onAgentPage
           ? routeTitle(route)
           : isLocalServiceRoute(route)
@@ -3185,7 +3281,10 @@ export function App() {
           ) : null}
           {route === "context" ? (
             <McpPage
+              imageSettingsRequested={imageSettingsRequested}
+              onImageRequestHandled={() => setImageSettingsRequested(false)}
               entries={mcpPageEntries}
+              installers={installers}
               onSave={(kind, id, body) => actions.applyContextEntry(settingsForm, kind, id, body)}
               onDelete={(entry) => actions.applyContextEntry(settingsForm, entry.kind, entry.id, null)}
               onRefresh={async () => { await Promise.all([actions.refreshLiveContextEntries(), actions.refreshRelayFiles()]); }}
@@ -3198,7 +3297,8 @@ export function App() {
               notify={actions.showMessage}
             />
           ) : null}
-          {route === "skills" ? <SkillsPage notify={actions.showMessage} /> : null}
+          {route === "skills" ? <SkillsPage notify={actions.showMessage} installers={installers} /> : null}
+          {route === "prompts" ? <PromptsPage notify={(message) => void actions.showMessage(t("提示词"), message, "ok")} /> : null}
           {route === "enhance" ? (
             <EnhanceScreen
               dirty={settingsDirty}
@@ -3243,6 +3343,7 @@ export function App() {
           ) : null}
           {gatewayTabByRoute[route] ? (
             <GatewayPage
+              onOpenImageSettings={() => { setImageSettingsRequested(true); void navigate("context"); }}
               extraSettings={
                 // 这块和设置页同一个按需加载的模块：网关页已经显示出来了，等它时不再把整页换成占位。
                 <Suspense fallback={null}>
@@ -3257,6 +3358,7 @@ export function App() {
               }
               extraSections={
                 <Suspense fallback={null}>
+                  <WebSearchSettingsPanel form={settingsForm} onFormChange={setSettingsForm} focusRequested={focusSearch} onFocused={() => setFocusSearch(false)} />
                   <RequestRetrySettings form={settingsForm} onFormChange={setSettingsForm} />
                 </Suspense>
               }
@@ -3344,6 +3446,7 @@ export function App() {
           </PageErrorBoundary>
         </section>
       </main>
+      {showInstallers && installerDrawer}
       {notice ? (
         <NoticeDialog
           key={`${notice.title}-${notice.message}-${notice.status ?? ""}`}
@@ -3379,6 +3482,14 @@ export function App() {
           request={pendingProviderImport.request}
           onConfirm={() => void confirmPendingProviderImport()}
           onDismiss={() => void dismissPendingProviderImport()}
+        />
+      ) : null}
+      {pendingResourceImport ? (
+        <ResourceImportDialog
+          busy={resourceImportBusy}
+          pending={pendingResourceImport}
+          onConfirm={(options) => void confirmPendingResourceImport(options)}
+          onDismiss={() => void dismissPendingResourceImport()}
         />
       ) : null}
     </div>

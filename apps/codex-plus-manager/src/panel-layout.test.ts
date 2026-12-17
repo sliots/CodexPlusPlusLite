@@ -155,6 +155,7 @@ it("keeps the native sidebar in a no-rail titlebar shell", () => {
     delete h.nodes["nav[data-app-navigation-rail]"];
     h.position(h.overlay);
     assert.equal(h.overlay.style.left, `${320 / zoom}px`, "no rail: the native feature sidebar stays visible");
+    assert.equal(h.overlay.style.values.get("--codex-plus-page-radius"), `${12 / zoom}px`);
     assert.equal(h.overlay.dataset.codexPlusSidebar, "detached", "no rail: Codex++ uses an in-page column instead of replacing the sidebar");
     assert.equal(h.overlay.style.values.get("--codex-plus-native-sidebar-width"), undefined);
 
@@ -164,6 +165,7 @@ it("keeps the native sidebar in a no-rail titlebar shell", () => {
     // overlay 必须贴齐窗口左边缘，不能留出一整列空白。
     h.position(h.overlay);
     assert.equal(h.overlay.style.left, "0px", "no rail + collapsed sidebar: fill from left edge without leaving a blank gap");
+    assert.equal(h.overlay.style.values.get("--codex-plus-page-radius"), "0px");
     assert.equal(h.overlay.dataset.codexPlusSidebar, "detached");
     assert.equal(h.overlay.style.values.get("--codex-plus-native-peek-width"), undefined);
 
@@ -429,16 +431,17 @@ it("lights the Codex++ rail entry for its page and provider settings only", () =
     setAttribute(name: string, value: string) { this.attributes.set(name, value); },
     removeAttribute(name: string) { this.attributes.delete(name); },
   }));
-  const ids = ["home", "extensions", "provider", "tasks"];
+  const ids = ["home", "extensions", "provider", "tasks", "sponsor"];
+  let wide = false;
   const document = {
     querySelectorAll: () => [],
     getElementById: (id: string) => {
       assert.equal(id, "sidebar", "retired plugin navigation must not be queried");
-      return { querySelector: () => buttons[0] };
+      return wide ? { querySelector: (selector: string) => selector === '[data-codex-plus-sidebar-entry="home"]' ? buttons[0] : null } : null;
     },
     querySelector: (selector: string) => {
       assert.equal(selector, "#home > button");
-      return buttons[1];
+      return wide ? null : buttons[1];
     },
   };
   const active = new Function("document", `
@@ -449,16 +452,18 @@ it("lights the Codex++ rail entry for its page and provider settings only", () =
     ${functionSource("setCodexPlusSidebarNavActive")}
     return setCodexPlusSidebarNavActive;
   `)(document);
-  for (const entry of [...ids, "ext:third-party"]) {
-    active(true, entry);
-    // buttons[0] 是旧外壳的侧栏入口（只认设置页）。
-    assert.equal(buttons[0].attributes.get("aria-current"), entry === "home" ? "page" : undefined);
-    const lit = entry === "home" || entry === "provider";
-    assert.equal(buttons[1].attributes.get("aria-current"), lit ? "page" : undefined, entry);
-    assert.equal(buttons[1].dataset.active, String(lit));
+  for (const layout of ["rail", "wide"]) {
+    wide = layout === "wide";
+    const button = buttons[wide ? 0 : 1];
+    for (const entry of [...ids, "ext:third-party"]) {
+      active(true, entry);
+      const lit = entry === "home" || entry === "provider";
+      assert.equal(button.attributes.get("aria-current"), lit ? "page" : undefined, entry);
+      assert.equal(button.dataset.active, String(lit));
+    }
+    active(false);
+    assert.equal(button.dataset.active, "false");
   }
-  active(false);
-  for (const button of buttons) assert.equal(button.attributes.has("aria-current"), false);
 });
 
 it("replaces version 31 styles with bounded panel geometry and keeps reinjection idempotent", () => {

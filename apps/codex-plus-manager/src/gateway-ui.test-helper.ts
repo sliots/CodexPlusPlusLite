@@ -11,8 +11,13 @@ const bundle = buildSync({
     export { ProvidersView, ProviderAdder, useAccountLogin } from './GatewayProviders';
     export { ProviderRowReadings, providerRowSubtitle } from './ProviderRowReadings';
     export { ModelPicker } from './ProviderFormDialog';
+    export { CodexProviderList } from './CodexConnectionMode';
+    export { PoolProviderEditHost } from './CodexPoolEditHost';
+    export { DirectProxyField } from './RelayEditor';
+    export { ProviderGatewayProxyFields } from './ProviderExtrasDialog';
     export { onOpenRequestLog } from './UsageTabs';
     export { RequestLogScreen } from './RequestLogScreen';
+    export { RequestBodyInspector } from './RequestBodyInspector';
     export { refreshGateway } from './gateway-store';
     export { RelayScreen } from './RelayScreen';
     export { HubOverview } from './HubOverview';
@@ -30,7 +35,8 @@ const bundle = buildSync({
     export { repoUrl, sourceLabel } from './SkillDrawers';
     export { SkillsPage } from './SkillsPage';
     export { Avatar, makeRun, moveOptionFocus } from './gateway-ui';
-    export { publishGatewayPayload, takeGatewayJump, getGatewayState } from './gateway-store';
+    export { publishGatewayPayload, takeGatewayJump, getGatewayState, subscribeGatewayState } from './gateway-store';
+    export { connectedAgents, glanceAgents } from './gateway-model';
   ` },
   platform: "node", format: "cjs", bundle: true, write: false, packages: "external", jsx: "automatic",
   loader: { ".css": "empty" }, define: { "import.meta.url": JSON.stringify(import.meta.url) },
@@ -40,7 +46,10 @@ const bundle = buildSync({
 const loadUI = new Function("require", "module", "exports", "document", "localStorage", "navigator", bundle);
 
 type FixtureOptions = {
+  // 只在显式测试异步加载时接管组件的 effect，默认仍不运行。
+  useEffect?: typeof import("react").useEffect;
   userAgent?: string;
+  writeClipboard?: (text: string) => Promise<void>;
   sortable?: (options: { id: string }) => unknown;
   pickDirectory?: (opts: unknown) => Promise<string | string[] | null>;
 };
@@ -68,7 +77,7 @@ export function gatewayUI(
   const mocks: Record<string, any> = {
     react: {
       ...require("react"), useState, useRef: (current: any) => useState({ current })[0],
-      useDeferredValue: (value: unknown) => value, useEffect() {}, useLayoutEffect() {}, useId: () => `test-${cursor++}`,
+      useDeferredValue: (value: unknown) => value, useEffect: options.useEffect ?? (() => {}), useLayoutEffect() {}, useId: () => `test-${cursor++}`,
       useMemo: (fn: Function) => fn(), useCallback: (fn: Function) => fn,
       useSyncExternalStore: (_subscribe: Function, snapshot: Function) => snapshot(),
     },
@@ -82,7 +91,7 @@ export function gatewayUI(
   const mod = { exports: {} as Record<string, any> };
   loadUI(
     (name: string) => mocks[name] ?? require(name), mod, mod.exports, document,
-    { getItem: () => null }, { userAgent: options.userAgent ?? "node-test" },
+    { getItem: () => null }, { userAgent: options.userAgent ?? "node-test", clipboard: options.writeClipboard && { writeText: options.writeClipboard } },
   );
   return { ...mod.exports, mount, document } as Record<string, any> & { mount: typeof mount; document: typeof document };
 }

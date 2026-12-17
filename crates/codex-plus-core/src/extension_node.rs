@@ -266,7 +266,7 @@ pub fn locate_node() -> Option<PathBuf> {
 }
 
 /// 在 PATH 与常见安装目录里找程序。访达启动的 App 拿不到 shell 的 PATH，补上常见位置。
-fn locate_program(name: &str) -> Option<PathBuf> {
+pub(crate) fn locate_program(name: &str) -> Option<PathBuf> {
     let names: Vec<String> = if cfg!(windows) {
         vec![format!("{name}.exe"), format!("{name}.cmd"), name.to_string()]
     } else {

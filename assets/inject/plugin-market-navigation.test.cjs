@@ -77,7 +77,8 @@ function fixture(layout = "sidebar") {
     codexPlusSidebarNavId: "codex-plus-sidebar-nav", codexPlusMenuId: "codex-plus-menu", codexPlusPageClass: "codex-plus-page",
     codexPlusRailNavId: "codex-plus-rail-nav", codexPlusRailExtensionsId: "codex-plus-rail-extensions", codexPlusRailSponsorId: "codex-plus-rail-sponsor", codexPlusRailProviderId: "codex-plus-rail-provider", codexPlusRailRemoteId: "codex-plus-rail-remote", codexPlusRailWeixinId: "codex-plus-rail-weixin", codexPlusRailTasksId: "codex-plus-rail-tasks",
     codexPlusRailSelector: 'nav[data-app-navigation-rail]', codexPlusRailDestinationSelector: "[data-sidebar-destination]",
-    codexPlusDefaultExtensionIconPath: "", codexPlusLogoDataUrl: "", codexPlusExtensionConstants: { extensionAttribute: "data-codex-plus-ext" },
+    codexPlusLogoDataUrl: "data:image/png;base64,bG9nbw==",
+    codexPlusDefaultExtensionIconPath: "", codexPlusExtensionConstants: { extensionAttribute: "data-codex-plus-ext" },
     codexPlusBackendStatus: { status: "ok" }, codexPlusActiveEntry: () => "", setCodexPlusSidebarNavActive() {},
     returnFromCodexPlusPage() { pageReturns++; }, closeCodexPlusPageAfterNativeNavigation() {}, clearPluginMarketplaceQueryCache() {},
     openCodexPlusPage() {}, openCodexPlusExtensions() {}, openCodexPlusSponsor() {}, openCodexPlusProviderPage() {}, openCodexPlusRemoteControlPage() {}, openCodexPlusWeixinConnectPage() {}, openCodexPlusTaskBoardPage() {},
@@ -98,7 +99,8 @@ function fixture(layout = "sidebar") {
   });
   const functions = [
     extract(adapter, "codexPlusNativePluginNavigationEntry"), extract(adapter, "openCodexPlusNativePluginMarket"),
-    ...["codexPlusRailTemplateButton", "codexPlusRailPrimaryAnchor", "createCodexPlusRailButton", "installCodexPlusRailNavigation", "installCodexPlusSidebarNavigation", "detachCodexPlusSidebarNavigation", "removeCodexPlusRailNavigation", "codexPlusNavEntryReusable", "codexPlusPageIcons"].map(name => extract(navigation, name)),
+    extract(fragment("80-session-share.js"), "escapeHtml"),
+    ...["codexPlusNavEntrySpecs", "createCodexPlusSidebarButton", "syncCodexPlusSidebarCustomization", "codexPlusRailTemplateButton", "codexPlusRailPrimaryAnchor", "createCodexPlusRailButton", "installCodexPlusRailNavigation", "installCodexPlusSidebarNavigation", "detachCodexPlusSidebarNavigation", "removeCodexPlusRailNavigation", "codexPlusNavEntryReusable", "codexPlusPageIcons"].map(name => extract(navigation, name)),
     extract(entryNavigation, "installCodexPlusNavigationEntries"),
     ...["scanRelevantSelector", "nodeSelfOrAncestorMatchesScanRelevance", "isScanRelevantNode", "isChatContentMutation", "isVirtualizedTurnMutation", "shouldScheduleScan"].map(name => extract(scheduler, name)),
   ].join("\n");
@@ -219,4 +221,95 @@ test("only the native Plugins entry remains: old buttons are cleaned up, the ada
   assert.doesNotMatch(extensionApi, /["']\/plugin-market\/(?:install|list|install-status)["']/);
   // Codex 里装插件走原生插件页（62 的适配层）；以前那个自己画的插件市场页已删掉。
   assert.ok(!manifest.fragments.some((item) => item.name === "61-plugin-market-ui.js"));
+});
+
+
+test("wide chat history and rail use the same registry through late mount, rebuild, replacement and disposal", () => {
+  const f = fixture();
+  const { document, nav, context } = f;
+  const host = fragment("92-extension-host.js");
+  const registry = { navEntries: new Map(), pages: new Map([["board", {}]]) };
+  const calls = [];
+  let active = "";
+  Object.assign(context, {
+    codexPlusInjectionStillCurrent: () => true, codexPlusRegistry: registry, codexPlusExtensionRailAttribute: "data-codex-plus-ext-rail",
+    codexPlusActiveEntry: () => active,
+    openCodexPlusExtensionPage(id) { calls.push(id); active = `ext:${id}`; context.setCodexPlusExtensionNavActive(id); },
+    runCodexPlusExtensionCallback: (_, __, cb) => cb(), syncCodexPlusRailNativeSelection() {},
+    openCodexPlusPage: () => calls.push("home"),
+  });
+  vm.runInContext([
+    extract(fragment("01-registry.js"), "codexPlusExtensionItems"),
+    ...["refreshCodexPlusRailNavigation", "codexPlusExtensionRailElementId", "codexPlusExtensionIconMarkup", "setCodexPlusExtensionNavActive"].map(name => extract(host, name)),
+  ].join("\n"), context);
+  nav.removeAttribute("role");
+  nav.setAttribute("aria-label", "聊天历史记录");
+  nav.parentElement.className = "";
+  const native = nav.appendChild(new Element("button", { "aria-label": "新聊天", id: "new-chat" }));
+  native.className = "sidebar-item bg-secondary-ghost-hover before:bg-secondary-ghost-hover browser:hover:bg-secondary-ghost-hover";
+  native.setAttribute("aria-current", "page");
+  registry.navEntries.set("page", { id: "page", label: "插件", scriptKey: "board", order: 2, pageId: "board" });
+  registry.navEntries.set("act", { id: "act", label: "<action>", scriptKey: "actions", order: 1, onActivate: () => calls.push("old") });
+  const page = () => document.getElementById("codex-plus-ext-rail-page");
+  const action = () => document.getElementById("codex-plus-ext-rail-act");
+  const sidebar = () => document.getElementById("codex-plus-sidebar-nav");
+  assert.ok(context.shouldScheduleScan([{ target: nav.parentElement, addedNodes: [nav], removedNodes: [] }]));
+  f.install();
+  const first = page();
+  assert.deepEqual(sidebar().children.map(n => (n.querySelector("button") || n).getAttribute("aria-label")),
+    ["Codex++", "<action>", "插件"]);
+  assert.equal(first.parentElement, sidebar());
+  for (const item of sidebar().children) {
+    const button = item.querySelector("button") || item;
+    assert.equal(button.className, "sidebar-item browser:hover:bg-secondary-ghost-hover");
+    assert.equal(button.getAttribute("aria-current"), null);
+  }
+  assert.equal(first.firstElementChild.id, "");
+  assert.equal(first.firstElementChild.getAttribute("data-codex-plus-ext"), "board");
+  assert.match(action().firstElementChild.innerHTML, /&lt;action&gt;/);
+  assert.equal(context.shouldScheduleScan([{ target: nav, addedNodes: [first], removedNodes: [] }]), false);
+  sidebar().children[0].click();
+  first.firstElementChild.click();
+  f.install();
+  assert.equal(page(), first);
+  assert.equal(first.firstElementChild.getAttribute("aria-current"), "page");
+  sidebar().remove(); f.install();
+  assert.notEqual(page(), first);
+  assert.equal(page().firstElementChild.getAttribute("aria-current"), "page");
+  registry.navEntries.set("act", { ...registry.navEntries.get("act"), onActivate: () => calls.push("new") });
+  context.refreshCodexPlusRailNavigation(); action().firstElementChild.click();
+  const rail = nav.parentElement.appendChild(new Element("nav", { "data-app-navigation-rail": "" }));
+  f.install();
+  assert.equal(sidebar(), null);
+  assert.equal(page().parentElement, rail);
+  assert.equal(page().firstElementChild.getAttribute("aria-current"), "page");
+  rail.remove(); f.install();
+  assert.equal(page().parentElement, sidebar());
+  registry.navEntries.clear(); context.refreshCodexPlusRailNavigation();
+  assert.equal(page(), null); assert.equal(action(), null);
+  assert.deepEqual(calls, ["home", "board", "new"]);
+});
+
+
+test("Lite 宽栏自定义忽略旧版已移除的入口，仅保存 Codex++", () => {
+  const rows = new Map([["home", { hidden: true, style: { order: "9" } }]]);
+  const wrapper = { querySelector: selector => rows.get(selector.split('"')[1]) };
+  const list = { querySelector: () => null, append(node) { this.group = node; } };
+  const storage = { order: ["sponsor", "tasks", "other", "tasks"], hidden: ["tasks", "sponsor", "other"] };
+  const node = () => ({ children: [], dataset: {}, setAttribute() {}, addEventListener() {}, append(...children) { this.children.push(...children); } });
+  let saved;
+  const sync = vm.runInNewContext(`(${extract(navigation, "syncCodexPlusSidebarCustomization")})`, {
+    codexPlusNavEntrySpecs: () => [{ id: "home", label: "Codex++" }],
+    createCodexPlusSidebarButton: spec => ({ ...node(), ...spec }),
+    localStorage: { getItem: () => JSON.stringify(storage), setItem: (_, value) => { saved = JSON.parse(value); } },
+    document: { querySelector: () => list, createElement: node }, window: { addEventListener() {} },
+  });
+  sync(wrapper, { querySelectorAll: () => [] });
+  assert.equal(rows.get("home").hidden, false);
+  assert.equal(rows.get("home").style.order, "-1");
+  assert.equal(list.group.dataset.codexPlusExt, "sidebar");
+  assert.deepEqual(list.group.children.map(row => row.children[0].id), ["home"]);
+  list.group.children[0].children[0].onActivate();
+  assert.deepEqual(saved.hidden, ["home"]);
+  assert.deepEqual(saved.order, ["home"]);
 });

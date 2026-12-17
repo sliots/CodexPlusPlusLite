@@ -11,9 +11,10 @@ pub async fn image_mcp_request(
     action: Option<String>,
     config: Option<ImageGenerationConfig>,
     agent_models: Option<BTreeMap<String, String>>,
+    inline_urls: Option<bool>,
 ) -> Result<Value, String> {
     match action.as_deref().unwrap_or("status") {
-        "save" => save(config, agent_models).map_err(|error| format!("{error:#}")),
+        "save" => save(config, agent_models, inline_urls).map_err(|error| format!("{error:#}")),
         _ => status().map_err(|error| format!("{error:#}")),
     }
 }
@@ -21,9 +22,16 @@ pub async fn image_mcp_request(
 fn save(
     config: Option<ImageGenerationConfig>,
     agent_models: Option<BTreeMap<String, String>>,
+    inline_urls: Option<bool>,
 ) -> anyhow::Result<Value> {
     let store = GatewayStore::default();
     store.update(|gateway| {
+        if let Some(inline) = inline_urls {
+            gateway.image_keep_urls.retain(|id| id != ToolId::Codex.as_str());
+            if !inline {
+                gateway.image_keep_urls.push(ToolId::Codex.as_str().to_string());
+            }
+        }
         if let Some(config) = config {
             let mut next = config.normalized();
             // 保存 Codex 参数时保留上游版 MCP 的目录设置。
@@ -63,6 +71,7 @@ fn status() -> anyhow::Result<Value> {
         .unwrap_or_default();
     Ok(json!({
         "imageModels": models,
+        "inlineUrls": with_ext.inline_image_urls_for(&ToolId::Codex),
         "config": {
             "defaultSize": with_ext.image_config.default_size,
             "defaultAspectRatio": with_ext.image_config.default_aspect_ratio,

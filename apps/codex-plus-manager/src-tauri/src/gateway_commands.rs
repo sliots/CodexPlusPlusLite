@@ -75,7 +75,7 @@ pub struct GatewayPoolEntry {
     /// 转发前移除 Responses 顶层 `include` 里的 `output.encrypted_content`。
     pub strip_responses_output_encrypted_content: bool,
     /// 大图压缩：超过阈值的 base64 图片缩放转 JPEG。
-    pub image_compress: bool,
+    pub image_compress: codex_plus_core::settings::ImageCompression,
     /// 上游 Zstd 请求体压缩（#3578）。
     pub zstd_request_compression: bool,
     /// 供应商专属压缩模型（#3575）。
@@ -101,6 +101,7 @@ pub struct GatewayPoolEntry {
     /// new-api 访问令牌（打码，#2793）；没配置为空。令牌原文不传给界面。
     pub newapi_access: Option<apply::NewApiAccessView>,
     /// 自定义请求头（#3075）：敏感头只给打码后的样子；订阅账号、官方登录等不开放编辑的为空。
+    pub responses_files: bool,
     pub custom_headers: Vec<codex_plus_core::gateway::provider_headers::ProviderHeaderView>,
     /// 从 Codex 直连供应商引用的条目属于 Codex。
     pub owner: Option<&'static str>,
@@ -308,6 +309,7 @@ fn pool_entry(
         subscription_block_reason: None,
         balance_api: codex_plus_core::gateway::balance::has_balance_api(relay),
         newapi_access: None,
+        responses_files: false,
         custom_headers: codex_plus_core::gateway::provider_headers::view(relay),
         owner: None,
         linked_codex_relay: None,
@@ -416,6 +418,7 @@ fn build_payload(settings: &BackendSettings, gateway: GatewaySettings) -> Gatewa
         .providers
         .iter()
         .map(|provider| GatewayPoolEntry {
+            responses_files: provider.extra.get("responsesFiles").and_then(serde_json::Value::as_bool) == Some(true),
             keys: apply::provider_keys(&provider.relay),
             newapi_access: apply::provider_newapi_access(provider),
             subscription_policy: provider.subscription_policy.clone(),
@@ -554,6 +557,51 @@ fn build_payload(settings: &BackendSettings, gateway: GatewaySettings) -> Gatewa
     }
 }
 
+fn saved_native_accounts(
+    gateway: &GatewaySettings,
+    live: &str,
+    selected_ref: Option<&str>,
+) -> (Vec<NativeAuthAccount>, Option<String>, Option<String>) {
+    let mut accounts: Vec<NativeAuthAccount> = Vec::new();
+    let mut scopes = HashMap::<String, (usize, u8)>::new();
+    let mut matching = HashMap::new();
+    for provider in &gateway.providers {
+        let relay = &provider.relay;
+        let extra = relay.accounts.iter().filter(|entry| !entry.id.is_empty() && !entry.id.contains('~'));
+        let entries = std::iter::once((relay.id.clone(), &relay.name, &relay.auth_contents)).chain(extra.filter_map(|entry| {
+            let id = format!("{}~{}", relay.id, entry.id);
+            // 若旧数据中存在同名供应商，拒绝产生歧义选项。
+            gateway.provider(&id).is_none().then_some((id, &entry.name, &entry.auth_contents))
+        }));
+        for (id, name, auth) in entries {
+            if codex_plus_core::official_login::official_login_from_auth_contents(auth).is_none() { continue; }
+            let priority = if selected_ref == Some(id.as_str()) { 3 }
+                else if provider.source != "native:external" { 2 } else { 1 };
+            if !live.trim().is_empty() && codex_plus_core::native_auth::same_account(live, auth) {
+                matching.insert(id.clone(), priority);
+            }
+            let item = NativeAuthAccount {
+                id, name: name.clone(), email: String::new(),
+                workspace_id: codex_plus_core::official_login::chatgpt_account_id_from_auth_contents(auth),
+                source: provider.source.clone(),
+            };
+            // 同一账号保留当前选择，其次是正式账号、最新备份。实际登录标签也必须指向去重后的那一行。
+            if let Some(scope) = codex_plus_core::native_auth::account_scope(auth) {
+                if let Some((slot, old)) = scopes.get_mut(&scope) {
+                    if priority >= *old { accounts[*slot] = item; *old = priority; }
+                    continue;
+                }
+                scopes.insert(scope, (accounts.len(), priority));
+            }
+            accounts.push(item);
+        }
+    }
+    let current = accounts.iter().filter_map(|item| matching.get(&item.id).map(|priority| (*priority, item)))
+        .max_by_key(|(priority, _)| *priority).map(|(_, item)| (item.id.clone(), item.name.clone()));
+    let (id, name) = current.unzip();
+    (accounts, id, name)
+}
+
 fn native_auth_state() -> anyhow::Result<NativeAuthState> {
     let settings = SettingsStore::default().load()?;
     let home = codex_plus_core::relay_config::default_codex_home_dir();
@@ -564,71 +612,16 @@ fn native_auth_state() -> anyhow::Result<NativeAuthState> {
     };
     let gateway = GatewayStore::default().load()?;
     let has_native_login = codex_plus_core::official_login::official_login_from_auth_contents(&live).is_some();
-    let mut accounts = Vec::new();
-    let mut actual_account_ref = None;
+    let (accounts, actual_account_ref, name) = saved_native_accounts(
+        &gateway, &live, codex_plus_core::native_auth::selection_account_ref(&settings),
+    );
     let live_local = serde_json::from_str::<serde_json::Value>(&live)
         .ok()
         .and_then(|auth| auth.get("tokens").cloned())
         .is_some_and(|tokens| codex_plus_core::chatgpt_compat::is_local_login_tokens(&tokens));
-    let mut actual_label = if has_native_login {
-        "ChatGPT".to_string()
-    } else if live_local {
-        "虚拟账号".to_string()
-    } else {
-        String::new()
-    };
-    let selected_ref = codex_plus_core::native_auth::selection_account_ref(&settings);
-    let mut scope_slot: std::collections::HashMap<String, (usize, u8)> =
-        std::collections::HashMap::new();
-    for provider in &gateway.providers {
-        if codex_plus_core::official_login::official_login_from_auth_contents(
-            &provider.relay.auth_contents,
-        )
-        .is_none()
-        {
-            continue;
-        }
-        let account_id = codex_plus_core::official_login::chatgpt_account_id_from_auth_contents(
-            &provider.relay.auth_contents,
-        );
-        let name = provider.relay.name.clone();
-        if !live.trim().is_empty()
-            && codex_plus_core::native_auth::same_account(&live, &provider.relay.auth_contents)
-            && (actual_account_ref.is_none() || selected_ref == Some(provider.relay.id.as_str()))
-        {
-            actual_account_ref = Some(provider.relay.id.clone());
-            actual_label = name.clone();
-        }
-        let item = NativeAuthAccount {
-            id: provider.relay.id.clone(),
-            name,
-            email: String::new(),
-            workspace_id: account_id,
-            source: provider.source.clone(),
-        };
-        // 同一个 ChatGPT 账号可能存在多个未选中的 native:external 历史备份（#3451）：
-        // 下拉列表按账号去重，优先保留当前选中项 > 共享池正式账号 > 最新备份。
-        let priority = if selected_ref == Some(provider.relay.id.as_str()) {
-            3
-        } else if provider.source != "native:external" {
-            2
-        } else {
-            1
-        };
-        if let Some(scope) =
-            codex_plus_core::native_auth::account_scope(&provider.relay.auth_contents)
-        {
-            if let Some((slot, prev_priority)) = scope_slot.get_mut(&scope) {
-                if priority >= *prev_priority {
-                    accounts[*slot] = item;
-                    *prev_priority = priority;
-                }
-                continue;
-            }
-            scope_slot.insert(scope, (accounts.len(), priority));
-        }
-        accounts.push(item);
-    }
+    let actual_label = name.unwrap_or_else(|| {
+        if has_native_login { "ChatGPT".into() } else if live_local { "虚拟账号".into() } else { String::new() }
+    });
     let mut drift = match settings.native_auth_selection.as_ref() {
         Some(codex_plus_core::settings::NativeAuthSelection::None) if has_native_login => {
             Some("当前 auth 仍有登录凭据".to_string())
@@ -764,11 +757,11 @@ pub fn set_codex_login_identity(
             "account" => {
                 let account_ref = account_ref.context("没有选 ChatGPT 账号")?;
                 let gateway = GatewayStore::default().load()?;
-                let provider = gateway
-                    .provider(&account_ref)
+                let credential = gateway
+                    .credential(&account_ref)
                     .context("所选 ChatGPT 账号不存在")?;
                 if codex_plus_core::official_login::official_login_from_auth_contents(
-                    &provider.relay.auth_contents,
+                    &credential.auth_contents,
                 )
                 .is_none()
                 {
@@ -833,6 +826,30 @@ pub fn set_codex_login_identity(
 #[cfg(test)]
 mod native_auth_restart_tests {
     use super::native_auth_restart_blocker;
+
+    #[test]
+    fn saved_native_accounts_include_secondary_logins_without_exposing_credentials() {
+        use codex_plus_core::gateway::store::{GatewayProvider, GatewaySettings};
+        use codex_plus_core::settings::{RelayProfile, RelayAccount};
+        let auth = |id: &str| serde_json::json!({"tokens":{
+            "account_id": id, "access_token":"fixture-secret", "refresh_token":"test-refresh",
+        }}).to_string();
+        let relay = RelayProfile {
+            id: "pool".into(), name: "First".into(), auth_contents: auth("first"),
+            accounts: vec![
+                RelayAccount { id:"second".into(), name:"Second".into(), auth_contents: auth("second") },
+                RelayAccount { id:"fake".into(), name:"Virtual".into(), auth_contents: auth("acc-local") },
+                RelayAccount { id:"bad".into(), name:"Broken".into(), auth_contents: "{}".into() },
+            ], ..Default::default()
+        };
+        let mut gateway = GatewaySettings::default();
+        gateway.providers.push(GatewayProvider::new(relay, "login:chatgpt"));
+        let (accounts, selected, label) = super::saved_native_accounts(&gateway, &auth("second"), Some("pool~second"));
+        assert_eq!(accounts.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["pool", "pool~second"]);
+        assert_eq!(selected.as_deref(), Some("pool~second"));
+        assert_eq!(label.as_deref(), Some("Second"));
+        assert!(!serde_json::to_string(&accounts).unwrap().contains("fixture-secret"));
+    }
 
     #[test]
     fn unavailable_connection_never_promises_that_a_restart_will_apply_the_login() {
@@ -1320,9 +1337,13 @@ pub fn save_gateway_options(
 #[tauri::command]
 pub fn save_gateway_subagent_model_policy(
     follow_request: bool,
+    prefer_parent_provider: Option<bool>,
 ) -> CommandResult<Option<GatewayPayload>> {
     let result = GatewayStore::default().update(|gateway| {
         gateway.subagent_model_follow_request = follow_request;
+        if let Some(prefer) = prefer_parent_provider {
+            gateway.subagent_prefer_parent_provider = prefer;
+        }
         Ok(())
     });
     respond("子智能体模型策略已保存。", "保存子智能体模型策略失败", result)
@@ -2481,6 +2502,29 @@ pub fn delete_gateway_provider(id: String) -> CommandResult<Option<GatewayPayloa
     )
 }
 
+/// 开启文件上传只对单 Key 的 Responses API 供应商生效。每次上传仍需明确指定目标。
+#[tauri::command]
+pub fn set_gateway_responses_files(id: String, enabled: bool) -> CommandResult<Option<GatewayPayload>> {
+    let result = GatewayStore::default().update(|gateway| {
+        let provider = gateway.providers.iter_mut().find(|p| p.relay.id == id)
+            .context("供应商不存在")?;
+        if enabled {
+            let relay = &provider.relay;
+            if relay.protocol != RelayProtocol::Responses || relay.api_key.trim().is_empty()
+                || relay.api_keys.len() > 1 || relay.no_auth || !relay.custom_headers.is_empty()
+                || codex_plus_core::gateway::accounts::relay_account_kind(relay).is_some()
+            {
+                anyhow::bail!("文件上传仅支持无自定义请求头的单 Key Responses 供应商");
+            }
+            provider.extra.insert("responsesFiles".into(), serde_json::Value::Bool(true));
+        } else {
+            provider.extra.remove("responsesFiles");
+        }
+        Ok(())
+    });
+    respond("文件上传设置已保存。", "保存文件上传设置失败", result)
+}
+
 /// 打开或关掉池里的某个供应商。
 #[tauri::command]
 pub fn set_gateway_provider_enabled(
@@ -2830,6 +2874,18 @@ fn codex_config_path() -> String {
 mod tests {
 
     #[test]
+    fn lite_group_views_do_not_import_other_clients() {
+        let gateway: codex_plus_core::gateway::store::GatewaySettings = serde_json::from_value(serde_json::json!({
+            "agentGroups": { "external": [{
+                "id": "team", "name": "Team", "sharedWith": ["codex"], "members": [{ "model": "a/m" }]
+            }] }
+        })).unwrap();
+        let views = super::agent_group_views(&gateway, &gateway, &[codex_plus_core::tools::ToolId::Codex]);
+        assert_eq!(views.len(), 1);
+        assert!(views[0].groups.is_empty());
+    }
+
+    #[test]
     fn default_model_view_uses_the_extension_routing_snapshot() {
         use codex_plus_core::gateway::store::{AgentBinding, GatewaySettings};
         use codex_plus_core::user_scripts::UserScriptManager;
@@ -2983,7 +3039,7 @@ mod tests {
     }
 }
 
-/// 用量汇总。`range`：`today` / `7d` / `30d` / `all`。
+/// 用量汇总。`range`：`today` / `yesterday` / `7d` / `30d` / `all`。
 /// 用量页、托盘和 Agent 概览都会轮询：读用量文件放到阻塞线程池里，不卡界面线程。
 #[tauri::command]
 pub async fn load_gateway_usage(
@@ -3047,13 +3103,7 @@ fn warm_public_catalog() {
 fn load_gateway_usage_blocking(
     range: &str,
 ) -> CommandResult<Option<codex_plus_core::gateway::usage::UsageSummary>> {
-    use codex_plus_core::gateway::usage::{UsageStore, local_day};
-    let days = match range {
-        "today" => Some(1),
-        "7d" => Some(7),
-        "all" => None,
-        _ => Some(30),
-    };
+    use codex_plus_core::gateway::usage::{UsageStore, local_day, usage_range};
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|value| value.as_millis() as u64)
@@ -3063,7 +3113,8 @@ fn load_gateway_usage_blocking(
     // 公开价格表（models.dev）兜底（#3464）：单次读用量文件，窗口内真的遇到「已删除且无价格存档」
     // 的供应商行才读价格表缓存（阻塞线程、只读盘不联网）；缓存缺失时只后台预热一次（带冷却），
     // 绝不在轮询路径等待网络。
-    let result = store.codex_summary_with_fallback(&local_day(now), days, &gateway, || {
+    let (end_day, days) = usage_range(&local_day(now), range);
+    let result = store.codex_summary_with_fallback(&end_day, days, &gateway, || {
         match usage_public_catalog() {
             Some(catalog) => Some(catalog),
             None => {

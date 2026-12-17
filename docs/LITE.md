@@ -10,17 +10,19 @@ Lite 是 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的精简�
 
 | 范围 | 功能 |
 | --- | --- |
-| 保留 | 供应商切换与测试、模型上下文窗口、本地网关、会话与用量管理、MCP、Skills、拓展、断线恢复、浅色与深色模式。 |
+| 保留 | 供应商切换与测试、模型上下文窗口、本地网关、会话与用量管理、MCP、Skills、提示词预设、本地拓展、断线恢复、浅色与深色模式。 |
 | 移除 | 广告与赞助、皮肤、Agent 协作、应用自更新、多开、远程控制、微信、配置体检、「桌宠与活动」、Claude 和其他 Agent 接入。 |
 
 插件和 Skills 仍可单独更新。Lite 只加载 Codex 的活动绑定，保留其他客户端已有的配置与路由组。历史用量按 Codex 过滤，跳过无法区分客户端的小时汇总。
 
-### 开发分支的新功能
+### v2.9.13 功能入口
 
-以下功能尚未包含在 v2.9.12 安装包中。
-
+- **工具与提示词**　管理 Codex 的 MCP、Skills 和全局提示词预设。通过链接导入时，先核对命令、地址和仓库，再确认写入。应用提示词会备份已有文件，只更新托管段落。
+- **动态路由**　在「本地服务 → 路由 → 动态路由」设置和试跑 Codex 规则。其他客户端的专属规则保留在本机。开启意图分类后，部分请求内容会发送给指定的分类模型。
+- **请求检查**　在「本地服务 → 服务与接入 → 诊断与导出」开启抓包，在「用量 → 请求日志」查看报文。抓包默认关闭。报文可能包含敏感内容，重放会重新发送请求，可能产生费用。
+- **加密快照**　在「设置 → 配置文件」手动同步到 WebDAV 或 S3。请保管好口令。恢复时保留本机其他客户端的绑定和专属路由，沿用本机的请求抓包和遥测设置。
 - **记忆模型**　使用全局聚合时，在「本地服务 → 服务与接入 → Codex → 高级」分别选择记忆提取和整合模型。选择「不单独指定」可恢复默认路由。
-- **Web 搜索**　在「启动急救 → Web 搜索」中配置 Exa 或 Tavily 的 API Key 或环境变量。此功能默认关闭。启用后，Chat Completions 模型发起的原生搜索会把查询词发给所选服务。Responses 的原生搜索仍由上游处理。
+- **Web 搜索**　在「本地服务 → 服务与接入 → Web 搜索」中配置 Exa 或 Tavily 的 API Key 或环境变量。此功能默认关闭。启用后，Chat Completions 模型发起的原生搜索会把查询词发给所选服务。Responses 的原生搜索仍由上游处理。
 - **本地拓展**　点击已安装拓展的卡片查看说明和预览。README 中的远程图片不会自动加载。
 
 ### 界面与拓展
@@ -31,7 +33,7 @@ Lite 是 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的精简�
 
 ## 安装
 
-**[Lite v2.9.12](https://github.com/sliots/CodexPlusPlusLite/releases/tag/v2.9.12) · Windows x64** · [安装版 EXE](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/CodexPlusPlus-2.9.12-windows-x64-setup.exe) · [免安装 ZIP](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/CodexPlusPlus-2.9.12-windows-x64.zip) · [SHA-256 校验清单](https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.12/SHA256SUMS.txt)
+在 [Lite 最新正式版](https://github.com/sliots/CodexPlusPlusLite/releases/latest) 选择 Windows x64 安装版 `*-windows-x64-setup.exe` 或免安装版 `*-windows-x64.zip`，同时下载该版本的 [SHA-256 校验清单](https://github.com/sliots/CodexPlusPlusLite/releases/latest/download/SHA256SUMS.txt)。
 
 从原版或其他版本迁移时，先看[版本切换](#版本切换)。下载 EXE 或 ZIP 后，在下载目录打开 PowerShell，运行以下命令，将输出的 `Hash` 与校验清单中同名文件的摘要对照。
 
@@ -41,8 +43,6 @@ Get-ChildItem -File -Filter 'CodexPlusPlus-*-windows-x64*' |
 ```
 
 校验一致后运行安装程序，或解压 ZIP 后运行 `codex-plus-plus.exe`。管理器版本显示在「设置 → 关于」的 `Codex++` 旁。
-
-**v2.9.12 于 2026 年 12 月 15 日重新发布。** 新旧安装包的版本号相同，请以本次发布的校验清单为准。已安装旧包的用户请先备份配置，从托盘退出管理器，再用新安装程序覆盖原目录，或将新 ZIP 解压到新目录。
 
 ### Scoop
 
@@ -55,7 +55,6 @@ scoop install https://raw.githubusercontent.com/sliots/CodexPlusPlusLite/HEAD/bu
 从开始菜单打开 **Codex++ Lite**，或运行 `codexplusplus-lite`。更新或卸载前先从托盘退出管理器。
 
 - `scoop update codexplusplus-lite` 更新应用，保留网关配置。
-- 已安装此前的 v2.9.12 时，先运行 `scoop cache rm codexplusplus-lite` 清除该应用的旧包缓存，再运行 `scoop update --force codexplusplus-lite` 获取重发版。
 - `scoop uninstall codexplusplus-lite` 卸载应用，执行与 Windows 安装版相同的清理程序。
 
 ### 版本切换
@@ -103,6 +102,7 @@ Lite 检查会核对 Rust 模块清单、前端文件和程序内嵌的注入脚
 - [ ] 首页「Agent → Codex」默认展开且可收起，子菜单可用，「设置」单独打开。
 - [ ] 「万物皆拓展」仅显示本地列表，搜索、开关和配置可用。已移除的自带包不出现，用户拓展仍在。Codex 停止且调试端点断开时，热重载禁用，设置仍能保存。
 - [ ] 确认 Web 搜索默认关闭，切换提供商后密钥字段彼此独立。为两个记忆阶段分别选择模型，清除其中一个时另一个保持不变。
+- [ ] 检查「工具与提示词」仅管理 Codex，动态路由不出现其他客户端。新配置默认不开启请求抓包和 OpenTelemetry 导出。旧快照恢复不能替换其他客户端绑定或开启这两项。
 - [ ] 从管理器启动 Codex 后验证热重载。展开和收起侧栏，确认没有「拓展」「任务面板」按钮或悬浮卡片。检查供应商和原生插件入口。
 - [ ] 「工具与关于」没有 Discord、Telegram，注入设置没有「下一步建议」。启用「回答大纲」并重启 Codex，验证分章节回复的大纲跳转。
 
@@ -125,8 +125,8 @@ git merge-tree --write-tree --name-only --no-messages HEAD upstream/main
 
 | 检查位置 | 合并时确认 |
 | --- | --- |
-| `crates/codex-plus-core/`、`Cargo.lock` | 不引入远控专用依赖和 ClaudeMom。核对模块注册、设置、路由及网关绑定，客户端入口只允许 `/gw/codex`。 |
-| `apps/codex-plus-manager/src-tauri/`、`scripts/installer/` | 核对命令、启动参数、后台进程和深链。保留供应商导入，排除换肤和拓展市场等入口。 |
+| `crates/codex-plus-core/`、`Cargo.lock` | 不引入远控专用依赖和 ClaudeMom。核对模块注册、设置、同步快照、路由及网关绑定，客户端入口只允许 `/gw/codex`。 |
+| `apps/codex-plus-manager/src-tauri/`、`scripts/installer/` | 核对命令、启动参数、后台进程和深链。保留供应商、MCP、Skills 和提示词的导入确认，排除换肤和拓展市场等入口。 |
 | `apps/codex-plus-manager/src/` | 检查首页、侧栏、路由、托盘和设置。前端测试与类型检查共用 `tsconfig.json` 的排除清单，新测试默认参加。 |
 | `bundled_extensions.rs`、`user_scripts.rs` | 检查自带包的分发和加载，防止旧包因文件存在而重新启用，保留同名用户包。 |
 | `assets/inject/renderer-inject/manifest.json` | 保持分片顺序，停用项归入 `excluded`，每项只出现一次。另查可独立启动的远控会话与事件分片。 |
@@ -173,7 +173,7 @@ node scripts/release.mjs X.Y.Z --dry-run
 
 - [Release assets](../.github/workflows/release-assets.yml) 校验附件后发布。在 [Latest](https://github.com/sliots/CodexPlusPlusLite/releases/latest) 核对版本、Windows 安装程序、ZIP、`SHA256SUMS.txt` 和 `latest.json`。
 - 工作流依据正式版的 `latest.json` 更新 [Scoop 清单](../bucket/codexplusplus-lite.json)中的 ZIP 地址和 SHA-256。草稿、预发布和旧版补包不会使清单回退。运行 `git pull --ff-only origin codex/lite` 取回清单提交。
-- 更新本指南的[运行范围](#运行范围)和[下载链接](#安装)。两份 README 始终指向 Latest。
+- 更新本指南的[运行范围](#运行范围)，核对[下载链接](#安装)。本指南和两份 README 始终指向 Latest。
 
 ### 补包
 

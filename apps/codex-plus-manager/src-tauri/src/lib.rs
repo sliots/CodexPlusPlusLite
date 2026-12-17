@@ -1,18 +1,28 @@
 mod deepseek_tools_commands;
 mod image_mcp_commands;
 mod auto_takeover;
+mod cloud_sync_commands;
 pub mod commands;
 mod codex_wsl_sync_commands;
+mod dynamic_route_commands;
 mod gateway_commands;
+mod gateway_extras_commands;
 mod global_dictation;
 pub mod install;
 mod lightweight;
+mod layout_snapshot;
+mod prompt_presets_commands;
 mod provider_lookup_commands;
+mod request_inspect_commands;
+mod resource_import_commands;
 mod runtime_health;
 mod session_retention;
 mod skill_backup_usage;
+mod skill_installer;
 mod tray_panel;
 mod shutdown_watchdog;
+#[cfg(any(windows, test))]
+mod windows_crash_summary;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -243,6 +253,12 @@ pub fn run() {
             commands::test_vlm,
             provider_lookup_commands::fetch_provider_models,
             provider_lookup_commands::lookup_model_prices,
+            cloud_sync_commands::cloud_sync_request,
+            dynamic_route_commands::dynamic_route_request,
+            gateway_extras_commands::gateway_extras_request,
+            prompt_presets_commands::prompt_presets_request,
+            request_inspect_commands::request_inspect_request,
+            resource_import_commands::resource_import_request,
             gateway_commands::load_gateway,
             gateway_commands::save_gateway_binding,
             gateway_commands::preview_gateway_disconnect,
@@ -297,6 +313,7 @@ pub fn run() {
             gateway_commands::load_gateway_quota_history,
             gateway_commands::load_gateway_quota_value,
             gateway_commands::sync_gateway_provider_prices,
+            gateway_commands::set_gateway_responses_files,
             gateway_commands::set_gateway_provider_enabled,
             gateway_commands::reorder_gateway_providers,
             gateway_commands::save_gateway_group,
@@ -415,6 +432,10 @@ pub fn run() {
             commands::restore_skill_backup,
             commands::delete_skill_backup,
             skill_backup_usage::skill_backup_usage,
+            skill_installer::list_skill_installers,
+            skill_installer::inspect_skill_installer,
+            skill_installer::check_skill_installer,
+            skill_installer::apply_skill_installer,
             commands::upsert_skill_repo,
             commands::inspect_skill_repo,
             commands::delete_skill_repo,
@@ -536,7 +557,7 @@ pub fn run() {
             match event {
                 tauri::RunEvent::Opened { urls } => {
                     for url in urls {
-                        if handle_provider_import_url(url.as_str()) {
+            if handle_resource_import_url(url.as_str()) || handle_provider_import_url(url.as_str()) {
                             show_main_window(app_handle);
                             // 界面收到后读一次待确认导入并弹确认框（不再轮询）。
                             let _ = app_handle.emit(PENDING_IMPORT_CHANGED_EVENT, ());
@@ -559,6 +580,33 @@ pub fn run() {
                     "error": error.to_string()
                 }),
             );
+        }
+    }
+}
+
+pub fn handle_resource_import_url(url: &str) -> bool {
+    if !codex_plus_core::resource_import_link::is_resource_import_url(url) {
+        return false;
+    }
+    match codex_plus_core::resource_import_link::save_pending_resource_import_from_url(url) {
+        Ok(request) => {
+            let kind = match &request {
+                codex_plus_core::resource_import_link::ResourceImportRequest::Mcp(_) => "mcp",
+                codex_plus_core::resource_import_link::ResourceImportRequest::Skill(_) => "skill",
+                codex_plus_core::resource_import_link::ResourceImportRequest::Prompt(_) => "prompt",
+            };
+            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
+                "manager.resource_import_url.pending",
+                serde_json::json!({ "kind": kind }),
+            );
+            true
+        }
+        Err(error) => {
+            let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
+                "manager.resource_import_url.failed",
+                serde_json::json!({ "error": error.to_string() }),
+            );
+            false
         }
     }
 }

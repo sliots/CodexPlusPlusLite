@@ -20,7 +20,7 @@ function excludes(source: string, pattern: RegExp, where: string) {
 }
 
 const ads = /ads\.codexpp\.cc|BigPizzaV3\/Ad-List|codexPlusAds|load_ads\b|sponsorPresets|home-sponsor/i;
-const removedCommands = /\b(?:config_doctor\w*|test_stepwise_settings|refresh_script_market|install_market_script|extension_(?:creator|community|curation|publish)_request|dsh_plugins_request|save_gateway_multi_agent_routing|save_gateway_local_login_discovery|scan_gateway_local_logins|\w*claude_(?:local|localization|page|provider|hooks|extension)\w*|computer_use_\w+|(?:load|save)_agent_mcp|(?:list|resume|delete)_agent_sessions?|switch_tool|check_update|skip_update_version|perform_update|download_update|startup_options|remote_control_request|agent_collaboration_request|weixin_connect_\w+|\w*codex_multi_instance\w*|\w*dream_skin\w*)\b/;
+const removedCommands = /\b(?:config_doctor\w*|test_stepwise_settings|refresh_script_market|install_market_script|extension_(?:creator|community|curation|publish)_request|dsh_plugins_request|save_gateway_multi_agent_routing|save_gateway_local_login_discovery|scan_gateway_local_logins|\w*claude_(?:local|localization|page|provider|hooks|extension)\w*|computer_use_\w+|(?:load|save)_agent_mcp|list_management_agents|save_management_agent_paths|(?:list|resume|delete)_agent_sessions?|switch_tool|check_update|skip_update_version|perform_update|download_update|startup_options|remote_control_request|agent_collaboration_request|weixin_connect_\w+|\w*codex_multi_instance\w*|\w*dream_skin\w*)\b/;
 const retiredClients = /Claude Code|Claude Desktop|claudecode-color|配置体检|更多\s*Agent|显示其他 Agent 的供应商|隐藏其他 Agent 的供应商|toggle-others|anthropicImpersonateClaudeCode|claudeDesktopLocal|\.claude-local-|\.cx-cu-page|\.gw-routing-agents|\.ext-host-switch/i;
 const referrals = /bigmodel\.cn\/claude-code\?ic=|siliconflow\.cn\/i\//i;
 // 下线页面即使未被引用，管理器词典和注入页共用的后端消息仍可能单独进入产物。
@@ -44,7 +44,10 @@ test("Lite 管理器的静态依赖、懒加载页面和样式都不包含下线
   for (const entry of ["App", "HomeScreen", "SettingsScreens", "ExtensionsPage", "GatewayPage", "TrayPanel"]) {
     assert.ok(inputs.has("src/" + entry + ".tsx"), "缺少管理器入口 " + entry);
   }
-  for (const entry of ["src/web-search-settings.ts", "src/ExtensionReadme.tsx"]) {
+  for (const entry of [
+    "src/web-search-settings.ts", "src/ExtensionReadme.tsx", "src/PromptsPage.tsx",
+    "src/RequestBodyInspector.tsx", "src/DynamicRoutingPanel.tsx", "src/SkillInstaller.tsx",
+  ]) {
     assert.ok(inputs.has(entry), "未接入管理器 " + entry);
   }
   for (const entry of ["src/extension-publish.js", "src/extension-cards.css"]) {
@@ -141,6 +144,18 @@ test("接入页和总览弹窗收到旧版混合列表时也只渲染 Codex", ()
   }
 });
 
+test("Lite 动态路由只为 Codex 创建和试跑规则", () => {
+  const panel = read("src/DynamicRoutingPanel.tsx");
+  assert.doesNotMatch(panel, /AgentChips|模拟 Agent|生效 Agent|全部 Agent|dryAgent/);
+  assert.match(panel, /agents: \["codex"\]/);
+  assert.match(panel, /agent: "codex"/);
+  // 数字输入的步长基准为 min=1。1000 的步长会让 80,000 等所有快捷模板无法提交。
+  assert.match(panel, /step=\{1\}\s+type="number"\s+value=\{String\(condition\.minTokens\)\}/);
+  const command = read("src-tauri/src/dynamic_route_commands.rs");
+  assert.match(command, /evaluate_rules\(&cfg, "codex",/);
+  assert.doesNotMatch(command, /\.get\("agent"\)/);
+});
+
 test("Lite 注入产物不包含隐藏入口、推荐请求或旧版同步任务", () => {
   const renderer = read("../../assets/inject/renderer-inject.js");
   const manifest = JSON.parse(read("../../assets/inject/renderer-inject/manifest.json"));
@@ -164,10 +179,13 @@ test("Lite 注入产物不包含隐藏入口、推荐请求或旧版同步任务
 test("Lite 后端不编译下线模块，也不注册相关命令和安装协议", () => {
   const core = read("../../crates/codex-plus-core/src/lib.rs");
   const host = read("src-tauri/src/lib.rs");
-  excludes(core + "\n" + host, /^\s*(?:pub(?:\(crate\))?\s+)?mod (?:config_doctor\w*|claude_\w+|grok_config|extension_claude|agent_mcp|image_mcp|computer_use\w*|cu_pip\w*|ads|agent_collaboration\w*|connect|dream_skin\w*|multi_worker|remote_control\w*|update|weixin_connect\w*)\s*;/m, "Rust");
+  excludes(core + "\n" + host, /^\s*(?:pub(?:\(crate\))?\s+)?mod (?:config_doctor\w*|claude_\w+|grok_config|extension_claude|agent_mcp|management_agents|image_mcp|computer_use\w*|cu_pip\w*|ads|agent_collaboration\w*|connect|dream_skin\w*|multi_worker|remote_control\w*|update|weixin_connect\w*)\s*;/m, "Rust");
   const data = read("../../crates/codex-plus-data/src/lib.rs");
   excludes([core, host, data].join("\n"), /^\s*(?:pub(?:\(crate\))?\s+)?mod (?:agent_pet|task_board|stepwise|script_market|dsh_plugins?|managed_mcp|whale(?:_full)?|extension_(?:discovery|install_link|community|curation|publish|creator))(?:_commands)?\s*;/m, "Rust");
   excludes(host, removedCommands, "Tauri");
+  for (const name of ["dynamic_route_request", "request_inspect_request", "prompt_presets_request", "resource_import_request"]) {
+    assert.ok(host.includes("::" + name + ","), "缺少 Codex 命令 " + name);
+  }
   excludes(host, ads, "Tauri");
   const gateway = read("../../crates/codex-plus-core/src/gateway/mod.rs");
   excludes([gateway, read("../../crates/codex-plus-core/src/gateway/subagent_models.rs"), read("../../crates/codex-plus-core/src/gateway/store.rs")].join("\n"),

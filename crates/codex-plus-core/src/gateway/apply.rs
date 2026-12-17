@@ -210,7 +210,7 @@ pub fn codex_gateway_profile_on(
 ) -> anyhow::Result<RelayProfile> {
     let signed_in = crate::wsl_network::codex_gateway_uses_official_identity(signed_in, wsl_host);
     let host = crate::wsl_network::codex_gateway_host(wsl_host);
-    let catalog = codex_gateway_model_catalog(gateway, binding);
+    let catalog = codex_gateway_model_catalog_for_identity(gateway, binding, signed_in);
     let base_url = format!("{}/v1", gateway_base_url_on(&host, port, &ToolId::Codex));
     let mut profile = crate::provider_import::pool_relay_profile(
         "Codex++ 本地服务",
@@ -257,8 +257,17 @@ pub fn codex_gateway_model_catalog(
     gateway: &GatewaySettings,
     binding: &AgentBinding,
 ) -> CodexGatewayModelCatalog {
+    codex_gateway_model_catalog_for_identity(gateway, binding, false)
+}
+
+fn codex_gateway_model_catalog_for_identity(
+    gateway: &GatewaySettings,
+    binding: &AgentBinding,
+    signed_in: bool,
+) -> CodexGatewayModelCatalog {
     let model_list = agent_gateway_model_list(gateway, binding);
-    let model_metadata = codex_model_metadata(gateway, binding, &model_list);
+    let use_review_route = !signed_in && !binding.auto_review_model.trim().is_empty();
+    let model_metadata = codex_model_metadata(gateway, binding, &model_list, use_review_route);
     let model_auto_compact = codex_model_auto_compact(gateway, binding, &model_list);
     CodexGatewayModelCatalog {
         model_list,
@@ -386,6 +395,7 @@ fn codex_model_metadata(
     gateway: &GatewaySettings,
     binding: &AgentBinding,
     model_list: &str,
+    use_review_route: bool,
 ) -> String {
     let relays = route::binding_pool_relays(gateway, binding);
     let mut member_catalogs: Vec<Option<Vec<Value>>> = vec![None; relays.len()];
@@ -394,6 +404,20 @@ fn codex_model_metadata(
         std::collections::HashSet::new();
     let mut metadata = Map::new();
     for (model, _) in route::parse_model_list(model_list) {
+        // 纯 API 下 Codex 可能在发请求前就回退到主模型。只给可作主模型的条目补审批别名，
+        // 具体目标仍由网关路由决定；成员显式指定的审批模型优先（#3753）。
+        let model_fields = |entry: &Value| {
+            let mut fields = catalog_ui_fields(entry);
+            if use_review_route && crate::aggregate_catalog::catalog_visibility(&model) == "list" {
+                let key = "auto_review_model_override";
+                let reviewer = entry[key]
+                    .as_str()
+                    .filter(|slug| !slug.trim().is_empty())
+                    .unwrap_or(crate::aggregate_catalog::CODEX_AUTO_REVIEW_MODEL);
+                fields.insert(key.into(), json!(reviewer));
+            }
+            fields
+        };
         if crate::aggregate_catalog::is_aggregate_memory_model(&model) {
             // 全局聚合记忆托管模型（#3718）：沿用目标模型的能力元数据，标记为隐藏，不进 Codex 选择器。
             let members = route::codex_memory_target_members(gateway, binding, &model);
@@ -452,7 +476,7 @@ fn codex_model_metadata(
                 if let Some(entry) =
                     member_catalog_entry(gateway, &mut member_catalogs, &relays, index, &upstream)
                 {
-                    member_fields.push(catalog_ui_fields(&entry));
+                    member_fields.push(model_fields(&entry));
                 }
             }
             let mut fields = match member_fields.first() {
@@ -468,7 +492,7 @@ fn codex_model_metadata(
                         &crate::model_suffix::build_model_catalog_json(&entry, None),
                     )
                     .unwrap_or(Value::Null);
-                    catalog_ui_fields(&template["models"][0])
+                    model_fields(&template["models"][0])
                 }
             };
             let has_tiers = |fields: &Map<String, Value>| {
@@ -481,6 +505,7 @@ fn codex_model_metadata(
                 fields.insert("service_tiers".into(), json!([]));
                 fields.insert("additional_speed_tiers".into(), json!([]));
             }
+            narrow_chat_tools(&mut fields, &member_fields);
             // 组里轮到不收图的那家就会失败：图片能力取各成员的交集。
             narrow_image_capability(&mut fields, &member_fields);
             narrow_multi_agent_version(&mut fields, &member_fields, distinct_providers);
@@ -542,10 +567,7 @@ fn codex_model_metadata(
                         })
                 })
                 .collect();
-            let mut fields = member_entries
-                .first()
-                .map(|entry| catalog_ui_fields(&entry))
-                .unwrap_or_default();
+            let mut fields = model_fields(member_entries.first().unwrap_or(&Value::Null));
             fields.insert("codex_plus_group_id".into(), Value::Null);
             if member_entries
                 .iter()
@@ -560,6 +582,7 @@ fn codex_model_metadata(
                 .map(|(relay, _)| relay.id.as_str())
                 .collect::<std::collections::HashSet<_>>()
                 .len();
+            narrow_chat_tools(&mut fields, &member_fields);
             narrow_image_capability(&mut fields, &member_fields);
             narrow_multi_agent_version(&mut fields, &member_fields, distinct_providers);
             let all_support_fast = !members.is_empty()
@@ -605,7 +628,7 @@ fn codex_model_metadata(
         else {
             continue;
         };
-        let mut fields = catalog_ui_fields(&entry);
+        let mut fields = model_fields(&entry);
         let auto_members = if shared_bare {
             route::codex_model_members(gateway, binding, &model)
         } else {
@@ -666,6 +689,7 @@ fn codex_model_metadata(
                     })
                     .map(|entry| catalog_ui_fields(&entry))
                     .collect();
+                narrow_chat_tools(&mut fields, &member_fields);
                 narrow_image_capability(&mut fields, &member_fields);
                 narrow_multi_agent_version(
                     &mut fields,
@@ -937,6 +961,12 @@ fn member_catalog_entry_from_profile(
     Some(entry)
 }
 
+fn narrow_chat_tools(fields: &mut Map<String, Value>, members: &[Map<String, Value>]) {
+    if members.iter().any(|m| m.get("tool_mode").is_some_and(Value::is_null)) {
+        fields.insert("tool_mode".into(), Value::Null);
+    }
+}
+
 /// 目录条目里选择器要用的字段；整条（含基础指令等大字段）不进设置文件。
 fn catalog_ui_fields(entry: &Value) -> Map<String, Value> {
     let mut fields = Map::new();
@@ -961,6 +991,27 @@ fn catalog_ui_fields(entry: &Value) -> Map<String, Value> {
     ] {
         if let Some(value) = entry.get(key).filter(|value| !value.is_null()) {
             fields.insert(key.to_string(), value.clone());
+        }
+    }
+    // 只透传解除 code_mode_only 的明确标记，不能把借来的官方 exec 限制带到混合路由。
+    if entry.get("tool_mode").is_some_and(Value::is_null) {
+        fields.insert("tool_mode".into(), Value::Null);
+    }
+    // 新版 Codex 按 parameter 标记判断是否发送摘要，旧版仍读 summaries。
+    // 优先保留显式的新版布尔值（含 false），仅在缺失时兼容旧目录（#3792）。
+    let parameter = "supports_reasoning_summary_parameter";
+    let default = "default_reasoning_summary";
+    if entry["codex_plus_reasoning_parameters"] == "omit" {
+        fields.insert(parameter.into(), json!(false));
+        fields.insert(default.into(), json!("none"));
+    } else {
+        if let Some(supported) = entry[parameter].as_bool()
+            .or_else(|| entry["supports_reasoning_summaries"].as_bool())
+        {
+            fields.insert(parameter.into(), json!(supported));
+        }
+        if let Some(summary @ ("auto" | "concise" | "detailed" | "none")) = entry[default].as_str() {
+            fields.insert(default.into(), json!(summary));
         }
     }
     // 网关层最终会生成一个指向本机代理的 RelayProfile，那里已经拿不到真实上游。
@@ -3572,7 +3623,7 @@ pub struct ProviderInput {
     pub strip_responses_output_encrypted_content: Option<bool>,
     /// 大图压缩：超过阈值的 base64 图片缩放转 JPEG；不传表示不改（编辑时保留原来的）。
     #[serde(default)]
-    pub image_compress: Option<bool>,
+    pub image_compress: Option<crate::settings::ImageCompression>,
     /// 上游 Zstd 请求体压缩（#3578）：转发 HTTP JSON 请求体前用 Zstd Level 3 压缩；不传表示不改。
     #[serde(default)]
     pub zstd_request_compression: Option<bool>,
@@ -3655,7 +3706,7 @@ fn build_relay(
     relay.strip_responses_output_encrypted_content = input
         .strip_responses_output_encrypted_content
         .unwrap_or(false);
-    relay.image_compress = input.image_compress.unwrap_or(false);
+    relay.image_compress = input.image_compress.unwrap_or_default();
     relay.zstd_request_compression = input.zstd_request_compression.unwrap_or(false);
     relay.compaction_model = input
         .compaction_model
@@ -5360,6 +5411,117 @@ mod tests {
     }
 
     #[test]
+    fn chat_tool_defaults_survive_gateway_templates_without_rewriting_explicit_modes() {
+        let relay = |id: &str, protocol| RelayProfile {
+            id: id.into(),
+            name: id.into(),
+            relay_mode: RelayMode::PureApi,
+            protocol,
+            model: "gpt-6-sol".into(),
+            model_list: "gpt-6-sol".into(),
+            ..Default::default()
+        };
+        let native = relay("native", RelayProtocol::Responses);
+        let mut chat = relay("chat", RelayProtocol::ChatCompletions);
+        let entry = |profile: &RelayProfile| {
+            crate::aggregate_catalog::build_member_catalog(profile).unwrap()["models"][0].clone()
+        };
+        assert_eq!(entry(&native)["tool_mode"], "code_mode_only");
+        assert!(entry(&chat)["tool_mode"].is_null());
+        let mut gateway = GatewaySettings::default();
+        for provider in [native, chat.clone()] {
+            gateway.providers.push(crate::gateway::store::GatewayProvider::new(provider, "custom"));
+        }
+        let binding = AgentBinding {
+            model: "gpt-6-sol".into(),
+            token: "fixture".into(),
+            ..Default::default()
+        };
+        let profile = codex_gateway_profile(&gateway, &binding, 57390, false).unwrap();
+        let catalog = crate::aggregate_catalog::build_member_catalog(&profile).unwrap();
+        let bare = catalog["models"].as_array().unwrap().iter()
+            .find(|m| m["slug"] == "gpt-6-sol").unwrap();
+        assert!(bare["tool_mode"].is_null(), "混合路由不应只提供 exec");
+        chat.model_metadata = json!({"gpt-6-sol":{"tool_mode":"code_mode_only"}}).to_string();
+        assert_eq!(entry(&chat)["tool_mode"], "code_mode_only");
+    }
+
+    #[test]
+    fn reasoning_summary_capabilities_honor_explicit_false_and_omit() {
+        let parameter = "supports_reasoning_summary_parameter";
+        let default = "default_reasoning_summary";
+        let mut entry = json!({"supports_reasoning_summaries": true, "default_reasoning_summary": "concise"});
+        let old = catalog_ui_fields(&entry);
+        assert_eq!(old[parameter], true);
+        assert_eq!(old[default], "concise");
+        entry[parameter] = json!(false);
+        assert_eq!(catalog_ui_fields(&entry)[parameter], false);
+        entry[parameter] = json!(true);
+        entry["codex_plus_reasoning_parameters"] = json!("omit");
+        let omit = catalog_ui_fields(&entry);
+        assert_eq!(omit[parameter], false);
+        assert_eq!(omit[default], "none");
+        let missing = catalog_ui_fields(&json!({"default_reasoning_summary": "invalid"}));
+        assert!(!missing.contains_key(parameter));
+        assert!(!missing.contains_key(default));
+    }
+
+    #[test]
+    fn pure_api_gateway_advertises_the_configured_review_route() {
+        let mut gateway = GatewaySettings::default();
+        gateway.providers.push(
+            serde_json::from_value(json!({
+                "relay": RelayProfile {
+                    id: "api".into(),
+                    relay_mode: RelayMode::PureApi,
+                    protocol: RelayProtocol::Responses,
+                    model: "gpt-6.3-astra".into(),
+                    model_list: "gpt-6.3-astra\ncustom\nreviewer\ncodex-auto-review".into(),
+                    model_metadata: json!({
+                        "custom": {"auto_review_model_override": "reviewer"}
+                    }).to_string(),
+                    ..RelayProfile::default()
+                }
+            }))
+            .unwrap(),
+        );
+        let mut binding = AgentBinding {
+            model: "gpt-6.3-astra".into(),
+            token: "fixture".into(),
+            auto_review_model: "codex-auto-review".into(),
+            ..AgentBinding::default()
+        };
+        let catalog = |binding: &AgentBinding, signed_in| {
+            let profile = codex_gateway_profile(&gateway, binding, 57390, signed_in).unwrap();
+            let payload = crate::aggregate_catalog::build_member_catalog(&profile).unwrap();
+            payload["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| (entry["slug"].as_str().unwrap().to_owned(), entry.clone()))
+                .collect::<Map<String, Value>>()
+        };
+        let models = catalog(&binding, false);
+        let key = "auto_review_model_override";
+        assert!(!models.contains_key("gpt-5.6-luna"));
+        assert_eq!(models["gpt-6.3-astra"][key], "codex-auto-review");
+        assert_eq!(models["custom"][key], "reviewer");
+        assert!(models["codex-auto-review"][key].is_null());
+
+        binding.auto_review_model = "reviewer".into();
+        let models = catalog(&binding, false);
+        let alias = models["gpt-6.3-astra"][key].as_str().unwrap();
+        assert_eq!(alias, "codex-auto-review");
+        assert_eq!(
+            route::effective_model(&gateway, &binding, &binding.model, alias),
+            "reviewer"
+        );
+        assert!(catalog(&binding, true)["gpt-6.3-astra"][key].is_null());
+        binding.auto_review_model = "  ".into();
+        assert!(catalog(&binding, false)["gpt-6.3-astra"][key].is_null());
+    }
+
+    #[test]
     fn gpt62_fast_tiers_reach_the_gateway_catalog() {
         let mut gateway = GatewaySettings::default();
         gateway.providers.push(
@@ -5703,7 +5865,8 @@ mod tests {
         let gateway = store.load().unwrap();
         // 搬的是 Codex 的聚合供应商：建成 Codex 自己的模型组（#2972）。
         let id = outcome.group.as_deref().unwrap();
-        let group = gateway.groups_for("codex").iter().find(|group| group.id == id).unwrap();
+        let groups = gateway.groups_for("codex");
+        let group = groups.iter().find(|group| group.id == id).unwrap();
         assert_eq!(group.members.len(), 2, "出错的成员之外照常建组");
         assert!(gateway.shared_groups().is_empty(), "不进共用的那份");
         assert_eq!(gateway.providers.len(), 2);

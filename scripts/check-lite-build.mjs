@@ -19,12 +19,15 @@ const modules = new Set(Array.from(
   deps.matchAll(/(?:crates\/codex-plus-(?:core|data)|apps\/codex-plus-manager\/src-tauri)\/src\/([\w/-]+\.rs)\b/g),
   (match) => match[1],
 ));
-for (const required of ["main.rs", "commands.rs", "gateway/server.rs", "web_search.rs", "extension_config.rs"]) {
+for (const required of [
+  "main.rs", "commands.rs", "gateway/server.rs", "web_search.rs", "extension_config.rs",
+  "gateway/capture.rs", "gateway/dynamic_route.rs", "prompt_presets.rs", "resource_import_link.rs",
+]) {
   check(modules.has(required), "编译清单缺少 " + required);
 }
 const retired = [
   /^(?:ads|update|agent_collaboration|connect|dream_skin|multi_worker|remote_control|weixin_connect|config_doctor|computer_use)[_.\/]/,
-  /^(?:agent_launch_commands|agent_mcp(?:_commands)?|claude_\w+|extension_claude|grok_config|image_mcp|tools\/(?:claude|grok))\.rs$/,
+  /^(?:management_agents|agent_launch_commands|agent_mcp(?:_commands)?|claude_\w+|extension_claude|grok_config|image_mcp|tools\/(?:claude|grok))\.rs$/,
   /^(?:agent_pet|task_board|stepwise|script_market|dsh_plugins?|managed_mcp|whale|extension_(?:discovery|install_link|community|curation|publish|creator))[_.\/]/,
   /^gateway\/(?:agents\/|(?:claude_direct|sessions|chat_inbound|gemini_inbound|anthropic_outbound)\.rs$)/,
 ];
@@ -63,6 +66,7 @@ const markers = [
   "cloudflared", "手机跨网访问", "Web 外出连接",
   "start_codex_multi_instance", "dream_skin_library", "data-dream-skin", "check_update", "perform_update",
   "config_doctor_run", "claude_local_status", "claudeDesktopLocal", "claude_provider_list",
+  "list_management_agents", "save_management_agent_paths",
   "save_gateway_multi_agent_routing", "gateway-agent-roles.json", "sync_agent_role_configs",
   "codexPlusPublishPayload", "codexPlusExtensionCardsCss", "openCodexPlusExtensionPublish",
   "scan_gateway_local_logins", "load_agent_mcp", "claude-gw-", "mythos-gw-",
@@ -75,7 +79,7 @@ const markers = [
   "下一步建议", "任务面板", "Discord 社区", "Telegram 频道", "discord.gg/y96kX7A76v", "t.me/CodexPlusPlus",
   ".dsh-import-card", ".ext-community-bar", "安装拓展失败", "重置图片覆盖层失败",
   "对话造拓展", "我发布的", "导入 dsh 插件", "拓展市场", "设置 → 拓展权限",
-  "配置体检", "更多 Agent", "Claude Code", "Claude Desktop", "Grok CLI",
+  "配置体检", "更多 Agent", "模拟 Agent", "生效 Agent（可选）", ".dr-agent-chips", "Claude Code", "Claude Desktop", "Grok CLI",
   // 已下线页面的词条也可能由管理器词典或注入脚本单独带入。
   "正在找合适的供应商？", "还没有体检结果", "请先保存子 Agent 设置", "codex-plus-cu 设置", "安装更新失败：",
 ];

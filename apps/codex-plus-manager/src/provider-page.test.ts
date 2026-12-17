@@ -283,7 +283,7 @@ describe("供应商页（43 分片）", () => {
     assert.match(renderer, /\[codexPlusRailNavId, codexPlusRailProviderId, codexPlusRailPluginMarketId\]\.forEach/);
     // 旧外壳共用一个图标栏监听，排除内置入口。
     assert.ok(renderer.includes('target?.closest(`#${codexPlusRailNavId}, #${codexPlusRailProviderId}`)'));
-    assert.match(renderer, /\[codexPlusRailNavId, codexPlusRailProviderId\]\.forEach\(\(id\) => \{/);
+    assert.match(renderer, /document\.getElementById\(codexPlusRailProviderId\)\?\.remove\(\)/);
     assert.doesNotMatch(renderer, /codexPlusRail(?:Tasks|Extensions)Id/);
     assert.match(pageSource, /data-codex-plus-active-tab="\$\{codexPlusProviderTab\}"/);
     assert.match(pageSource, /window\.__codexPlusExtensionPageCleanup = \(\) => \{/);

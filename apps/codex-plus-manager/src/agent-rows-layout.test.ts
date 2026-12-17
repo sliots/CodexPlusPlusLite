@@ -34,6 +34,7 @@ function mount(agent: "codex", codexRun?: object) {
   const modules: Record<string, unknown> = {
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     react: {
+      useContext: () => ({ openImageSettings: () => calls.push(["openImageSettings"]) }),
       useState(initial: any) {
         const index = cursor++;
         if (!(index in state)) state[index] = typeof initial === "function" ? initial() : initial;

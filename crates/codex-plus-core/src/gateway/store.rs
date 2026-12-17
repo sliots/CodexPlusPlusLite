@@ -1024,6 +1024,9 @@ pub struct GatewaySettings {
     /// `off` 是关闭，其余是 `<供应商 id>/<模型>`。不放在 [`AgentBinding`] 里：界面保存绑定时整份替换。
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
     pub image_models: BTreeMap<String, String>,
+    /// Codex 原生生图没有 MCP 条目，单独保存开关，停用时仍保留指定模型。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub codex_image_disabled: bool,
     /// 生图结果只给链接时原样转发、不下载成图片数据的 Agent（默认都转，见 [`Self::inline_image_urls_for`]）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub image_keep_urls: Vec<String>,
@@ -1041,12 +1044,36 @@ pub struct GatewaySettings {
     /// 描述里加继承指引）；打开后按请求里的模型发送，不改写也不注入指引。
     #[serde(default, skip_serializing_if = "is_false")]
     pub subagent_model_follow_request: bool,
+    /// 仅在按请求模型发送时，裸模型优先选明确指定的父回合供应商（#3743）。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub subagent_prefer_parent_provider: bool,
     /// 敏感数据脱敏与还原配置（#3181）：默认关闭。
     #[serde(
         default,
         skip_serializing_if = "crate::gateway::redaction::RedactionSettings::is_default"
     )]
     pub redaction: crate::gateway::redaction::RedactionSettings,
+    /// 请求报文抓包与重放开关（默认关闭，仅存内存环形缓冲区，重启清空）。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub body_capture: bool,
+    /// 动态路由（规则路由与可选意图分类）：默认关闭。
+    #[serde(
+        default,
+        skip_serializing_if = "crate::gateway::dynamic_route::DynamicRoutingSettings::is_default"
+    )]
+    pub dynamic_routing: crate::gateway::dynamic_route::DynamicRoutingSettings,
+    /// 工具输出省 Token 压缩（保守白名单，默认关闭）。
+    #[serde(
+        default,
+        skip_serializing_if = "crate::gateway::tool_compress::ToolOutputCompressionSettings::is_default"
+    )]
+    pub tool_output_compression: crate::gateway::tool_compress::ToolOutputCompressionSettings,
+    /// OpenTelemetry OTLP/HTTP JSON 指标与追踪导出（默认关闭）。
+    #[serde(
+        default,
+        skip_serializing_if = "crate::gateway::otlp::OtlpSettings::is_default"
+    )]
+    pub otlp: crate::gateway::otlp::OtlpSettings,
     /// 旧版的全局生图模型，读的时候迁移给 Codex（见 [`read_store`]），之后不再写。
     #[serde(default, skip_serializing)]
     pub image_model: String,
@@ -1093,11 +1120,17 @@ impl Default for GatewaySettings {
             auto_groups: BTreeMap::new(),
             favorite_models: Vec::new(),
             image_models: BTreeMap::new(),
+            codex_image_disabled: false,
             image_keep_urls: Vec::new(),
             image_config: crate::gateway::images::ImageGenerationConfig::default(),
             hide_own_models: Vec::new(),
             subagent_model_follow_request: false,
+            subagent_prefer_parent_provider: false,
             redaction: crate::gateway::redaction::RedactionSettings::default(),
+            body_capture: false,
+            dynamic_routing: crate::gateway::dynamic_route::DynamicRoutingSettings::default(),
+            tool_output_compression: crate::gateway::tool_compress::ToolOutputCompressionSettings::default(),
+            otlp: crate::gateway::otlp::OtlpSettings::default(),
             image_model: String::new(),
             app_version: String::new(),
             extra: Map::new(),
@@ -1230,6 +1263,9 @@ impl GatewaySettings {
 
     /// 某个 Agent 的生图模型设置（空串是自动）。
     pub fn image_model_for(&self, agent: &ToolId) -> &str {
+        if *agent == ToolId::Codex && self.codex_image_disabled {
+            return super::images::IMAGE_OFF;
+        }
         self.image_models
             .get(agent.as_str())
             .map(String::as_str)
@@ -1463,7 +1499,7 @@ impl GatewayStore {
 
     /// 桌面应用和 helper 始终使用此视图。旧绑定在反序列化前隔离，
     /// 防止启动恢复、后台刷新或退出还原触碰其他客户端的配置。
-    pub(super) fn codex_at(path: impl Into<PathBuf>) -> Self {
+    pub(crate) fn codex_at(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into(), codex_only: true }
     }
 
@@ -1479,6 +1515,10 @@ impl GatewayStore {
     /// 文件还不存在时不为此新建（没用过本地服务的不多出一个文件），引用照样现算。
     pub fn load(&self) -> anyhow::Result<GatewaySettings> {
         let (settings, report) = read_store(&self.path, self.codex_only)?;
+        if self.path == Self::default_path() {
+            crate::gateway::capture::set_enabled(settings.body_capture);
+            crate::gateway::otlp::configure(&settings.otlp);
+        }
         if report.changed
             && self.path.is_file()
             && let Some(guard) = self.try_lock()
@@ -1488,6 +1528,10 @@ impl GatewayStore {
                 write_store(&self.path, &fresh, self.codex_only)?;
                 forget_removed(&report);
             }
+            if self.path == Self::default_path() {
+                crate::gateway::capture::set_enabled(fresh.body_capture);
+                crate::gateway::otlp::configure(&fresh.otlp);
+            }
             drop(guard);
             return Ok(fresh);
         }
@@ -1496,7 +1540,12 @@ impl GatewayStore {
 
     pub fn save(&self, settings: &GatewaySettings) -> anyhow::Result<()> {
         let _guard = self.lock();
-        write_store(&self.path, settings, self.codex_only)
+        let res = write_store(&self.path, settings, self.codex_only);
+        if res.is_ok() && self.path == Self::default_path() {
+            crate::gateway::capture::set_enabled(settings.body_capture);
+            crate::gateway::otlp::configure(&settings.otlp);
+        }
+        res
     }
 
     /// 带锁的读-改-写：同一进程里对同一个文件的 `update` 依次进行，后台任务（检查模型、
@@ -1535,6 +1584,10 @@ impl GatewayStore {
         if settings != before || report.changed {
             write_store(&self.path, &settings, self.codex_only)?;
             forget_removed(&report);
+        }
+        if self.path == Self::default_path() {
+            crate::gateway::capture::set_enabled(settings.body_capture);
+            crate::gateway::otlp::configure(&settings.otlp);
         }
         Ok((settings, value))
     }
@@ -1709,7 +1762,7 @@ fn normalize_providers(settings: &mut GatewaySettings) -> bool {
 
 /// 读时只保留 Codex。写时拒绝新增其他客户端，把原文件中它们的数据逐项原样带回。
 /// 使用原始 JSON，旧版或未来版的字段不会出现在运行时，也不会因反序列化失败影响 Codex。
-fn isolate_clients(value: &mut Value, previous: Option<&Value>) -> anyhow::Result<()> {
+pub(crate) fn isolate_clients(value: &mut Value, previous: Option<&Value>) -> anyhow::Result<()> {
     let codex = ToolId::Codex.as_str();
     for key in ["bindings", "agentGroups", "imageModels"] {
         if let Some(map) = value.get_mut(key).and_then(Value::as_object_mut) {
@@ -1740,6 +1793,61 @@ fn isolate_clients(value: &mut Value, previous: Option<&Value>) -> anyhow::Resul
                 value[key] = Value::Array(list);
             }
         }
+    }
+    isolate_dynamic_routes(value, previous)
+}
+
+// 上游的通配规则也适用于 Codex。其他客户端专用的规则不交给编辑器或云同步，
+// 保存时按原有位置插回，保留不认识的条件和字段。
+fn isolate_dynamic_routes(value: &mut Value, previous: Option<&Value>) -> anyhow::Result<()> {
+    fn applies_to_codex(item: &Value) -> bool {
+        let Some(agents) = item.get("agents") else {
+            return true;
+        };
+        agents.as_array().is_some_and(|ids| {
+            ids.is_empty() || ids.iter().filter_map(Value::as_str).any(|id| {
+                let id = id.trim();
+                id == "*" || id.eq_ignore_ascii_case(ToolId::Codex.as_str())
+            })
+        })
+    }
+
+    if let Some(config) = value.get_mut("dynamicRouting").and_then(Value::as_object_mut) {
+        if let Some(rules) = config.get_mut("rules").and_then(Value::as_array_mut) {
+            if previous.is_some() {
+                anyhow::ensure!(rules.iter().all(applies_to_codex), "仅支持 Codex 动态路由");
+            }
+            rules.retain(applies_to_codex);
+        }
+        if config.get("intent").is_some_and(|intent| !applies_to_codex(intent)) {
+            anyhow::ensure!(previous.is_none(), "仅支持 Codex 意图分类");
+            config.remove("intent");
+        }
+    }
+    let Some(old) = previous.and_then(|raw| raw.get("dynamicRouting")) else {
+        return Ok(());
+    };
+    if let Some(rules) = old.get("rules").and_then(Value::as_array) {
+        for (index, rule) in rules.iter().enumerate() {
+            if !applies_to_codex(rule) {
+                let list = &mut value["dynamicRouting"]["rules"];
+                if list.is_null() {
+                    *list = Value::Array(Vec::new());
+                }
+                let list = list.as_array_mut().context("动态路由规则格式错误")?;
+                list.insert(index.min(list.len()), rule.clone());
+            }
+        }
+    }
+    // 文件中只有一个分类器槽位，不允许用新配置静默覆盖其他客户端的分类器。
+    if let Some(old_intent) = old.get("intent").filter(|item| !applies_to_codex(item)) {
+        let intent = &mut value["dynamicRouting"]["intent"];
+        if !intent.is_null() {
+            let mut config: super::dynamic_route::IntentRouterConfig = serde_json::from_value(intent.clone())?;
+            config.agents.clear();
+            anyhow::ensure!(config == Default::default(), "请先在原版中移除其他客户端的意图分类配置");
+        }
+        *intent = old_intent.clone();
     }
     Ok(())
 }
@@ -1993,6 +2101,44 @@ mod tests {
     }
 
     #[test]
+    fn lite_keeps_foreign_rules_in_place_and_protects_the_single_classifier() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = GatewayStore::codex_at(temp.path().join("gateway.json"));
+        let rule = |id: &str, agents: &[&str]| serde_json::json!({
+            "id": id, "name": id, "agents": agents,
+            "condition": {"type": "hasImages"}, "targetModel": "p/m"
+        });
+        let original = serde_json::json!({
+            "dynamicRouting": {
+                "enabled": true,
+                "rules": [
+                    rule("all", &[]), {"agents":["other"], "future":true},
+                    rule("wildcard", &["*"]), rule("scoped", &["codex"])
+                ],
+                "intent": {"agents": ["other"], "enabled": true, "future": "keep"}
+            }
+        });
+        fs::write(&store.path, serde_json::to_vec(&original).unwrap()).unwrap();
+        let mut settings = store.load().unwrap();
+        let routing = &mut settings.dynamic_routing;
+        assert_eq!(routing.rules.iter().map(|rule| rule.id.as_str()).collect::<Vec<_>>(),
+                   ["all", "wildcard", "scoped"]);
+        assert_eq!(routing.intent, Default::default());
+        routing.rules[2].target_model = "p/edited".into();
+        store.save(&settings).unwrap();
+        let disk: Value = serde_json::from_slice(&fs::read(&store.path).unwrap()).unwrap();
+        let config = &disk["dynamicRouting"];
+        assert_eq!(config["rules"][1], original["dynamicRouting"]["rules"][1]);
+        assert_eq!(config["intent"], original["dynamicRouting"]["intent"]);
+        assert_eq!(config["rules"][3]["targetModel"], "p/edited");
+        settings.dynamic_routing.intent.enabled = true;
+        assert!(store.save(&settings).is_err());
+        settings.dynamic_routing.intent.enabled = false;
+        settings.dynamic_routing.rules[0].agents = vec!["other".into()];
+        assert!(store.save(&settings).is_err());
+    }
+
+    #[test]
     fn legacy_global_image_model_moves_to_codex() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("gateway.json");
@@ -2006,6 +2152,18 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(!text.contains("\"imageModel\""), "旧字段不再写：{text}");
         assert!(text.contains("\"imageModels\""), "{text}");
+    }
+
+    #[test]
+    fn codex_image_switch_preserves_target_and_does_not_disable_other_agents() {
+        let mut settings = GatewaySettings::default();
+        settings.image_models.insert("codex".into(), "a/model".into());
+        settings.codex_image_disabled = true;
+        let mut saved: GatewaySettings = serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
+        assert_eq!(saved.image_model_for(&ToolId::Codex), "off");
+        assert_eq!(saved.image_model_for(&ToolId::Grok), "");
+        saved.codex_image_disabled = false;
+        assert_eq!(saved.image_model_for(&ToolId::Codex), "a/model");
     }
 
     #[test]
@@ -2258,7 +2416,13 @@ mod tests {
             "默认值不落键：{text}"
         );
         std::fs::write(&store.path, r#"{"subagentModelFollowRequest":true}"#).unwrap();
-        assert!(store.load().unwrap().subagent_model_follow_request);
+        assert!(!text.contains("subagentPreferParentProvider"));
+        let mut gateway = store.load().unwrap();
+        assert!(gateway.subagent_model_follow_request);
+        assert!(!gateway.subagent_prefer_parent_provider);
+        gateway.subagent_prefer_parent_provider = true;
+        store.save(&gateway).unwrap();
+        assert!(store.load().unwrap().subagent_prefer_parent_provider);
     }
 
     /// #3150：旧文件的组没有 imageInputModel，读成跟随默认；没设时不落键，设了能原样读回。

@@ -90,15 +90,15 @@ export function activeSettingsEntry(entries: SettingsNavEntry[], route: Route, s
   return entries.find((entry) => entry.route === route)?.key ?? null;
 }
 
-/** 「MCP 与 Skills」页顶部的胶囊。 */
+/** 「工具与提示词」页顶部的胶囊。 */
 export function CustomizeTabs({ route, activeTool, onNavigate }: { route: Route; activeTool: ToolId; onNavigate: (route: Route) => void }) {
   if (!customizeRoutes.includes(route)) return null;
   const items = customizeRoutes
     .map((routeId) => routes.find((candidate) => candidate.id === routeId))
     .filter((item): item is (typeof routes)[number] => Boolean(item) && (!item!.tools || pageVisibleForTool(item!, activeTool)));
-  const label = (routeId: Route) => (routeId === "context" ? "MCP" : "Skills");
+  const label = (routeId: Route) => (routeId === "context" ? "MCP" : routeId === "skills" ? "Skills" : t("提示词"));
   return (
-    <nav aria-label={t("MCP 与 Skills")} className="tp-tabs cx-pills" role="tablist">
+    <nav aria-label={t("工具与提示词")} className="tp-tabs cx-pills" role="tablist">
       {items.map((item) => (
         <button aria-selected={route === item.id} data-active={route === item.id} key={item.id} onClick={() => onNavigate(item.id)} role="tab" type="button">
           {label(item.id)}
@@ -253,14 +253,13 @@ export function AppSidebar({
     );
   }
 
-  // 主模式的入口：每项对应一条路由，match 里的路由都算选中（用量的两个页签、MCP 与 Skills 的两个胶囊）。
-  // 第一组是应用级页面，Codex 专属页面跟在下方。
+  // 主模式的用量、工具与提示词共用各自的二级导航。
   type SideEntry = { key: string; route: Route; label: string; icon: LucideIcon; match: Route[]; tour?: string };
   // 用量也记直连代理的请求，不算网关专属。
   const general: SideEntry[] = [
     { key: "home", route: "home", label: t("首页"), icon: House, match: ["home"] },
     { key: "hub", route: "hub", label: t("总览"), icon: LayoutDashboard, match: ["hub"] },
-    { key: "customize", route: "context", label: t("MCP 与 Skills"), icon: Network, match: customizeRoutes, tour: "management" },
+    { key: "customize", route: "context", label: t("工具与提示词"), icon: Network, match: customizeRoutes, tour: "management" },
     { key: "sessions", route: "sessions", label: t("会话"), icon: MessagesSquare, match: ["sessions"] },
     { key: "usage", route: "gatewayUsage", label: t("用量"), icon: BarChart3, match: ["gatewayUsage", "requestLog"] },
     // 本地服务（原「聚合网关」一整组）只占一个入口，页内两个页签（服务与接入、路由）。

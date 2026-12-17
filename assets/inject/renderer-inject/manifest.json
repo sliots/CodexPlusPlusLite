@@ -23,7 +23,7 @@
     {
       "name": "01-i18n-en.generated.js",
       "description": "注入页英文词典与模式表（由 assemble-inject-i18n.mjs 生成）",
-      "lines": 2254
+      "lines": 2261
     },
     {
       "name": "01-registry.js",
@@ -33,7 +33,7 @@
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射与持久化",
-      "lines": 2138
+      "lines": 2203
     },
     {
       "name": "20-menu.js",
@@ -78,12 +78,12 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页和导航",
-      "lines": 2723
+      "lines": 2872
     },
     {
       "name": "42-provider-editing.generated.js",
       "description": "生成文件：与管理器共用的供应商编辑纯函数（relay-profile-editing.ts，scripts/assemble-provider-editing.mjs 打包）",
-      "lines": 3826
+      "lines": 3837
     },
     {
       "name": "43-provider-page.js",
@@ -118,7 +118,7 @@
     {
       "name": "70-model-catalog.js",
       "description": "全局状态、模型目录、模型白名单与解锁",
-      "lines": 2095
+      "lines": 2143
     },
     {
       "name": "71-model-picker-groups.js",
@@ -128,7 +128,7 @@
     {
       "name": "80-session-share.js",
       "description": "会话运行时工具：提示条、会话删除与撤销、Markdown 导出",
-      "lines": 744
+      "lines": 955
     },
     {
       "name": "81-capacity-auto-retry.js",
@@ -173,7 +173,7 @@
     {
       "name": "91-extension-runtime.js",
       "description": "拓展运行时内核 codexPlus.extension：实例寿命、自动撤销、事件总线与 waterfall 中间件",
-      "lines": 1763
+      "lines": 1777
     },
     {
       "name": "91-extension-rpc.js",
@@ -183,7 +183,7 @@
     {
       "name": "92-extension-host.js",
       "description": "拓展宿主：把注册中心里的第三方项渲染成 DOM",
-      "lines": 589
+      "lines": 591
     },
     {
       "name": "92-extension-slots.js",
@@ -208,7 +208,7 @@
     {
       "name": "95-conversation-view.js",
       "description": "会话视图运行时、官方用量策略重写、扫描主循环",
-      "lines": 693
+      "lines": 707
     },
     {
       "name": "96-feature-lab.js",
@@ -233,7 +233,7 @@
     {
       "name": "96-daily-ui.js",
       "description": "新任务偏好、侧栏显示项目与消息书签",
-      "lines": 456
+      "lines": 866
     },
     {
       "name": "96-builtin-extensions.js",
@@ -258,7 +258,7 @@
     {
       "name": "98-scan-schedule.js",
       "description": "扫描相关性判定与调度，启动重试",
-      "lines": 203
+      "lines": 209
     },
     {
       "name": "99-startup.js",

@@ -34,6 +34,7 @@ export type ImageMcpStatus = {
   /** 本地服务池里可用的生图模型选项。 */
   imageOptions?: ImageOptionItem[];
   /** Codex 当前的生图模型配置。 */
+  inlineUrls?: boolean;
   agentModels?: Partial<Record<McpAgentId, string>>;
   /** 自动模式下当前优先使用的模型说明。 */
   autoChoice?: string;

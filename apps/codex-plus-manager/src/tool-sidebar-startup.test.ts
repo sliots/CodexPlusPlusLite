@@ -26,6 +26,7 @@ it("Lite 启动加载工具、设置并释放隐藏窗口，不请求广告或�
     refreshProviderSyncTargets: noOp,
     refreshPendingProviderImport: noOp,
     refreshPendingExtensionInstall: noOp,
+    refreshPendingResourceImport: noOp,
     releaseMainWindowWhenHidden: () => { events.push("release"); },
   };
   new Function(...Object.keys(dependencies), startup)(

@@ -26,6 +26,7 @@ pub mod activity;
 pub mod anthropic_inbound;
 pub mod apply;
 pub mod balance;
+pub mod capture;
 pub mod chatgpt_backend;
 pub mod codex_link;
 pub mod coding_plan;
@@ -35,11 +36,15 @@ pub mod credentials;
 pub mod diagnostics;
 pub mod disconnect_preview;
 pub mod drift;
+pub mod dynamic_route;
 pub mod images;
+#[cfg(any(windows, test))]
+pub(crate) mod native_images;
 pub mod key_pool;
 pub mod meta_sync;
 pub mod model_sync;
 pub mod opencode;
+pub mod otlp;
 pub mod own_models;
 pub mod pipeline;
 pub mod probe;
@@ -50,12 +55,14 @@ pub mod quota_value;
 pub mod redaction;
 pub mod reset_credits;
 pub mod restore;
+mod responses_files;
 pub mod route;
 pub mod server;
 pub mod speed;
 pub mod store;
 mod subagent_models;
 pub mod subscriptions;
+pub mod tool_compress;
 pub mod usage;
 
 /// OpenAI / Copilot 的 `/responses` 要求 `max_output_tokens >= 16`，

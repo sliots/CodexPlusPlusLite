@@ -4,7 +4,9 @@ use codex_plus_core::install::{
     companion_binary_path_from_exe, default_install_root_strategy,
     macos_companion_bundle_identifier_from_exe, shortcut_names,
 };
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
 
 #[test]
 fn windows_entrypoint_plan_has_one_gui_executable_and_shortcut() {

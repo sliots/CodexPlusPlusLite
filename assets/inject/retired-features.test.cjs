@@ -384,7 +384,8 @@ test("Lite clears old rail buttons, their tooltip and open page without touching
   for (const id of [extensions, tasks, peek, "native-plugins", "local-page"]) {
     nodes.set(id, { dataset: { railId: extensions }, remove: () => nodes.delete(id) });
   }
-  const mount = vm.runInNewContext(`${valid}\n${install}\ninstallCodexPlusRailNavigation`, {
+  const specs = source.match(/^  function codexPlusNavEntrySpecs\(\) \{[^]*?^  \}/m)[0];
+  const mount = vm.runInNewContext(`${valid}\n${specs}\n${install}\ninstallCodexPlusRailNavigation`, {
     document: {
       querySelector: () => rail,
       querySelectorAll: () => [],
