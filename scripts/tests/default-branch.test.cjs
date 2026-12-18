@@ -9,7 +9,7 @@ const read = (file) => readFileSync(join(directory, file), "utf8").replaceAll("\
 const builds = read("pr-build.yml");
 const cache = read("release-cache.yml");
 
-test("Lite 构建、打包与预热仅包含 Windows x64", () => {
+test("Lite 发版、Windows CI 与预热仅包含 Windows x64", () => {
   const release = read("release-assets.yml");
   for (const source of [builds, cache, release]) {
     assert.match(source, /runs-on: windows-latest/);
@@ -25,6 +25,15 @@ test("Lite 构建、打包与预热仅包含 Windows x64", () => {
   for (const file of ["default-branch", "release-lite"]) {
     assert.ok(builds.includes("/" + file + ".test.cjs"), "未运行 " + file);
   }
+});
+
+test("macOS ARM64 仅手动打包，检查 Lite 产物后交付 DMG 和校验清单", () => {
+  const source = read("macos-manual.yml");
+  assert.match(source, /^on:\n  workflow_dispatch:\n\npermissions:\n  contents: read$/m);
+  assert.match(source, /runs-on: macos-/);
+  assert.match(source, /cargo build --locked --release --target aarch64-apple-darwin/);
+  assert.match(source, /check-lite-build\.mjs[\s\S]+package-dmg\.sh[\s\S]+hdiutil verify[\s\S]+shasum -a 256[\s\S]+actions\/upload-artifact/);
+  assert.doesNotMatch(source, /gh release|contents: write|release-assets\.yml/);
 });
 
 test("手动打包和正式发版都在交付前检查 Windows Lite 二进制", () => {

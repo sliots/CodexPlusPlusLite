@@ -148,7 +148,9 @@ node --test apps/codex-plus-manager/src/lite.test.ts
 
 ## GitHub Actions
 
-普通分支推送和 PR 不触发 GitHub Actions。Lite 仅构建 **Windows x64**，同步上游时检查工作流，避免恢复普通提交触发器或 macOS 任务。
+普通分支推送和 PR 不触发 GitHub Actions。正式发版和缓存预热仅面向 **Windows x64**。同步上游时，保持 macOS 打包独立且仅可手动触发。
+
+- **macOS ARM64**　在 [macOS ARM64 DMG](https://github.com/sliots/CodexPlusPlusLite/actions/workflows/macos-manual.yml) 选择 Run workflow，使用 `codex/lite` 分支。完成后从 Artifacts 下载并解压，在解压目录运行 `shasum -a 256 -c SHA256SUMS.txt`。应用使用临时签名，未经 Apple 公证。此流程不发布 Release，也不更新 Scoop。
 
 - **发版和补包**　推送 `v*` 标签或手动运行 [Release assets](../.github/workflows/release-assets.yml) 时，先对目标标签运行完整 Windows CI，包括前端、注入脚本、工作流、类型检查和 Rust 测试。全部通过后才准备 Release、构建 EXE 和 ZIP、执行 Lite 检查并上传附件。测试失败时不会创建草稿或覆盖已有附件。
 - **临时打包**　手动运行 [Windows CI and manual build](../.github/workflows/pr-build.yml) 可测试并生成临时安装包，不发布 Release。此入口可按名称筛选 Rust 测试。

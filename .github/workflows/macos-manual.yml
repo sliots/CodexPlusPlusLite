@@ -1,0 +1,65 @@
+name: macOS ARM64 DMG
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      BINARY_DIR: target/aarch64-apple-darwin/release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Check version and build frontend
+        run: |
+          test "$(uname -m)" = arm64
+          version="$(node -p "require('./apps/codex-plus-manager/package.json').version")"
+          node scripts/release-meta.mjs check "v$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          npm --prefix apps/codex-plus-manager ci
+          node --test apps/codex-plus-manager/src/lite.test.ts
+          npm --prefix apps/codex-plus-manager run vite:build
+
+      - name: Build manager and launcher shim
+        run: |
+          cargo build --locked --release --target aarch64-apple-darwin -p codex-plus-manager --bins
+          node scripts/check-lite-build.mjs "$BINARY_DIR"
+
+      - name: Package and verify ad-hoc signed DMG
+        run: |
+          bash scripts/installer/macos/package-dmg.sh "$VERSION" arm64
+          cd dist/macos
+          for app in "stage/Codex++.app" "stage/Codex++ 管理工具.app"; do
+            plist="$app/Contents/Info.plist"
+            plutil -lint "$plist"
+            executable="$(plutil -extract CFBundleExecutable raw "$plist")"
+            test "$(lipo -archs "$app/Contents/MacOS/$executable")" = arm64
+            codesign --verify --deep --strict "$app"
+          done
+          dmg="CodexPlusPlus-${VERSION}-macos-arm64.dmg"
+          hdiutil verify "$dmg"
+          shasum -a 256 "$dmg" > SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CodexPlusPlus-Lite-${{ env.VERSION }}-macos-arm64
+          path: |
+            dist/macos/*.dmg
+            dist/macos/SHA256SUMS.txt
+          compression-level: 0
+          if-no-files-found: error
