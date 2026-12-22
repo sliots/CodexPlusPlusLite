@@ -166,7 +166,19 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             lightweight::install_ready_listener(app.handle());
-            build_main_window(app.handle(), MAIN_WINDOW_URL, !start_minimized)?;
+            // 先按隐藏创建主窗口，等前端加载完成（监听已注册）再显示：
+            // 直接可见地创建会先闪一帧未渲染的空白窗口（#3794）。等不到就绪时超时兜底显示。
+            build_main_window(app.handle(), MAIN_WINDOW_URL, false)?;
+            if !start_minimized {
+                let startup_app = app.handle().clone();
+                let ready_app = startup_app.clone();
+                tauri::async_runtime::spawn(async move {
+                    lightweight::main_window_wait_ready().await;
+                    let _ = startup_app.run_on_main_thread(move || {
+                        show_main_window(&ready_app);
+                    });
+                });
+            }
             install_tray(app)?;
             gateway_commands::set_app_handle(app.handle().clone());
             // Codex 钩子的分发条目里写的是程序绝对路径：程序换了位置（更新、换安装目录）后
@@ -259,7 +271,9 @@ pub fn run() {
             prompt_presets_commands::prompt_presets_request,
             request_inspect_commands::request_inspect_request,
             resource_import_commands::resource_import_request,
+            gateway_commands::gateway_request_policy_mode,
             gateway_commands::load_gateway,
+            gateway_commands::start_configured_helper,
             gateway_commands::save_gateway_binding,
             gateway_commands::preview_gateway_disconnect,
             gateway_commands::disable_gateway_binding,
@@ -271,6 +285,7 @@ pub fn run() {
             gateway_commands::reset_gateway_model_selections,
             gateway_commands::save_gateway_model_suffix,
             gateway_commands::save_gateway_responses_websocket,
+            gateway_commands::sync_codex_websocket_config,
             gateway_commands::save_gateway_redaction,
             gateway_commands::save_gateway_auto_group,
             gateway_commands::save_gateway_auto_group_settings,
@@ -282,10 +297,13 @@ pub fn run() {
             gateway_commands::load_gateway_port,
             gateway_commands::save_gateway_port,
             gateway_commands::save_gateway_subagent_model_policy,
+            gateway_commands::save_gateway_context_preset,
+            gateway_commands::save_gateway_subscription_reset_priority,
             gateway_commands::reset_gateway_key_health,
             gateway_commands::create_gateway_provider,
             gateway_commands::update_gateway_provider,
             gateway_commands::get_native_auth_state,
+            gateway_commands::repair_codex_login_metadata,
             gateway_commands::set_native_auth_account,
             gateway_commands::set_codex_login_identity,
             gateway_commands::add_gateway_provider_key,
@@ -448,6 +466,8 @@ pub fn run() {
             commands::set_watcher_start_codex_on_open,
             commands::load_relay_proxy,
             commands::load_relay_proxies,
+            commands::release_codex_model_catalog,
+            commands::ssh_provider_session,
             commands::set_relay_proxy,
             commands::load_relay_feature,
             commands::set_relay_feature,

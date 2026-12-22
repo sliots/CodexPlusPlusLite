@@ -1312,7 +1312,9 @@
 }
 
 .gw-mode-tabs {
-  width: max-content;
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 .gw-share-targets {
@@ -2539,6 +2541,21 @@ body.gw-sorting * {
   white-space: nowrap;
 }
 
+:is(.shell, .gw-portal) .gw-quota-window i:has(.quota-time-marker) {
+  overflow: visible;
+}
+
+.gw-quota-window i > .quota-time-marker {
+  position: absolute;
+  z-index: 1;
+  top: -3px;
+  width: 2px;
+  height: 10px;
+  border-radius: 1px;
+  background: hsl(var(--foreground) / 0.75);
+  transform: translateX(-50%);
+}
+
 :is(.shell, .gw-portal) .gw-quota-badge i,
 :is(.shell, .gw-portal) .gw-quota-window i {
   position: relative;
@@ -2558,6 +2575,38 @@ body.gw-sorting * {
   border-radius: inherit;
   background: var(--gw-quota-color);
   content: "";
+}
+
+.subscription-expiry {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.subscription-grace {
+  display: inline-block;
+  padding: 2px 7px;
+  background: #ffe79a;
+  color: #724700;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.subscription-tip {
+  position: fixed;
+  z-index: 10000;
+  max-width: min(320px, 90vw);
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: hsl(var(--foreground));
+  background: hsl(var(--background));
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 3px 12px #0002;
+  pointer-events: none;
 }
 
 :is(.shell, .gw-portal) .gw-quota-windows {
@@ -3453,6 +3502,19 @@ body:has(.gw-modal-backdrop) .app-select-menu-portal {
   white-space: nowrap;
 }
 
+.shell .gw-route-member-weight-editor {
+  gap: 6px;
+  font-size: 12px;
+}
+
+.shell .gw-route-member-weight-editor .gw-weight-input {
+  width: 58px;
+  height: 26px;
+  padding: 0 7px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .shell .gw-route-member-status {
   font-size: 12px;
   white-space: nowrap;
@@ -3482,9 +3544,13 @@ body:has(.gw-modal-backdrop) .app-select-menu-portal {
     --gw-route-member-columns: 22px 22px minmax(0, 1fr) auto;
   }
 
+  .shell .gw-route-member-row:has(> .gw-route-member-weight-editor) {
+    --gw-route-member-columns: 22px 22px minmax(0, 1fr) auto auto;
+  }
+
   .shell .gw-route-member-row > .gw-quota-badge,
   .shell .gw-route-member-row > .gw-route-member-speed,
-  .shell .gw-route-member-row > .gw-route-member-weight {
+  .shell .gw-route-member-row > span.gw-route-member-weight {
     display: none;
   }
 }
@@ -3837,6 +3903,11 @@ body:has(.gw-modal-backdrop) .app-select-menu-portal {
   width: 100%;
   color: var(--gw-warn);
   font-size: 11.5px;
+}
+
+.gw-portal .pf-body > .subscription-expiry {
+  display: flex;
+  padding: 12px 16px 0;
 }
 
 .gw-portal .pf-body > .gw-reset-row {

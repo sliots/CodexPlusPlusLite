@@ -203,6 +203,8 @@ enum RuntimeCommand {
 
 const SESSION_STOP_TIMEOUT: Duration = Duration::from_secs(15);
 const SESSION_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+/// Windows 默认线程栈仅 1 MiB，异步启动/协议代理状态机在深层嵌套下容易栈溢出；统一加大到 8 MiB。
+const RUNTIME_THREAD_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 struct EmbeddedSession {
     stop: Option<tokio::sync::oneshot::Sender<()>>,
@@ -240,8 +242,10 @@ impl EmbeddedSession {
         let (done, finished) = tokio::sync::oneshot::channel();
         let thread = std::thread::Builder::new()
             .name("codex-plus-session".into())
+            .stack_size(RUNTIME_THREAD_STACK_SIZE)
             .spawn(move || {
                 match tokio::runtime::Builder::new_current_thread()
+                    .thread_stack_size(RUNTIME_THREAD_STACK_SIZE)
                     .enable_all()
                     .build()
                 {
@@ -324,8 +328,10 @@ impl RuntimeWorker {
         let (ready, initialized) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("codex-plus-runtime".into())
+            .stack_size(RUNTIME_THREAD_STACK_SIZE)
             .spawn(move || {
                 let runtime = match tokio::runtime::Builder::new_current_thread()
+                    .thread_stack_size(RUNTIME_THREAD_STACK_SIZE)
                     .enable_all()
                     .build()
                 {
@@ -458,7 +464,7 @@ pub fn start_with_receipt(options: LaunchOptions) -> Result<LaunchReceipt> {
 
 /// 只恢复已有 Codex 的后台服务。调试端点不存在时不启动或重启官方应用。
 pub fn resume_if_running(options: LaunchOptions) -> Result<bool> {
-    if !codex_plus_core::cdp::endpoint_available_with_timeout(
+    if !codex_plus_core::cdp::wait_for_existing_app_target(
         options.debug_port,
         std::time::Duration::from_secs(3),
     ) {
@@ -1354,7 +1360,7 @@ impl LaunchHooks for LauncherHooks {
     ) -> anyhow::Result<codex_plus_core::launcher::CodexLaunch> {
         if self.attach_only {
             anyhow::ensure!(
-                codex_plus_core::cdp::endpoint_available_with_timeout(
+                codex_plus_core::cdp::wait_for_existing_app_target(
                     debug_port,
                     std::time::Duration::from_secs(3),
                 ),
@@ -1481,7 +1487,20 @@ impl LaunchHooks for LauncherHooks {
         launch: &codex_plus_core::launcher::CodexLaunch,
         debug_port: u16,
     ) -> anyhow::Result<()> {
-        let result = self.core.wait_for_codex_exit(launch, debug_port).await;
+        self.wait_for_codex_exit_outcome(launch, debug_port)
+            .await
+            .map(|_| ())
+    }
+
+    async fn wait_for_codex_exit_outcome(
+        &self,
+        launch: &codex_plus_core::launcher::CodexLaunch,
+        debug_port: u16,
+    ) -> anyhow::Result<codex_plus_core::launcher::CodexExitKind> {
+        let result = self
+            .core
+            .wait_for_codex_exit_outcome(launch, debug_port)
+            .await;
         if let Some(state) = &self.session_state {
             mark_session_closing(state);
         }
@@ -1942,6 +1961,15 @@ fn default_user_script_manager() -> UserScriptManager {
     // 目录算法统一在 core，管理器、本地代理、钩子分发共用同一份。
     codex_plus_core::user_scripts::default_user_script_manager()
 }
+
+#[cfg(test)]
+mod idle_bridge;
+
+#[cfg(test)]
+mod usage_history_bridge;
+
+#[cfg(all(test, target_os = "macos"))]
+mod isolated_injection;
 
 #[cfg(test)]
 mod tests {

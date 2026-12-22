@@ -61,6 +61,9 @@ fn resolve_proxy_choice_with(
         return ProxyChoice::Explicit { url: url.to_string(), no_proxy: relay_no_proxy(false) };
     }
     if let Some(url) = system_proxy(target_url) {
+        if crate::relay_proxy::is_direct_proxy(&url) {
+            return ProxyChoice::Direct;
+        }
         return ProxyChoice::Explicit { url, no_proxy: relay_no_proxy(true) };
     }
     ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
@@ -366,6 +369,14 @@ pub(crate) fn protocol_proxy_client_for_relay(
     user_agent: &str,
     relay: &crate::settings::RelayProfile,
 ) -> anyhow::Result<reqwest::Client> {
+    // Copilot 单次选模授权只发给签发它的站点，禁止随重定向交给别的服务。
+    if relay.custom_headers.iter().any(|h| h.key.eq_ignore_ascii_case("copilot-session-token")) {
+        return build_client_with_proxy_choice(user_agent, &resolve_relay_proxy_choice(relay)?, ClientOptions {
+            connect_timeout: crate::settings::configured_upstream_connect_timeout(),
+            redirect: Some(reqwest::redirect::Policy::none()),
+            ..ClientOptions::default()
+        });
+    }
     cached_relay_client(
         user_agent,
         resolve_relay_proxy_choice(relay)?,
@@ -382,7 +393,7 @@ fn resolve_relay_proxy_choice(relay: &crate::settings::RelayProfile) -> anyhow::
     let proxy = crate::relay_proxy::proxy_for_relay(relay);
     Ok(resolve_proxy_choice_with(proxy.as_deref(), relay_proxy_target_url(relay), |target_url| {
         match target_url {
-            Some(url) => crate::proxy::detect_system_proxy_for_relay_url(url),
+            Some(url) => crate::proxy::relay_proxy_for_url(url),
             None => crate::proxy::detect_system_proxy(),
         }
     }))
@@ -608,6 +619,14 @@ mod tests {
             });
             assert!(matches!(choice, ProxyChoice::Explicit { url, .. } if url == "http://127.0.0.1:7890"));
         }
+    }
+
+    #[test]
+    fn pac_direct_disables_environment_proxy_fallback() {
+        let choice = resolve_proxy_choice_with(None, Some("https://upstream.example"), |_| {
+            Some(crate::relay_proxy::DIRECT_PROXY.to_string())
+        });
+        assert_eq!(choice, ProxyChoice::Direct);
     }
 
     /// 供应商自己填了代理或设成直连时，不再去求系统代理。

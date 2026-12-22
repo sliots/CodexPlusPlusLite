@@ -51,7 +51,7 @@ const demoSettings = {
   codexAppProxyRequestStatus: true,
   codexAppPasteFix: false,
   codexAppSlashSkillsBar: true,
-  codexAppForceChineseLocale: false,
+  codexAppForceChineseLocale: "off",
   codexAppThreadIdBadge: false,
   codexAppConversationView: false,
   codexAppThreadScrollRestore: true,
@@ -655,7 +655,16 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "load_auto_takeover_state": return ok({ running: false, enabled: false, message: "演示模式" }) as T;
     case "load_ccs_providers": return ok({ providers: [] }) as T;
     case "load_local_sessions":
-    case "list_local_sessions": return ok({ dbPath: "演示模式", dbPaths: [], sessions: demoCodexSessions(), offset: 0, limit: 50, hasMore: false, totalCount: 4 }) as T;
+    case "list_local_sessions": {
+      const request = (args.request ?? {}) as { sourceGroupKey?: string; query?: string; archived?: boolean };
+      const sessions = demoCodexSessions().map((row, i) => {
+        const source = i < 3 ? "vscode" : "cli";
+        return { ...row, source, sourceGroupKey: JSON.stringify(["auto", source, null]) };
+      }).filter(row => request.archived !== true && (!request.query || row.title.includes(request.query)));
+      const sourceGroups = ["vscode", "cli"].map(source => ({ key: JSON.stringify(["auto", source, null]), kind: "auto", source, label: source, count: sessions.filter(row => row.source === source).length }));
+      const filtered = sessions.filter(row => !request.sourceGroupKey || row.sourceGroupKey === request.sourceGroupKey);
+      return ok({ dbPath: "演示模式", dbPaths: [], sessions: filtered, sourceGroups, sourceGroupKey: request.sourceGroupKey ?? null, sourceRulesRevision: "demo", query: request.query ?? "", archived: request.archived, offset: 0, limit: 50, hasMore: false, totalCount: filtered.length }) as T;
+    }
     case "load_relay_environment":
     case "check_relay_environment": return ok({ clashVergeTun: { enabled: false, configPath: null }, proxyEnvironment: { variables: [] }, codexEnvFile: { exists: false, path: "" } }) as T;
     // 中转站识别：演示供应商按地址返回 sub2api（倍率 + 钱包余额）或 new-api（分组倍率 + Key 额度），其余识别不出。

@@ -640,6 +640,8 @@ pub enum GroupSticky {
     Cache,
     /// 整个会话固定：会话里一直先试上次回答的成员，除非它答不了。
     Session,
+    /// 按原到期时间恢复未过期的会话，临时顶替不续期。仅显式启用时写入。
+    SessionPersistent,
     /// 不固定：每个请求按模式重新排。
     Off,
 }
@@ -695,7 +697,7 @@ impl GatewayGroup {
     }
 }
 
-/// 自动组上用户改过的设置。成员仍由供应商池生成，只保存自定义顺序。
+/// 自动组上用户改过的设置。成员仍由供应商池生成，只保存自定义顺序与权重。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoGroupSettings {
@@ -712,6 +714,9 @@ pub struct AutoGroupSettings {
     pub pick: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub member_order: Vec<String>,
+    /// 各成员（键为供应商 id）的自定义权重；未记录或为 1 时使用默认权重 1。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub member_weights: BTreeMap<String, u32>,
     /// 不认识的字段原样保留。
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -769,7 +774,7 @@ impl DefaultModelSelection {
     }
 }
 
-/// 两个记忆阶段各自保存选择类型。供应商短名可被复用，删除后保留失效记录。
+/// 记忆阶段和 Claude 本机分类器各自保存选择类型。供应商短名可被复用，删除后保留失效记录。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum MemoryTarget {
@@ -790,6 +795,9 @@ pub enum MemoryTarget {
 pub struct AgentBinding {
     #[serde(default)]
     pub enabled: bool,
+    /// 自动模型只在官方订阅之间优先使用 5h 最早重置的账号。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub subscription_reset_priority: bool,
     /// 主模型：写进 Agent 配置的默认模型，也是未知模型的改写目标。
     /// 为空时用池里第一个供应商的默认模型。
     #[serde(default)]
@@ -865,6 +873,7 @@ impl Default for AgentBinding {
     fn default() -> Self {
         Self {
             enabled: false,
+            subscription_reset_priority: false,
             model: String::new(),
             default_model_selection: None,
             model_selections: Vec::new(),
@@ -1538,6 +1547,16 @@ impl GatewayStore {
         Ok(settings)
     }
 
+    /// 只修改 Codex 的自动组排序偏好，不改变接入状态或共享池的持久顺序。
+    pub fn set_subscription_reset_priority(&self, enabled: bool) -> anyhow::Result<()> {
+        self.update(|gateway| {
+            let codex = gateway.bindings.entry(ToolId::Codex.as_str().to_string()).or_default();
+            codex.subscription_reset_priority = enabled;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
     pub fn save(&self, settings: &GatewaySettings) -> anyhow::Result<()> {
         let _guard = self.lock();
         let res = write_store(&self.path, settings, self.codex_only);
@@ -1894,6 +1913,8 @@ fn write_store(path: &Path, settings: &GatewaySettings, codex_only: bool) -> any
     if !existed {
         set_private(path)?;
     }
+    // 只维护已经启用过的绑定库，写配置成功后再清除失效成员。清理错误不能阻断设置保存。
+    super::route::sticky_store::prune(path, &settings);
     Ok(())
 }
 
@@ -2003,14 +2024,14 @@ where
 }
 
 #[cfg(unix)]
-fn set_private(path: &Path) -> anyhow::Result<()> {
+pub(super) fn set_private(path: &Path) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))
         .with_context(|| format!("无法设置权限 {}", path.display()))
 }
 
 #[cfg(not(unix))]
-fn set_private(_path: &Path) -> anyhow::Result<()> {
+pub(super) fn set_private(_path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
@@ -2231,6 +2252,30 @@ mod tests {
         let loaded = store.load().unwrap();
         assert_eq!(loaded.bindings, settings.bindings);
         assert!(loaded.any_enabled());
+    }
+
+    #[test]
+    fn subscription_reset_priority_round_trips_only_on_codex_binding() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = GatewayStore::at(temp.path().join("gateway.json"));
+        let mut settings = GatewaySettings::default();
+        let codex = settings.bindings.entry("codex".into()).or_default();
+        codex.model = "reset-model".into();
+        codex.pool_exclude.push("excluded".into());
+        settings.bindings.entry("claude".into()).or_default().enabled = true;
+        store.save(&settings).unwrap();
+        assert!(!store.load().unwrap().bindings["codex"].subscription_reset_priority);
+        for enabled in [true, false] {
+            store.set_subscription_reset_priority(enabled).unwrap();
+            let loaded = store.load().unwrap();
+            settings.bindings.get_mut("codex").unwrap().subscription_reset_priority = enabled;
+            assert_eq!(loaded.bindings, settings.bindings);
+            let payload = serde_json::to_value(&loaded).unwrap();
+            assert_eq!(
+                payload.pointer("/bindings/codex/subscriptionResetPriority").and_then(Value::as_bool),
+                enabled.then_some(true),
+            );
+        }
     }
 
     #[test]

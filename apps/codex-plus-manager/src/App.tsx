@@ -3,7 +3,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Languages, Moon, Rocket, Sun, AppWindow } from "lucide-react";
 import { keepUserScriptRuntime, managerExtensionPages, managerPageOverrideConflicts, managerPageOverrides, type ManagerExtensionPage } from "./extension-manager-pages";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from "react";
 import { Badge as UiBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { mergeRotatedAuthContents, rebaseSettingsEdits } from "./settings-rebase";
@@ -42,8 +42,8 @@ import {
   type ProviderSyncStreamProgress,
 } from "./provider-sync-flow";
 import { preferredProviderSyncTarget } from "./provider-sync-target";
-import { resolveLaunchStatus, launchCompletionNotice } from "./launch-status";
-import { subscribeLanguage, getLanguage, t, tf, toggleLanguage } from "@/i18n";
+import { resolveLaunchStatus, launchCompletionNotice, classifyCodexExitNotice } from "./launch-status";
+import { subscribeLanguage, getLanguage, t, tf, setLanguage } from "@/i18n";
 import { relayProfileSwitchValidation, isAggregateRelayProfile, activeRelayProfile, configureRelayProfileEditing, createRelayProfile, syncLegacyRelayFields } from "./relay-profile-editing";
 import { webSearchSettingsIssue } from "./web-search-settings";
 import {
@@ -453,6 +453,7 @@ export function App() {
     helperPort: "57321",
   });
   const prevLaunchStatusRef = useRef<string | null>(null);
+  const handledTerminalLaunchRef = useRef<string | null>(null);
   const overviewRequestSequence = useRef(0);
   const launchPendingRef = useRef(false);
   const [launchPending, setLaunchPending] = useState(false);
@@ -544,7 +545,7 @@ export function App() {
     void invoke("write_diagnostic_event", { event, detail }).catch(() => {});
   };
 
-  // 把管理器的语言选择（zh / en）静默同步进 settings.json，供 Codex 注入页实时跟随。
+  // 把管理器的语言选择（zh / zh-TW / en）静默同步进 settings.json，供 Codex 注入页实时跟随。
   const syncedUiLanguageRef = useRef<string | null>(null);
   useEffect(() => {
     if (!settings?.settings) return;
@@ -592,13 +593,26 @@ export function App() {
     const requestSequence = ++overviewRequestSequence.current;
     const result = await run(() => call<OverviewResult>("load_overview"));
     if (result && requestSequence === overviewRequestSequence.current) {
-      // 崩溃检测：进程从运行状态变为停止/失败 → 弹出通知
+      // 崩溃检测：进程从运行状态变为停止/失败时区分自动更新交接、用户停止与真正崩溃（#3823）。
       const prev = prevLaunchStatusRef.current;
       const current = result.latest_launch?.status;
       // 用户在侧栏点了「停止」不算意外停止。
       const stoppedByUser = result.latest_launch?.phase === "user_stopped";
-      if (prev && prev === "running" && current && !stoppedByUser && (current === "stopped" || current === "failed" || current === "crashed")) {
+      const exitNotice = classifyCodexExitNotice(
+        prev,
+        result.latest_launch,
+        result.runtime_health,
+        handledTerminalLaunchRef.current,
+      );
+      handledTerminalLaunchRef.current = exitNotice.nextHandledTerminalKey;
+      if (!stoppedByUser && exitNotice.kind === "unexpected_stop" && current) {
         showNotice(t("Codex 意外停止"), tf("进程状态：{0}。是否要重新启动？", [current]), "failed");
+      } else if (!stoppedByUser && exitNotice.kind === "updated_handover") {
+        showNotice(
+          t("Codex 已更新"),
+          t("检测到 Codex 已更新并切换到新进程，请重启 Codex 以恢复 Codex++ 增强接入。"),
+          "accepted",
+        );
       }
       prevLaunchStatusRef.current = current ?? null;
       setOverview(result);
@@ -2302,10 +2316,10 @@ export function App() {
   usePolling(() => refreshSessionIndexRepairReport(() => routeRef.current === "sessions"), 15_000, { enabled: route === "sessions" });
 
   useEffect(() => {
-    if (getLanguage() === "en") {
+    if (getLanguage() !== "zh") {
       void invoke("update_tray_labels", {
-        showLabel: "Show window",
-        quitLabel: "Quit",
+        showLabel: t("显示主窗口"),
+        quitLabel: t("退出程序"),
         windowTitle: "Codex++",
       });
     }
@@ -3032,7 +3046,10 @@ export function App() {
       run: () => void (codexAppRunning ? actions.restart() : actions.launch()),
     },
     { id: "action:theme", group: t("操作"), label: theme === "dark" ? t("切换到浅色") : t("切换到深色"), keywords: "theme", icon: theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />, run: actions.toggleTheme },
-    { id: "action:language", group: t("操作"), label: getLanguage() === "en" ? t("切换到中文") : t("切换到英文"), keywords: "language", icon: <Languages className="h-4 w-4" />, run: () => void toggleLanguage() },
+    // 界面语言切到明确目标，不再二元互切：三个语言各一条动作。
+    { id: "action:language:zh", group: t("操作"), label: t("切换到简体中文"), keywords: "language 中文 chinese", icon: <Languages className="h-4 w-4" />, run: () => void setLanguage("zh") },
+    { id: "action:language:zh-tw", group: t("操作"), label: t("切换到繁体中文"), keywords: "language 中文 chinese traditional", icon: <Languages className="h-4 w-4" />, run: () => void setLanguage("zh-TW") },
+    { id: "action:language:en", group: t("操作"), label: t("切换到英文"), keywords: "language english", icon: <Languages className="h-4 w-4" />, run: () => void setLanguage("en") },
   );
 
   // 标题：Agent 自己的页面用 Agent 名字（页面在下面的胶囊里），设置模式用分类名，其余用页面名。

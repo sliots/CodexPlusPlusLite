@@ -9,7 +9,7 @@ use crate::gateway::pipeline::{GatewayRequest, GatewayUpstream};
 use crate::gateway::route;
 use crate::gateway::store::{GatewaySettings, GatewayStore, token_matches};
 use crate::launcher::{
-    ProxyOpener, ProxyRequestLog, decode_protocol_proxy_request_body,
+    proxy_memory, ProxyOpener, ProxyRequestLog, decode_protocol_proxy_request_body_owned,
     handle_protocol_proxy_connection, header_value_from_headers, log_helper_response,
     write_http_response,
 };
@@ -18,7 +18,6 @@ use crate::settings::SettingsStore;
 use crate::tools::ToolId;
 
 const JSON: &str = "application/json; charset=utf-8";
-
 /// 只接收 Codex 的网关路径，去掉可选的 `/v1` 前缀。
 pub fn split_gateway_path(path: &str) -> Option<(ToolId, String)> {
     let rest = path.strip_prefix("/gw/")?;
@@ -90,15 +89,19 @@ async fn write_files_response(
 }
 
 /// `/gw/*` 的总入口，由 helper 连接处理函数调用。
+///
+/// 正文按值传入：helper 把已经收完的缓冲整份移交进来，解码时直接变成 String，
+/// 不再在整个流式响应期间另外保留一份原文（#3362）。
 pub(crate) async fn handle(
     stream: &mut tokio::net::TcpStream,
     method: &str,
     path: &str,
     headers: &str,
-    body: &[u8],
+    body: impl Into<Vec<u8>>,
     read_ahead: Vec<u8>,
     remote_addr_text: Option<String>,
 ) -> anyhow::Result<()> {
+    let body: Vec<u8> = body.into();
     let path = path.split('?').next().unwrap_or(path);
     let Some((agent, tail)) = split_gateway_path(path) else {
         return write_error(stream, 404, "未知的本地服务路径").await;
@@ -151,7 +154,7 @@ pub(crate) async fn handle(
             .await
         }
         ("POST", "/files") => {
-            let result = super::responses_files::upload(&gateway, headers, body).await;
+            let result = super::responses_files::upload(&gateway, headers, &body).await;
             write_files_response(stream, result).await
         }
         ("DELETE", file) if file.starts_with("/files/") => {
@@ -160,11 +163,14 @@ pub(crate) async fn handle(
             write_files_response(stream, result).await
         }
         ("POST", "/responses" | "/responses/compact") => {
-            let request_body = match decode_protocol_proxy_request_body(
+            let request_body = match decode_protocol_proxy_request_body_owned(
                 body,
                 header_value_from_headers(headers, "content-encoding").as_deref(),
             ) {
                 Ok(body) => body,
+                Err(error) if error.is::<proxy_memory::MemoryPressure>() => {
+                    return proxy_memory::write_pressure_response(stream).await;
+                }
                 Err(error) => return write_error(stream, 400, &error.to_string()).await,
             };
             let user_agent = header_value_from_headers(headers, "user-agent");
@@ -202,7 +208,7 @@ pub(crate) async fn handle(
                 &agent,
                 ImageRequest {
                     edits: tail == "/images/edits",
-                    body,
+                    body: &body,
                     content_type: &content_type,
                     user_agent: user_agent.as_deref(),
                 },
@@ -479,6 +485,15 @@ pub(crate) async fn open_responses_for_agent(
     // 起名模型：Codex 给会话起名的请求改发到绑定指定的模型，不落到订阅额度上。
     // 记忆托管请求（cpx-memory/extract / cpx-memory/consolidation，#3718）由路由层按阶段严格解析，
     // 不参与起名改写、子代理继承或已退役模型拦截。
+    // 非 ASCII 供应商/模型组在 Codex 传输层使用纯 ASCII 路由别名（#3830），入站先还原为逻辑模型名，
+    // 使子代理继承、停用/退役拦截、动态路由、普通/预热/压缩转发与请求日志都看到一致的逻辑身份。
+    if *agent == ToolId::Codex
+        && let Some(binding) = gateway.active_binding(agent)
+        && let Some(raw_model) = request.get("model").and_then(Value::as_str)
+        && let Some(logical) = route::codex_alias_target(&gateway, binding, raw_model)
+    {
+        request["model"] = Value::String(logical);
+    }
     let requested_model = request.get("model").and_then(Value::as_str).unwrap_or("");
     let is_memory_request = crate::aggregate_catalog::is_aggregate_memory_model(requested_model);
     let title_model = if is_memory_request {
@@ -653,16 +668,31 @@ pub(crate) async fn open_responses_for_agent(
             response.request_trace = Some(merged);
             Ok((response, slot))
         }
-        GatewayUpstream::Cooling(wait) => Ok((cooling_response(wait, trace), None)),
+        GatewayUpstream::Cooling(wait) => {
+            if crate::responses_websocket::active()
+                && crate::responses_websocket::pinned_key().is_some()
+            {
+                return Err(crate::responses_websocket::ContinuationLost(
+                    "WS 续接的原供应商或 Key 正在冷却（额度耗尽或限流）；请使用完整上下文开始新响应",
+                )
+                .into());
+            }
+            Ok((cooling_response(wait, trace), None))
+        }
         GatewayUpstream::Native(_) => anyhow::bail!("Responses 客户端不会走 Anthropic 原样转发"),
     }
 }
 
-fn cooling_message(wait: std::time::Duration) -> String {
-    format!(
-        "本地服务的所有上游 Key 都在冷却或熔断中，约 {} 秒后恢复",
-        wait.as_secs().max(1)
-    )
+fn cooling_message(wait: std::time::Duration, trace: &crate::request_log::RequestTrace) -> String {
+    let target = if super::route::is_codex_review(&trace.model) {
+        "自动审批通道"
+    } else {
+        "当前模型"
+    };
+    // 只返回目标模型，不暴露账号名、凭据、供应商内网地址。
+    let model: String = trace.upstream_model.chars().filter(|c| !c.is_control()).take(96).collect();
+    let label = if model.is_empty() { String::new() } else { format!("「{model}」") };
+    format!("{target}{label}的可用凭据正在冷却，约 {} 秒后恢复", wait.as_secs().max(1))
 }
 
 /// 本地回的 429：带上候选循环的 trace，请求日志才看得出本来要发给哪家、哪个模型（#3229）。
@@ -681,7 +711,7 @@ fn cooling_response(
         upstream_reasoning_included: false,
         buffered_body: Some(
             serde_json::to_vec(&json!({
-                "error": { "type": "rate_limit_error", "code": "gateway_keys_cooling", "message": cooling_message(wait) }
+                "error": { "type": "rate_limit_error", "code": "gateway_keys_cooling", "message": cooling_message(wait, &trace) }
             }))
             .unwrap_or_default(),
         ),
@@ -703,7 +733,7 @@ async fn handle_models(
     let body = json!({
         "object": "list",
         "data": models.iter().map(|model| json!({
-            "id": model,
+            "id": route::codex_transport_model(model),
             "object": "model",
             "created": 0,
             "owned_by": "codex-plus"

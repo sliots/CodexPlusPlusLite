@@ -9,6 +9,7 @@ fn main() {
             | "--codex-plus-cu-mcp" | "--codex-plus-browser-mcp" | "--codex-plus-cu-cli"
             | "--codex-plus-image-mcp" | "--codex-plus-dsh-mcp"
             | "--codex-plus-extension-mcp" | "--codex-plus-plugin-mcp"
+            | "--codex-plus-skydive-route-watchdog"
             | "--codex-plus-multi-worker" | "--apply-codex-plus-update" | "--show-update")
             || arg.starts_with("dreamskin://")
             || arg.split(['?', '#']).next().is_some_and(|url| {

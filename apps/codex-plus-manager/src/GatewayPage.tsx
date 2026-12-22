@@ -15,11 +15,10 @@ import { GatewayExtrasPanel } from "./GatewayExtrasPanel";
 import { t, tf } from "./i18n";
 import {
   glanceAgents,
+  codexWebsocketPresentation,
   appendGroupMembers,
   batchMemberRows,
-  bindingFromDraft,
   canReorderGroupMembers,
-  draftFromBinding,
   orderGroupMembers,
   type BatchMemberRow,
   formatElapsed,
@@ -120,7 +119,7 @@ export function GatewayPage({
   const refresh = async () => {
     setRefreshing(true);
     try {
-      const result = await refreshGateway();
+      const result = await refreshGateway(true);
       if (result.status !== "ok") await notify(t("读取失败"), result.message, "failed");
       else await notify(t("已刷新"), result.message, "ok");
     } catch (error) {
@@ -158,10 +157,7 @@ export function GatewayPage({
   ) : null;
 
   const startLocalService = () => {
-    const target = payload?.agents.find((agent) => agent.enabled);
-    if (!target) return;
-    const binding = payload?.gateway.bindings[target.agent] ?? bindingFromDraft(draftFromBinding(undefined), undefined);
-    void run("start-helper", "save_gateway_binding", { agent: target.agent, binding, reconnect: true }, t("启动本地服务"));
+    void run("start-helper", "start_configured_helper", {}, t("启动本地服务"));
   };
 
   return (
@@ -189,7 +185,7 @@ export function GatewayPage({
         {tab === "agents" && !loadFailed ? (
           <>
             <AgentsView busy={busy} codexRun={codexRun} notify={notify} onManage={(agent) => (onManageProviders ? onManageProviders(agent) : onTabChange("agents"))} onOpenCodexProviderSettings={onOpenCodexProviderSettings} payload={payload} run={run} />
-            <GatewayView busy={busy} extraSettings={extraSettings} notify={notify} payload={payload} run={run} />
+            <GatewayView busy={busy} extraSettings={extraSettings} notify={notify} onOpenCodexProviderSettings={onOpenCodexProviderSettings} payload={payload} run={run} />
             {payload ? extraSections : null}
           </>
         ) : null}
@@ -197,7 +193,7 @@ export function GatewayPage({
         {tab === "usage" ? <UsageView busy={busy} notify={notify} payload={payload} run={run} /> : null}
         {tab === "gateway" && !loadFailed ? (
           <>
-            <GatewayView busy={busy} defaultAdvancedOpen extraSettings={extraSettings} notify={notify} payload={payload} run={run} />
+            <GatewayView busy={busy} defaultAdvancedOpen extraSettings={extraSettings} notify={notify} onOpenCodexProviderSettings={onOpenCodexProviderSettings} payload={payload} run={run} />
             {payload ? extraSections : null}
           </>
         ) : null}
@@ -211,8 +207,9 @@ export function GatewayPage({
 
 /** 卡片上路由方式的选项（顺序与组编辑器一致）。 */
 const MODE_OPTIONS: GroupMode[] = ["inOrder", "rotate", "weighted", "usage", "fast", "manual"];
-const STICKY_OPTIONS: GroupSticky[] = ["cache", "session", "off"];
+const STICKY_OPTIONS: GroupSticky[] = ["cache", "session", "sessionPersistent", "off"];
 type GroupSettingsPatch = Partial<Pick<GatewayGroupEntry, "mode" | "sticky" | "hideMembers" | "pick">>;
+type AutoGroupSettingsPatch = GroupSettingsPatch & { memberWeights?: Record<string, number> };
 
 /** 路由页：你建的组、动态路由规则和自动组。 */
 function RoutingView({ payload, busy, run, view, notify, onManageProviders }: { payload: GatewayPayload | null; busy: string | null; run: Run; view: "settings" | "dynamic" | "requests"; notify: Notify; onManageProviders?: () => void }) {
@@ -290,12 +287,11 @@ function RoutingSettings({ payload, busy, run, onManageProviders }: { payload: G
       agent,
     }, t("保存组"), true);
   };
-  const saveAuto = (group: AutoGroupEntry, patch: GroupSettingsPatch) => {
-    void run(`auto:${group.id}`, "save_gateway_auto_group_settings", {
+  const saveAuto = (group: AutoGroupEntry, patch: AutoGroupSettingsPatch) =>
+    run(`auto:${group.id}`, "save_gateway_auto_group_settings", {
       model: group.name,
       settings: patch,
     }, t("保存自动组"), true);
-  };
   const remove = async (group: GatewayGroupEntry) => {
     const ok = await appConfirm(tf("删除组「{0}」？引用它的其它组会去掉这个成员。", [group.name]), { title: t("删除组"), confirmText: t("删除"), danger: true });
     if (ok) await run(`group:${group.id}`, "delete_gateway_group", { id: group.id, agent }, t("删除组"));
@@ -394,10 +390,11 @@ function RoutingSettings({ payload, busy, run, onManageProviders }: { payload: G
             busy={busy}
             group={group}
             key={group.id}
-            onChange={(patch) => saveAuto(group, patch)}
+            onChange={(patch) => void saveAuto(group, patch)}
             onReorder={(models) => run(`auto:${group.id}`, "reorder_gateway_auto_group_members", { model: group.name, models }, t("调整顺序"), true)}
-            onToggleEnabled={() => void run(`auto:${group.id}`, "set_gateway_auto_group_enabled", { model: group.name, enabled: group.hidden }, t("保存自动组"), true)}
             onReset={group.customized ? () => void run(`auto:${group.id}`, "save_gateway_auto_group", { model: group.name, settings: {} }, t("恢复默认"), true) : undefined}
+            onToggleEnabled={() => void run(`auto:${group.id}`, "set_gateway_auto_group_enabled", { model: group.name, enabled: group.hidden }, t("保存自动组"), true)}
+            onWeightChange={(model, weight) => saveAuto(group, { memberWeights: { [model]: weight } })}
             views={views}
           />
         ))
@@ -484,6 +481,7 @@ type GroupCardProps = {
   onReorder: (models: string[]) => Promise<boolean>;
   onToggleEnabled: () => void;
   onReset?: () => void;
+  onWeightChange?: (model: string, weight: number) => Promise<boolean>;
 };
 
 const routeMemberCollision: CollisionDetection = (args) =>
@@ -502,6 +500,7 @@ const GroupCard = memo(function GroupCard({
   onReorder,
   onToggleEnabled,
   onReset,
+  onWeightChange,
 }: GroupCardProps) {
   const [sorting, setSorting] = useState(false);
   const [pendingOrder, setPendingOrder] = useState<string[] | null>(null);
@@ -541,6 +540,7 @@ const GroupCard = memo(function GroupCard({
           member={member}
           mode={group.mode}
           onPick={() => onChange({ pick: member.model })}
+          onWeightChange={onWeightChange ? (weight) => onWeightChange(member.model, weight) : undefined}
           picked={picked === member.model}
           sortable={sortable}
           unavailable={unavailable[member.model.trim()]}
@@ -620,6 +620,7 @@ function RouteMember({
   unavailable,
   disabled,
   onPick,
+  onWeightChange,
 }: {
   id: string;
   member: GroupMember;
@@ -633,7 +634,27 @@ function RouteMember({
   unavailable?: string;
   disabled: boolean;
   onPick: () => void;
+  onWeightChange?: (weight: number) => Promise<boolean>;
 }) {
+  const [weightText, setWeightText] = useState<string | null>(null);
+  const [pendingWeight, setPendingWeight] = useState<number | null>(null);
+  const cancelWeightRef = useRef(false);
+  useEffect(() => {
+    if (mode !== "weighted") setWeightText(null);
+  }, [mode]);
+  const commitWeight = async (raw: string | null) => {
+    setWeightText(null);
+    if (raw === null || !onWeightChange) return;
+    const parsed = parseWeight(raw);
+    const next = parsed === null ? null : Math.min(parsed, 0xffff_ffff);
+    if (next === null || next === member.weight) return;
+    setPendingWeight(next);
+    try {
+      await onWeightChange(next);
+    } finally {
+      setPendingWeight(null);
+    }
+  };
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id,
     disabled: !sortable || disabled,
@@ -663,7 +684,42 @@ function RouteMember({
         <strong>{name}</strong>
         <small>{target ? prettyModelName(target.model) : view.group ? view.sub : member.model}</small>
       </span>
-      {mode === "weighted" ? <span className="gw-route-member-weight">{tf("权重 {0}", [member.weight])}</span> : null}
+      {mode === "weighted" ? (
+        onWeightChange ? (
+          <label className="gw-inline-field gw-route-member-weight gw-route-member-weight-editor">
+            <span>{t("权重")}</span>
+            <input
+              className="gw-inline-input gw-weight-input"
+              disabled={disabled || pendingWeight !== null || Boolean(unavailable)}
+              min={1}
+              onBlur={() => {
+                if (cancelWeightRef.current) {
+                  cancelWeightRef.current = false;
+                  setWeightText(null);
+                  return;
+                }
+                void commitWeight(weightText);
+              }}
+              onChange={(event) => setWeightText(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  cancelWeightRef.current = true;
+                  setWeightText(null);
+                  event.currentTarget.blur();
+                }
+              }}
+              type="number"
+              value={weightText ?? String(pendingWeight ?? member.weight)}
+            />
+          </label>
+        ) : (
+          <span className="gw-route-member-weight">{tf("权重 {0}", [member.weight])}</span>
+        )
+      ) : null}
       {unavailable ? (
         <span className="gw-route-member-status" data-state="unavailable" title={t("这个成员留在组里，但不参与调用；供应商恢复后自动可用")}>
           <XCircle aria-hidden="true" className="h-3.5 w-3.5" />
@@ -919,7 +975,6 @@ function GroupEditor({
     { value: "fast", label: t("速度优先") },
     { value: "manual", label: t("手动") },
   ];
-  const stickies: GroupSticky[] = ["cache", "session", "off"];
   const patternText = pattern.trim();
   const patternHits = isPattern(patternText) ? patternMatches(payload, patternText) : [];
   const addPattern = () => {
@@ -970,7 +1025,7 @@ function GroupEditor({
           <div className="gw-field">
             <span>{t("会话固定")}</span>
             <div aria-label={t("会话固定")} className="gw-tabs gw-mode-tabs" role="radiogroup">
-              {stickies.map((item) => (
+              {STICKY_OPTIONS.map((item) => (
                 <button aria-checked={sticky === item} data-active={sticky === item} key={item} onClick={() => setSticky(item)} role="radio" type="button">
                   {t(groupStickyLabel(item))}
                 </button>
@@ -1235,6 +1290,7 @@ function GatewayView({
   run,
   notify,
   extraSettings,
+  onOpenCodexProviderSettings,
   defaultAdvancedOpen = false,
 }: {
   payload: GatewayPayload | null;
@@ -1242,6 +1298,7 @@ function GatewayView({
   run: Run;
   notify: Notify;
   extraSettings?: ReactNode;
+  onOpenCodexProviderSettings?: (addDirectProvider?: boolean) => void;
   defaultAdvancedOpen?: boolean;
 }) {
   // 刚复制的那一行，图标短暂换成对勾。
@@ -1265,7 +1322,11 @@ function GatewayView({
   const restoreOnExit = payload.gateway.restoreOnExit;
   const modelSuffix = payload.gateway.modelSuffix !== false;
   const responsesWebsocket = payload.gateway.responsesWebsocket === true;
-  const websocketHint = t("Codex 与 Codex++ 之间改用 WebSocket 长连接，延迟更低。只建议上游是 ChatGPT 官方账号或 OpenAI API 时打开；第三方中转常不保留连接内的上下文，会导致工具调用后丢上下文。关着时走 HTTP，与 2.6 一致。新连接生效。");
+  const websocketPresentation = codexWebsocketPresentation(
+    responsesWebsocket,
+    payload.codexWebsocketStatus,
+    payload.relayProfilesEnabled,
+  );
   const subagentFollow = payload.gateway.subagentModelFollowRequest === true;
   const redaction = payload.gateway.redaction ?? { enabled: false, builtinPatterns: true, rules: [] };
   const redactionEnabled = redaction.enabled === true;
@@ -1381,7 +1442,8 @@ function GatewayView({
         <details className="cx-set-disclosure" open={defaultAdvancedOpen || undefined}>
           <summary>
             {t("连接与接入地址")}
-            <span className="cx-set-summary-hint">{t("模型后缀 · WebSocket · 超时 · Codex 地址")}</span>
+            {websocketPresentation.summaryAlert ? <CxBadge tone="warn">{t("WebSocket 未生效")}</CxBadge> : null}
+            <span className="cx-set-summary-hint">{t("模型后缀 · WebSocket · 超时 · 接入地址")}</span>
           </summary>
           <CxRow detail={suffixHint} title={t("模型名后带供应商")}>
             <Switch
@@ -1391,7 +1453,32 @@ function GatewayView({
               onToggle={() => void run("model-suffix", "save_gateway_model_suffix", { enabled: !modelSuffix }, t("保存本地服务选项"), true)}
             />
           </CxRow>
-          <CxRow detail={websocketHint} title={t("Codex 用 WebSocket 连接")}>
+          <CxRow
+            badges={websocketPresentation.badgeLabel ? <CxBadge tone={websocketPresentation.badgeTone}>{t(websocketPresentation.badgeLabel)}</CxBadge> : null}
+            className="gw-ws-row"
+            detail={t(websocketPresentation.detail)}
+            title={t("Codex 用 WebSocket 连接")}
+          >
+            {websocketPresentation.canSync && websocketPresentation.syncButtonLabel ? (
+              <button
+                className="cx-secondary"
+                disabled={busy !== null}
+                onClick={() => void run("sync-codex-websocket", "sync_codex_websocket_config", undefined, t("同步 Codex WebSocket 配置"))}
+                type="button"
+              >
+                {t(websocketPresentation.syncButtonLabel)}
+              </button>
+            ) : null}
+            {websocketPresentation.blockedByRelaySwitch && onOpenCodexProviderSettings ? (
+              <button
+                className="cx-secondary"
+                disabled={busy !== null}
+                onClick={() => onOpenCodexProviderSettings()}
+                type="button"
+              >
+                {t("打开供应商页")}
+              </button>
+            ) : null}
             <Switch
               pending={busy !== null}
               label={t("Codex 用 WebSocket 连接")}

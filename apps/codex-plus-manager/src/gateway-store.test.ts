@@ -21,6 +21,7 @@ function harness() {
   let nextTimer = 0;
   const timers = new Map<number, { at: number; run: () => void }>();
   const pending: Pending[] = [];
+  const scans: boolean[] = [];
   const visibility = new Set<() => void>();
   const document = {
     visibilityState: "visible",
@@ -42,7 +43,8 @@ function harness() {
     },
     require: (name: string) => {
       if (name === "@tauri-apps/api/core") return {
-        invoke: (command: string) => {
+        invoke: (command: string, options?: { rescanAgents?: boolean }) => {
+          scans.push(options?.rescanAgents === true);
           assert.equal(command, "load_gateway");
           return new Promise((resolve, reject) => pending.push({ resolve, reject }));
         },
@@ -72,6 +74,7 @@ function harness() {
   };
   return {
     store: exports,
+    scans,
     pending,
     timers,
     document,
@@ -227,4 +230,18 @@ test("切换页签重新挂载后，搜索词、展开状态还在；跳转指�
   assert.equal(store.gatewayJump.provider, null, "读一次就清掉");
   assert.equal(store.useGatewayViewState("providers.expanded", null, jumped)[0], "relay-b");
   assert.equal(store.useGatewayViewState("providers.expanded", null)[0], "relay-b", "跳转结果也记下");
+});
+
+test("手动检测绕过旧的 Agent 缓存和在途轮询，迟到的旧结果不能覆盖新安装项", async () => {
+  const { store, scans, pending } = harness();
+  const previous = store.refreshGateway();
+  const detected = store.refreshGateway(true);
+  assert.equal(store.refreshGateway(), detected);
+  assert.deepEqual(scans, [false, true]);
+  pending[1].resolve({ ...payload(2), agents: [{ agent: "dsh", name: "DeepSeek Harness" }, { agent: "codex", name: "Codex" }] });
+  await detected;
+  pending[0].resolve(payload(1));
+  await previous;
+  assert.equal(store.getGatewayState().payload.agents.length, 1);
+  assert.equal(store.getGatewayState().payload.agents[0].agent, "codex");
 });

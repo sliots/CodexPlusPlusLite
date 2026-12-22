@@ -11,8 +11,10 @@ import { AgentConfigButton, OpenAgentConfig } from "./AgentConfigEditor";
 import { agentDiagnosticPresentation, canReconnectAgent, diagnosticErrorLabel, diagnosticEvidenceLabel } from "./gateway-agent-safety";
 import {
   agentModels,
+  matchesGatewayAgent,
   agentPoolProviders,
   GROUP_MODEL_PREFIX,
+  groupDisplayName,
   bindingFromDraft,
   disabledGroup,
   strictTargetAvailable,
@@ -180,6 +182,7 @@ function AgentRow({
   notify: Notify;
 }) {
   // 路由组按 Agent 各自一份（#2972）：这一行的模型列表、默认模型只看这个 Agent 的路由组。
+  const allAgents = payload;
   payload = payloadForAgent(payload, agent.agent);
   const binding = payload?.gateway.bindings[agent.agent as GatewayAgentId];
   const [draft, setDraft] = useState<BindingDraft>(() => draftFromBinding(binding));
@@ -347,7 +350,7 @@ function AgentRow({
         </div>
       </div>
       {expanded && connected ? (
-        <AgentDetail agent={agent} busy={busy} draft={draft} onDisconnect={() => void disconnect()} onManage={onManage} onSave={(next) => void save(next)} payload={payload} run={run} />
+        <AgentDetail agent={agent} allAgents={allAgents} notify={notify} busy={busy} draft={draft} onDisconnect={() => void disconnect()} onManage={onManage} onSave={(next) => void save(next)} payload={payload} run={run} />
       ) : null}
       {disconnectTarget ? (
         <AgentDisconnectDialog
@@ -382,12 +385,10 @@ function ResetModelSelections({ agent, busy, run }: { agent: GatewayAgentView; b
   );
 }
 
-/**
- * 展开的详情（行下展开，不跳页）：接入状态和供应商，
- * 起名 / 审批 / 生图模型、未知模型名、默认窗口这些默认值大多数人不用改，收进「高级」。底部是改动的文件、查看差异、断开并还原。
- */
 function AgentDetail({
   agent,
+  allAgents,
+  notify,
   payload,
   draft,
   busy,
@@ -398,6 +399,8 @@ function AgentDetail({
 }: {
   agent: GatewayAgentView;
   payload: GatewayPayload | null;
+  allAgents: GatewayPayload | null;
+  notify: Notify;
   draft: BindingDraft;
   busy: string | null;
   run: Run;

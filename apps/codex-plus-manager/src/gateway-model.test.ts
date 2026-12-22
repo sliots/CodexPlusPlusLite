@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  matchesGatewayAgent,
   compactionNote,
   parseCompactionNote,
   ownPickerSection,
@@ -24,6 +25,8 @@ import {
   keyLabel,
   gatewayPresets,
   groupModelId,
+  groupStickyLabel,
+  groupStickyDescription,
   groupDisplayName,
   memberLabel,
   memberStatus,
@@ -531,6 +534,7 @@ test("供应商表单：多 Key 每行一个；本机服务预填 Key；编辑�
     imageCompress: false,
     zstdRequestCompression: false,
     disableToolSearch: false,
+    localCompactionPromptAtEnd: false,
     multiAgent: "",
     compactionModel: "",
     customHeaders: [],
@@ -561,6 +565,10 @@ test("供应商表单：多 Key 每行一个；本机服务预填 Key；编辑�
   // #2868：「不发送 tool_search」从池条目读回、原样提交。
   assert.equal(providerDraftFromEntry({ ...payload().pool[0], disableToolSearch: true }).disableToolSearch, true);
   assert.equal(providerInput({ ...editing, disableToolSearch: true }).disableToolSearch, true);
+  assert.equal(providerDraftFromEntry(payload().pool[0]).localCompactionPromptAtEnd, false);
+  const reuse = providerDraftFromEntry({ ...payload().pool[0], localCompactionPromptAtEnd: true });
+  assert.equal(providerInput(reuse).localCompactionPromptAtEnd, true);
+  assert.equal(providerInput({ ...reuse, localCompactionPromptAtEnd: false }).localCompactionPromptAtEnd, false);
   // #3486：Multi Agent 协议从池条目读回、原样提交。
   assert.equal(providerDraftFromEntry({ ...payload().pool[0], multiAgent: "v1" }).multiAgent, "v1");
   assert.equal(providerInput({ ...editing, multiAgent: "v1" }).multiAgent, "v1");
@@ -627,6 +635,7 @@ test("网关页接入导航，命令已注册", () => {
   }
   for (const command of [
     "load_gateway",
+    "start_configured_helper",
     "save_gateway_binding",
     "disable_gateway_binding",
     "rotate_gateway_token",
@@ -949,4 +958,32 @@ test("全局聚合记忆提取与整合模型（#3718）随绑定草稿往返，
   const agents = readFileSync(new URL("./GatewayAgents.tsx", import.meta.url), "utf8");
   assert.match(agents, /title=\{t\("记忆提取模型"\)\}/);
   assert.match(agents, /title=\{t\("记忆整合模型"\)\}/);
+});
+
+test("跨重启固定须显式选择，普通会话与缓存固定仍独立", () => {
+  assert.equal(groupStickyLabel(undefined), "缓存期内固定");
+  assert.equal(groupStickyLabel("session"), "整个会话固定");
+  assert.match(groupStickyLabel("sessionPersistent"), /重启保留/);
+  assert.match(groupStickyDescription("sessionPersistent"), /24 小时.*10 分钟.*不保存密钥/);
+});
+
+test("接入页跨折叠分组查找 Agent，支持命令 ID 与显示名称", () => {
+  const dsh = { agent: "dsh", name: "DeepSeek Harness" };
+  for (const query of ["DSH", "deep seek", "deepseek-harness", "harness", " dsh "]) {
+    assert.equal(matchesGatewayAgent(dsh, query), true);
+  }
+  assert.equal(matchesGatewayAgent(dsh, "claude"), false);
+  assert.equal(matchesGatewayAgent({ agent: "vscode-insiders", name: "VS Code Insiders Chat" }, "vs code"), true);
+});
+
+test("代理恢复入口不重写首个 Agent 的供应商或凭据（#3625）", () => {
+  for (const file of ["GatewayPage.tsx", "RelayScreen.tsx"]) {
+    const page = readFileSync(new URL("./" + file, import.meta.url), "utf8");
+    assert.match(page, /"start-helper", "start_configured_helper", \{\}/);
+    assert.doesNotMatch(page, /"start-helper", "save_gateway_binding"/);
+  }
+  const source = readFileSync(new URL("../src-tauri/src/gateway_commands.rs", import.meta.url), "utf8");
+  const handler = source.slice(source.indexOf("pub async fn start_configured_helper("),source.indexOf("fn load_gateway_blocking("));
+  assert.match(handler, /sync_resident_helper\(\)/);
+  assert.doesNotMatch(handler, /save_gateway_binding|reconnect|apply::|rotate_gateway_token/);
 });

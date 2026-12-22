@@ -87,7 +87,11 @@ test("使用模式已经取消：页面不再按模式隐藏，也没有顺带�
   assert.match(text, /if \(!item\) return null;\n\s*if \(item\.tools && !pageVisibleForTool\(item, activeTool\)\) return null;/);
   assert.match(text, /if \(currentRoute\?\.tools && !pageVisibleForTool\(currentRoute, activeTool\)\) void navigate\(agentHomeRoute\[activeTool\] \?\? "relay"\);/);
   // 「只用增强功能」会在提交前关闭 relayProfilesEnabled；模式没了，这条写设置的路径也没了。
-  assert.doesNotMatch(text, /commitAgentFocusSelection|relayProfilesEnabled: false \}\)/);
+  assert.doesNotMatch(text, /commitAgentFocusSelection/);
+  assert.doesNotMatch(functionSource("App"), /relayProfilesEnabled: false \}\)/);
+  const screen = functionSource("RelayScreen");
+  assert.equal(screen.match(/relayProfilesEnabled: false \}\)/g)?.length, 1);
+  assert.match(screen, /const selfManage = async[\s\S]*?if \(takenOverByGateway[\s\S]*?if \(await appConfirm[\s\S]*?relayProfilesEnabled: false \}\)/);
   assert.doesNotMatch(text, /relayOffRequested/);
 });
 

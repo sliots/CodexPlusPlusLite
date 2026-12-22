@@ -654,7 +654,7 @@ pub fn parse_copilot_token(value: &Value) -> anyhow::Result<CopilotToken> {
         .pointer("/endpoints/api")
         .and_then(Value::as_str)
         .map(|base| base.trim().trim_end_matches('/').to_string())
-        .filter(|base| base.starts_with("https://") && base.contains("githubcopilot.com"))
+        .filter(|base| super::copilot_auto::eligible_base(base))
         .unwrap_or_else(|| COPILOT_DEFAULT_API.to_string());
     Ok(CopilotToken {
         token,
@@ -781,7 +781,14 @@ pub async fn fetch_copilot_models_outcome(
         .json::<Value>()
         .await
         .context("GitHub Copilot 返回的模型列表不是有效 JSON")?;
-    let parsed = parse_copilot_models_outcome(&value);
+    let mut parsed = parse_copilot_models_outcome(&value);
+    // 无手选模型的 Student 账号只公布服务端确认开放的自动档，不将受限模型加回列表。
+    if parsed.models.is_empty() && copilot_plan_label(&token.sku, &token.api_base) == "Copilot Student"
+        && let Some(alias) = super::copilot_auto::discover(token, proxy).await
+            .context("Copilot Student 没有可选的独立模型，无法确认 Copilot Fusion 标准档权限")?
+    {
+        parsed.models.push(alias.into());
+    }
     if parsed.models.is_empty() {
         return Err(copilot_empty_models_error(
             &token.sku,
@@ -906,7 +913,7 @@ pub fn copilot_empty_models_error(
     let plan = copilot_plan_label(sku, api_base);
     if plan == "Copilot Student" {
         return anyhow::anyhow!(
-            "当前账号为 Copilot Student 套餐，GitHub 限制了独立模型选择（仅开放 Copilot Fusion 自动路由），上游未返回可手动选择的独立模型；当前版本暂未适配 Copilot Fusion 路由"
+            "当前账号为 Copilot Student 套餐，GitHub 限制了独立模型选择，上游没有返回可用的 Copilot Fusion 或 Auto 标准档。请检查账号授权并重新同步"
         );
     }
     if picker_disabled_chat_count > 0 {
@@ -2173,11 +2180,25 @@ fn now_ms() -> u64 {
         .unwrap_or_default()
 }
 
-/// 账号类供应商的类型（`copilot` / `grok` / `chatgpt-api`）；普通供应商为 None。
+/// 订阅截止时间与登录令牌的有效期无关。
+pub fn subscription_until_ms(relay: &RelayProfile) -> Option<u64> {
+    if !crate::official_login::member_uses_official_login_transport(relay) {
+        return None;
+    }
+    let auth: Value = serde_json::from_str(&relay.auth_contents).ok()?;
+    let claims = jwt_claims(auth.pointer("/tokens/id_token")?.as_str()?);
+    super::quota::parse_rfc3339_ms(
+        claims.pointer("/https:~1~1api.openai.com~1auth/chatgpt_subscription_active_until")?.as_str()?,
+    )
+}
+
 /// 订阅账号的套餐，如「ChatGPT Pro」「Copilot Pro+」「SuperGrok」；不是订阅账号或读不出来时为空。
-/// 只读登录时存下的凭据，不发请求。
+/// 优先使用同账号的 usage 读数，登录时的套餐可能已过期。
 pub fn account_plan(relay: &RelayProfile) -> String {
     if crate::official_login::member_uses_official_login_transport(relay) {
+        if let Some(plan) = super::quota::quota_for_relay(relay).and_then(|quota| quota.plan_type) {
+            return with_plan("ChatGPT", &plan);
+        }
         let value: Value = serde_json::from_str(&relay.auth_contents).unwrap_or(Value::Null);
         let id_token = value
             .pointer("/tokens/id_token")

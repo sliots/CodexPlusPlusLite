@@ -26,6 +26,7 @@ for (const required of [
   check(modules.has(required), "编译清单缺少 " + required);
 }
 const retired = [
+  /^(?:gateway\/)?(?:skydive|vscode_claude|opentunnel|chatgpt_history_commands)[_.\/]/,
   /^(?:ads|update|agent_collaboration|connect|dream_skin|multi_worker|remote_control|weixin_connect|config_doctor|computer_use)[_.\/]/,
   /^(?:management_agents|agent_launch_commands|agent_mcp(?:_commands)?|claude_\w+|extension_claude|grok_config|image_mcp|tools\/(?:claude|grok))\.rs$/,
   /^(?:agent_pet|task_board|stepwise|script_market|dsh_plugins?|managed_mcp|whale|extension_(?:discovery|install_link|community|curation|publish|creator))[_.\/]/,
@@ -64,7 +65,8 @@ const markers = [
   "weixin_connect_qr_start", "agent_collaboration_request", "remote_control_request",
   "codexPlusRemoteOperation", "codexPlusRemoteSession", "codexPlusReleaseRemoteIndex",
   "cloudflared", "手机跨网访问", "Web 外出连接",
-  "start_codex_multi_instance", "dream_skin_library", "data-dream-skin", "check_update", "perform_update",
+  "tray_codex_windows", "restore_codex_multi_instance", "start_codex_multi_instance", "dream_skin_library", "data-dream-skin", "check_update", "perform_update",
+  "open_chatgpt_skydive", "check_chatgpt_skydive", "launch_vscode_claude",
   "config_doctor_run", "claude_local_status", "claudeDesktopLocal", "claude_provider_list",
   "list_management_agents", "save_management_agent_paths",
   "save_gateway_multi_agent_routing", "gateway-agent-roles.json", "sync_agent_role_configs",

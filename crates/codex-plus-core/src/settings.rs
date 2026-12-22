@@ -1154,10 +1154,18 @@ pub struct BackendSettings {
     /// 输入框键入 `/` 时是否弹出 Skills 快捷条（#3634），默认开启。
     #[serde(rename = "codexAppSlashSkillsBar", default = "default_true")]
     pub codex_app_slash_skills_bar: bool,
-    // 默认关闭：撤下的那版会主动从 settings.json 删掉这个键，老用户升级后读不到，
-    // 若默认开启等于替他们重新打开一个从没同意过的行为。要开请显式勾选。
-    #[serde(rename = "codexAppForceChineseLocale", default)]
-    pub codex_app_force_chinese_locale: bool,
+    /// Codex 界面语言强制（旧版是「强制中文界面」布尔开关）：
+    /// - `off`（默认）：不修改；
+    /// - `system`：跟随系统语言（写入 localeOverride = null）；
+    /// - `zh-CN`：简体中文；
+    /// - `zh-TW`：繁体中文。
+    /// 兼容旧版布尔值：`true` → `zh-CN`、`false` → `off`（deserializer 内完成，无需迁移）。
+    #[serde(
+        rename = "codexAppForceChineseLocale",
+        default = "default_force_chinese_locale",
+        deserialize_with = "deserialize_force_chinese_locale"
+    )]
+    pub codex_app_force_chinese_locale: String,
     #[serde(rename = "codexAppThreadIdBadge", default)]
     pub codex_app_thread_id_badge: bool,
     #[serde(rename = "codexAppConversationView", default)]
@@ -1247,7 +1255,7 @@ pub struct BackendSettings {
     /// 上游明确额度耗尽或登录失效时不重试（#3229）。
     #[serde(rename = "protocolProxyAutoRetry", default)]
     pub protocol_proxy_auto_retry: bool,
-    /// 最多自动重试次数（不含首次请求）。0 表示不限制次数，但累计退避等待固定最多 120 秒。
+    /// 最多自动重试次数（不含首次请求）。0 表示不限制次数，仍受累计退避等待上限约束。
     #[serde(
         rename = "protocolProxyAutoRetryMaxAttempts",
         default = "default_protocol_proxy_auto_retry_max_attempts"
@@ -1266,8 +1274,14 @@ pub struct BackendSettings {
         default = "default_protocol_proxy_auto_retry_interval_seconds"
     )]
     pub protocol_proxy_auto_retry_interval_seconds: u64,
+    /// 单个请求自动重试的累计退避等待上限（秒），不含每次上游请求耗时。
+    #[serde(
+        rename = "protocolProxyAutoRetryTotalWaitSeconds",
+        default = "default_protocol_proxy_auto_retry_total_wait_seconds"
+    )]
+    pub protocol_proxy_auto_retry_total_wait_seconds: u64,
     /// 上游直接返回这些 HTTP 状态码时由代理退避重发（Retry-After 优先），
-    /// 与重试次数和固定 120 秒累计退避上限共用。默认空列表：HTTP 错误一律直接交给 Codex，
+    /// 与重试次数和累计退避等待上限共用。默认空列表：HTTP 错误一律直接交给 Codex，
     /// 需要的用户自行加入 429 等（issue #2653）。
     #[serde(
         rename = "protocolProxyAutoRetryStatusCodes",
@@ -1372,7 +1386,7 @@ impl Default for BackendSettings {
             codex_app_paste_fix: false,
             codex_app_prompt_args: true,
             codex_app_slash_skills_bar: true,
-            codex_app_force_chinese_locale: false,
+            codex_app_force_chinese_locale: default_force_chinese_locale(),
             codex_app_thread_id_badge: false,
             codex_app_conversation_view: false,
             codex_app_thread_scroll_restore: true,
@@ -1410,6 +1424,8 @@ impl Default for BackendSettings {
                 PROTOCOL_PROXY_AUTO_RETRY_ATTEMPTS_VERSION,
             protocol_proxy_auto_retry_interval_seconds:
                 default_protocol_proxy_auto_retry_interval_seconds(),
+            protocol_proxy_auto_retry_total_wait_seconds:
+                default_protocol_proxy_auto_retry_total_wait_seconds(),
             protocol_proxy_auto_retry_status_codes:
                 default_protocol_proxy_auto_retry_status_codes(),
             protocol_proxy_auto_retry_mode: default_protocol_proxy_auto_retry_mode(),
@@ -1663,6 +1679,29 @@ impl BackendSettings {
     }
 }
 
+pub fn default_force_chinese_locale() -> String {
+    "off".to_string()
+}
+
+pub fn normalize_force_chinese_locale(value: &str) -> String {
+    valid_force_chinese_locale(value)
+        .map(str::to_owned)
+        .unwrap_or_else(default_force_chinese_locale)
+}
+
+fn valid_force_chinese_locale(value: &str) -> Option<&str> {
+    matches!(value, "off" | "system" | "zh-CN" | "zh-TW").then_some(value)
+}
+
+fn parse_force_chinese_locale(value: &Value) -> Option<&str> {
+    // 旧版设置文件和仍在运行的旧客户端都使用布尔值，true 表示强制简中。
+    match value {
+        Value::Bool(true) => Some("zh-CN"),
+        Value::Bool(false) => Some("off"),
+        _ => value.as_str().and_then(valid_force_chinese_locale),
+    }
+}
+
 pub fn default_true() -> bool {
     true
 }
@@ -1697,7 +1736,7 @@ pub fn default_protocol_proxy_auto_retry_max_attempts() -> u32 {
 }
 
 /// `protocolProxyAutoRetryMaxAttempts` 的当前语义版本。版本 0 / 缺失表示旧配置，
-/// 当时 0 次重试代表禁用重试；版本 1 起 0 表示不限次数（累计等待仍固定封顶 120 秒）。
+/// 当时 0 次重试代表禁用重试；版本 1 起 0 表示不限次数（累计等待仍受单独上限约束）。
 pub const PROTOCOL_PROXY_AUTO_RETRY_ATTEMPTS_VERSION: u32 = 1;
 
 pub fn clamp_protocol_proxy_auto_retry_max_attempts(value: u32) -> u32 {
@@ -1710,6 +1749,16 @@ pub fn default_protocol_proxy_auto_retry_interval_seconds() -> u64 {
 
 pub fn clamp_protocol_proxy_auto_retry_interval_seconds(value: u64) -> u64 {
     value.min(30)
+}
+
+pub const PROTOCOL_PROXY_AUTO_RETRY_TOTAL_WAIT_SECONDS_MAX: u64 = 3_600;
+
+pub fn default_protocol_proxy_auto_retry_total_wait_seconds() -> u64 {
+    120
+}
+
+pub fn clamp_protocol_proxy_auto_retry_total_wait_seconds(value: u64) -> u64 {
+    value.clamp(1, PROTOCOL_PROXY_AUTO_RETRY_TOTAL_WAIT_SECONDS_MAX)
 }
 
 /// 默认不重试任何 HTTP 状态码：HTTP 错误重试曾按使用反馈整体下线（bd4e90d1），
@@ -1877,6 +1926,16 @@ pub fn is_default_single_profile(profiles: &[RelayProfile]) -> bool {
 
 pub fn default_aggregate_member_weight() -> u32 {
     1
+}
+
+fn deserialize_force_chinese_locale<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(parse_force_chinese_locale(&value)
+        .map(str::to_owned)
+        .unwrap_or_else(default_force_chinese_locale))
 }
 
 // 兼容直接写入 JSON 对象的配置；保存时仍使用原有文本形态。
@@ -2741,6 +2800,15 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
             Value::from(clamp_protocol_proxy_auto_retry_interval_seconds(value)),
         );
     }
+    if let Some(value) = source
+        .get("protocolProxyAutoRetryTotalWaitSeconds")
+        .and_then(Value::as_u64)
+    {
+        target.insert(
+            "protocolProxyAutoRetryTotalWaitSeconds".to_string(),
+            Value::from(clamp_protocol_proxy_auto_retry_total_wait_seconds(value)),
+        );
+    }
     if let Some(items) = source
         .get("protocolProxyAutoRetryStatusCodes")
         .and_then(Value::as_array)
@@ -2838,8 +2906,16 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
     merge_bool_setting(target, source, "codexAppPasteFix");
     merge_bool_setting(target, source, "codexAppPromptArgs");
     merge_bool_setting(target, source, "codexAppSlashSkillsBar");
-    merge_bool_setting(target, source, "codexAppForceChineseLocale");
-    if let Some(value @ ("" | "zh" | "en")) =
+    if let Some(value) = source
+        .get("codexAppForceChineseLocale")
+        .and_then(parse_force_chinese_locale)
+    {
+        target.insert(
+            "codexAppForceChineseLocale".to_string(),
+            Value::String(value.to_string()),
+        );
+    }
+    if let Some(value @ ("" | "zh" | "zh-TW" | "en")) =
         source.get("uiLanguage").and_then(Value::as_str)
     {
         target.insert("uiLanguage".to_string(), Value::String(value.to_string()));
@@ -3340,6 +3416,9 @@ fn normalize_settings_config_sections(mut settings: BackendSettings) -> BackendS
         USAGE_HISTORY_MIN_STORAGE_MIB,
         USAGE_HISTORY_MAX_STORAGE_MIB,
     );
+    settings.usage_history_precise_days = settings
+        .usage_history_precise_days
+        .clamp(1, USAGE_HISTORY_MAX_PRECISE_DAYS);
     settings.dictation.normalize();
     settings.web_search.normalize();
     settings.ccs_db_path = settings.ccs_db_path.trim().to_string();
@@ -3365,6 +3444,10 @@ fn normalize_settings_config_sections(mut settings: BackendSettings) -> BackendS
     settings.protocol_proxy_auto_retry_interval_seconds =
         clamp_protocol_proxy_auto_retry_interval_seconds(
             settings.protocol_proxy_auto_retry_interval_seconds,
+        );
+    settings.protocol_proxy_auto_retry_total_wait_seconds =
+        clamp_protocol_proxy_auto_retry_total_wait_seconds(
+            settings.protocol_proxy_auto_retry_total_wait_seconds,
         );
     settings.protocol_proxy_auto_retry_mode =
         normalize_protocol_proxy_auto_retry_mode(&settings.protocol_proxy_auto_retry_mode);
@@ -3722,6 +3805,7 @@ mod tests {
     fn retry_and_upstream_timeout_settings_default_clamp_and_round_trip() {
         let defaults = BackendSettings::default();
         assert_eq!(defaults.protocol_proxy_auto_retry_max_attempts, 5);
+        assert_eq!(defaults.protocol_proxy_auto_retry_total_wait_seconds, 120);
         assert_eq!(
             defaults.protocol_proxy_auto_retry_attempts_version,
             PROTOCOL_PROXY_AUTO_RETRY_ATTEMPTS_VERSION
@@ -3748,6 +3832,7 @@ mod tests {
         }
         let legacy: BackendSettings = serde_json::from_value(legacy).unwrap();
         assert_eq!(legacy.protocol_proxy_auto_retry_attempts_version, 0);
+        assert_eq!(legacy.protocol_proxy_auto_retry_total_wait_seconds, 120);
         assert_eq!(legacy.upstream_connect_timeout_secs, 5);
         assert_eq!(legacy.upstream_stream_idle_timeout_secs, 300);
 
@@ -3756,11 +3841,13 @@ mod tests {
         let updated = store
             .update(json!({
                 "protocolProxyAutoRetryMaxAttempts": 0,
+                "protocolProxyAutoRetryTotalWaitSeconds": 3600,
                 "upstreamConnectTimeoutSecs": 0,
                 "upstreamStreamIdleTimeoutSecs": 36_000,
             }))
             .unwrap();
         assert_eq!(updated.protocol_proxy_auto_retry_max_attempts, 0);
+        assert_eq!(updated.protocol_proxy_auto_retry_total_wait_seconds, 3600);
         assert_eq!(
             updated.protocol_proxy_auto_retry_attempts_version,
             PROTOCOL_PROXY_AUTO_RETRY_ATTEMPTS_VERSION
@@ -3771,11 +3858,13 @@ mod tests {
         let updated = store
             .update(json!({
                 "protocolProxyAutoRetryMaxAttempts": 99,
+                "protocolProxyAutoRetryTotalWaitSeconds": 9999,
                 "upstreamConnectTimeoutSecs": 500,
                 "upstreamStreamIdleTimeoutSecs": 1,
             }))
             .unwrap();
         assert_eq!(updated.protocol_proxy_auto_retry_max_attempts, 20);
+        assert_eq!(updated.protocol_proxy_auto_retry_total_wait_seconds, 3600);
         assert_eq!(updated.upstream_connect_timeout_secs, 300);
         assert_eq!(updated.upstream_stream_idle_timeout_secs, 30);
         let stored = fs::read_to_string(dir.path().join("settings.json")).unwrap();
@@ -3918,6 +4007,40 @@ mod tests {
     }
 
     #[test]
+    fn usage_history_precise_days_is_clamped_on_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, br#"{"usageHistoryEnabled":true}"#).unwrap();
+        let store = SettingsStore::new(path);
+        let mut full = store.load().unwrap();
+        for (input, expected) in [
+            (0, 1),
+            (400, USAGE_HISTORY_MAX_PRECISE_DAYS),
+            (60, 60),
+            (1, 1),
+            (USAGE_HISTORY_MAX_PRECISE_DAYS, USAGE_HISTORY_MAX_PRECISE_DAYS),
+        ] {
+            full.usage_history_precise_days = input;
+            store.save(&full).unwrap();
+            full = store.load().unwrap();
+            assert_eq!(full.usage_history_precise_days, expected);
+        }
+    }
+
+    #[test]
+    fn force_locale_keeps_legacy_boolean_settings_and_accepts_traditional_chinese() {
+        for (value, expected) in [
+            (json!(true), "zh-CN"), (json!(false), "off"), (json!("system"), "system"),
+            (json!("zh-TW"), "zh-TW"), (json!("unknown"), "off"),
+        ] {
+            let settings: BackendSettings = serde_json::from_value(json!({
+                "codexAppForceChineseLocale": value
+            })).unwrap();
+            assert_eq!(settings.codex_app_force_chinese_locale, expected);
+        }
+    }
+
+    #[test]
     fn usage_history_policy_round_trips_without_changing_the_grant() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
@@ -4039,7 +4162,7 @@ mod tests {
         assert!(settings.relay_profiles_enabled);
         assert!(settings.enhancements_enabled);
         assert!(settings.codex_app_plugin_marketplace_unlock);
-        assert!(!settings.codex_app_force_chinese_locale);
+        assert_eq!(settings.codex_app_force_chinese_locale, "off");
         assert!(!settings.codex_app_thread_id_badge);
         assert!(!settings.codex_goals_enabled);
         assert!(settings.codex_app_path.is_empty());

@@ -97,6 +97,14 @@ fn relay(
     profile
 }
 
+fn sse_events(text: &str) -> Vec<Value> {
+    text.split("\n\n")
+        .filter_map(|block| block.lines().find_map(|line| line.strip_prefix("data: ")))
+        .filter(|data| *data != "[DONE]")
+        .map(|data| serde_json::from_str(data).unwrap())
+        .collect()
+}
+
 fn chat_sse(text: &str) -> String {
     [
         json!({"id":"c1","object":"chat.completion.chunk","model":"up","choices":[{"index":0,"delta":{"role":"assistant","content":text}}]}),
@@ -293,6 +301,111 @@ async fn native_auth_compatibility(home: &std::path::Path) {
     std::fs::remove_file(&store.path).unwrap();
     std::fs::remove_file(home.join("auth.json")).unwrap();
     std::fs::remove_file(home.join("config.toml")).unwrap();
+}
+
+// #3716 / #3625：同一个会话连续远程压缩，在每轮里把上个断点传回上游。
+// 直连、显式网关及本地代理转网关三条路径都不能因 SSE 末帧连写而重复请求。
+async fn repeated_compaction_roundtrips(port: u16, gateway: &GatewaySettings) {
+    let model = "deepseek-v4.1-flash-1214";
+    let mut replies = vec![];
+    for round in 0..9 {
+        let compact = json!({
+            "id":format!("resp_compact_{round}"), "object":"response.compaction",
+            "output":[{"type":"compaction","id":format!("cmp_{round}"),
+                "encrypted_content":format!("checkpoint_{round}")}]
+        });
+        let message = json!({
+            "type":"message","id":format!("msg_{round}"),"role":"assistant","status":"completed",
+            "content":[{"type":"output_text","text":format!("<think>step {round}</think>answer {round}")}]
+        });
+        let start = json!({"type":"response.created","response":{"id":format!("resp_{round}"),
+            "status":"in_progress","model":model,"output":[]}});
+        let done = json!({"type":"response.output_item.done","output_index":0,"item":message});
+        let finish = json!({"type":"response.completed","response":{
+            "id":format!("resp_{round}"),"object":"response","model":model,"status":"completed",
+            "output":[message],"usage":{"input_tokens":200000+round,"output_tokens":3}
+        }});
+        let wire = match round % 3 {
+            0 => format!("data: {start}\n\ndata: {done}\ndata: {finish}\n\n"),
+            1 => format!("data: {start}\r\n\r\ndata: {done}\r\n\r\ndata: {finish}"),
+            _ => format!("data: {start}\n\ndata: {done}\ndata: {finish}"),
+        };
+        replies.push((200, "application/json", compact.to_string()));
+        replies.push((200, "text/event-stream", wire));
+    }
+    let (base, seen) = mock_upstream(replies).await;
+    let mut local = gateway.clone();
+    local.providers = providers(vec![relay(
+        "serial-compact", &base, "sk-fake-compact", RelayProtocol::Responses, model,
+    )]);
+    local.bindings.insert("codex".into(), binding(model, "cpx-gw-codex-e2e"));
+    save(&local);
+    let client = reqwest::Client::builder().no_proxy().timeout(std::time::Duration::from_secs(15))
+        .build().unwrap();
+    let long = json!({"type":"message","role":"user",
+        "content":[{"type":"input_text","text":"history ".repeat(32768)}]});
+    let store = codex_plus_core::settings::SettingsStore::default();
+    let original = store.load().unwrap();
+    for (route, token, offset) in [
+        ("/gw/codex/v1/responses", "cpx-gw-codex-e2e", 0),
+        ("/v1/responses", "chatgpt-access-token", 3),
+        ("/v1/responses", "direct-fixture", 6),
+    ] {
+        if offset == 6 {
+            let mut direct = original.clone();
+            direct.relay_profiles = vec![relay(
+                "direct-serial-compact", &base, "sk-only-direct", RelayProtocol::Responses, model,
+            )];
+            direct.active_relay_id = direct.relay_profiles[0].id.clone();
+            store.save(&direct).unwrap();
+        }
+        let url = format!("http://127.0.0.1:{port}{route}");
+        let post = |url: &str| client.post(url).bearer_auth(token)
+            .header("session-id", format!("long-session-{offset}"));
+        let mut history = Vec::<Value>::new();
+        for round in offset..offset + 3 {
+            history.push(long.clone());
+            let response = post(&format!("{url}/compact"))
+                .json(&json!({"model":model,"input":history,"instructions":"Summarize"}))
+                .send().await.unwrap();
+            let compact: Value = response.error_for_status().unwrap().json().await.unwrap();
+            let checkpoint = compact["output"][0].clone();
+            assert_eq!(checkpoint["encrypted_content"], format!("checkpoint_{round}"));
+            let response = post(&url).json(&json!({
+                "model":model,"input":[checkpoint,long],"stream":true
+            })).send().await.unwrap();
+            let wire = response.error_for_status().unwrap().text().await.unwrap();
+            let events = sse_events(&wire.replace("\r\n", "\n"));
+            let terminals: Vec<_> = events.iter().filter(|e| e["type"] == "response.completed").collect();
+            assert_eq!(terminals.len(), 1, "round {round}: {wire}");
+            let result = &terminals[0]["response"];
+            assert_eq!(result["usage"]["input_tokens"], 200000 + round);
+            assert_eq!(result["output"][0]["type"], "reasoning");
+            assert_eq!(result["output"][1]["content"][0]["text"], format!("answer {round}"));
+            assert!(!wire.contains("<think>"));
+            history = vec![checkpoint, result["output"][1].clone()];
+            let calls = seen.lock().unwrap();
+            assert_eq!(calls.len(), (round as usize + 1) * 2);
+            let compact = &calls[round as usize * 2];
+            let turn = &calls[round as usize * 2 + 1];
+            assert!(compact.0.starts_with("POST /v1/responses/compact "));
+            assert!(turn.0.starts_with("POST /v1/responses "));
+            assert!(!turn.0.contains(token), "客户端凭据不能出现在上游");
+            let expected = if offset == 6 { "sk-only-direct" } else { "sk-fake-compact" };
+            for upstream in [turn, compact] {
+                assert!(upstream.0.to_ascii_lowercase().contains(&format!("authorization: bearer {expected}")),
+                    "请求必须走本轮指定的直连或网关绑定，round {round}");
+            }
+            assert_eq!(turn.1["input"][0]["encrypted_content"], format!("checkpoint_{round}"));
+            if round > offset {
+                assert_eq!(compact.1["input"][0]["encrypted_content"], format!("checkpoint_{}", round - 1));
+            }
+        }
+    }
+    let mut restored = store.load().unwrap();
+    restored.relay_profiles = original.relay_profiles;
+    restored.active_relay_id = original.active_relay_id;
+    store.save(&restored).unwrap();
 }
 
 // #3362：现场只知道请求体大小。用 Codex 的 Responses 经本地代理转网关，
@@ -990,6 +1103,7 @@ async fn gateway_end_to_end() {
     assert!(upstream_started >= codex_entries[0].started_at_ms, "{codex_entries:?}");
 
     Box::pin(concurrent_large_codex_requests(port, &gateway)).await;
+    Box::pin(repeated_compaction_roundtrips(port, &gateway)).await;
 
     // —— 8d2. #2783：Codex 的客户端标识（UA、originator、x-codex-*）经网关原样带给 Responses 上游，
     //         直接访问网关、以 ChatGPT 身份经本地代理转进网关两条路都一样 ——
@@ -1418,6 +1532,136 @@ async fn gateway_end_to_end() {
     }
     assert_eq!(post(port, path, token, &request("unrecognized-model")).await.0, 200);
     assert_eq!(generic_seen.lock().unwrap().last().unwrap().1["model"], "deepseek-v4-pro");
+
+    // #3830：非 ASCII 供应商/模型组经 Codex /v1/models 暴露纯 ASCII 传输标识，
+    // 附带 x-codex-routing-hint 请求头发起预热（generate: false）、普通会话与远程压缩
+    // (/responses/compact) 均能准确还原并路由到目标上游。
+    let compact_json = serde_json::to_string(&json!({
+        "id": "resp_compact_3830",
+        "object": "response.compaction",
+        "output": [{"type": "compaction", "id": "cmp_3830", "encrypted_content": "enc_3830"}]
+    }))
+    .unwrap();
+    let (non_ascii_base, non_ascii_seen) = mock_upstream(vec![
+        (200, "text/event-stream", chat_sse("prewarm ok")),
+        (200, "text/event-stream", chat_sse("turn ok")),
+        (200, "application/json", compact_json),
+    ])
+    .await;
+    let mut non_ascii_relay = relay(
+        "catalog(本地分组)",
+        &non_ascii_base,
+        "synthetic-non-ascii",
+        RelayProtocol::Responses,
+        "model-name",
+    );
+    non_ascii_relay.name = "catalog(本地分组)".into();
+    let mut other_relay = relay(
+        "ascii-peer",
+        &generic_base,
+        "synthetic-ascii-peer",
+        RelayProtocol::Responses,
+        "model-name",
+    );
+    other_relay.name = "ASCII Peer".into();
+    gateway.providers.extend(providers(vec![non_ascii_relay, other_relay]));
+    gateway.groups.push(GatewayGroup {
+        id: "本地分组".into(),
+        name: "本地分组".into(),
+        mode: GroupMode::InOrder,
+        members: vec![GroupMember {
+            model: "catalog(本地分组)/model-name".into(),
+            weight: 1,
+        }],
+        ..GatewayGroup::default()
+    });
+    let non_ascii_binding = binding("catalog(本地分组)/model-name", token);
+    gateway.bindings.insert("codex".into(), non_ascii_binding);
+    save(&gateway);
+
+    let codex_models = reqwest::Client::new()
+        .get(format!("http://127.0.0.1:{port}/gw/codex/v1/models"))
+        .header("x-api-key", token)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let codex_ids: Vec<String> = codex_models["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap().to_string())
+        .collect();
+    for id in &codex_ids {
+        let hv = reqwest::header::HeaderValue::from_str(id).unwrap();
+        assert_eq!(hv.to_str().unwrap(), id, "Codex /v1/models 返回非 ASCII id: {id}");
+    }
+    let transport_provider = codex_plus_core::gateway::route::codex_transport_model("catalog(本地分组)/model-name");
+    let transport_group = codex_plus_core::gateway::route::codex_transport_model("group/本地分组");
+    assert!(codex_ids.contains(&transport_provider), "{codex_ids:?}");
+    assert!(codex_ids.contains(&transport_group), "{codex_ids:?}");
+
+    let client = reqwest::Client::new();
+    // 1) 预热风格请求（generate: false）+ x-codex-routing-hint 请求头
+    let prewarm = client
+        .post(format!("http://127.0.0.1:{port}/gw/codex/v1/responses"))
+        .header("x-api-key", token)
+        .header("x-codex-routing-hint", &transport_provider)
+        .json(&json!({
+            "model": transport_provider,
+            "generate": false,
+            "stream": true,
+            "input": []
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(prewarm.status(), 200);
+    let _ = prewarm.text().await.unwrap();
+
+    // 2) 普通会话请求（通过中文模型组传输别名）+ x-codex-routing-hint 请求头
+    let turn = client
+        .post(format!("http://127.0.0.1:{port}/gw/codex/v1/responses"))
+        .header("x-api-key", token)
+        .header("x-codex-routing-hint", &transport_group)
+        .json(&json!({
+            "model": transport_group,
+            "stream": true,
+            "input": [{"role": "user", "content": "hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(turn.status(), 200);
+    let _ = turn.text().await.unwrap();
+
+    // 3) 远程压缩请求（/responses/compact）+ x-codex-routing-hint 请求头
+    let compact = client
+        .post(format!("http://127.0.0.1:{port}/gw/codex/v1/responses/compact"))
+        .header("x-api-key", token)
+        .header("x-codex-routing-hint", &transport_provider)
+        .json(&json!({
+            "model": transport_provider,
+            "input": [{"role": "user", "content": "summarize"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(compact.status(), 200);
+    let _ = compact.text().await.unwrap();
+
+    {
+        let recorded = non_ascii_seen.lock().unwrap();
+        assert_eq!(recorded.len(), 3, "预热、普通会话和压缩都应命中中文供应商上游");
+        assert!(recorded[0].0.contains("POST /v1/responses "));
+        assert_eq!(recorded[0].1["model"], "model-name");
+        assert!(recorded[1].0.contains("POST /v1/responses "));
+        assert_eq!(recorded[1].1["model"], "model-name");
+        assert!(recorded[2].0.contains("POST /v1/responses/compact "));
+        assert_eq!(recorded[2].1["model"], "model-name");
+    }
 
     codex_title_routing(port, path, token).await;
     stop_during_helper_replacement(port);

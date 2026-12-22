@@ -1510,6 +1510,7 @@ pub fn sync_resident_helper() -> Option<u16> {
         && !gateway_needs_helper
         && !codex_plus_core::relay_config::live_config_uses_managed_protocol_proxy_in_home(&home)
     {
+        codex_plus_core::resident_helper::cancel_pending_handover();
         return None;
     }
     let port = codex_plus_core::protocol_proxy::protocol_proxy_port();
@@ -1518,7 +1519,7 @@ pub fn sync_resident_helper() -> Option<u16> {
             settings.helper_max_request_body_bytes(),
         );
     }
-    match codex_plus_core::resident_helper::ensure_resident_helper(port) {
+    match codex_plus_core::resident_helper::ensure_resident_helper_with_handover(port) {
         Ok(()) => {
             let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
                 "manager.resident_helper.ready",
@@ -6065,6 +6066,50 @@ pub fn load_relay_proxy(profile_id: String) -> CommandResult<Value> {
             "configured": codex_plus_core::relay_proxy::configured_proxy_for_profile(&profile_id).is_some()
         }),
     )
+}
+
+/// 仅允许管理器主窗口控制 SSH。此命令不注册到注入、脚本或远程控制路由。
+#[tauri::command]
+pub async fn ssh_provider_session(
+    window: tauri::WebviewWindow,
+    action: String,
+    destination: Option<String>,
+    port: Option<u16>,
+) -> Result<codex_plus_core::ssh_provider::Status, String> {
+    if window.label() != "main" {
+        return Err("请从管理器主窗口操作".into());
+    }
+    codex_plus_core::ssh_provider::control(&action, destination.as_deref().unwrap_or_default(), port)
+        .await.map_err(str::to_string)
+}
+
+/// 仅供管理器的自管模式使用。与手动切换共用锁，确认时重读设置与文件。
+#[tauri::command]
+pub async fn release_codex_model_catalog(
+    window: tauri::WebviewWindow,
+    revision: Option<String>,
+) -> CommandResult<Value> {
+    if window.label() != "main" {
+        return failed("请从管理器主窗口操作", json!({}));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let run = || -> anyhow::Result<_> {
+            let _guard = relay_switch_mutex().lock()
+                .map_err(|_| anyhow::anyhow!("供应商切换锁已损坏，请重启管理器后再试。"))?;
+            let settings = SettingsStore::default().load()
+                .map_err(|_| anyhow::anyhow!("无法读取供应商配置。"))?;
+            codex_plus_core::relay_config::release_managed_catalog_in_home(
+                &codex_plus_core::relay_config::default_codex_home_dir(),
+                &settings,
+                revision.as_deref(),
+            )
+        };
+        match run() {
+            Ok(None) if revision.is_some() => failed("配置或目录已变更，请重新预览。", json!({})),
+            Ok(preview) => ok("", json!({ "preview": preview })),
+            Err(error) => failed(&error.to_string(), json!({})),
+        }
+    }).await.unwrap_or_else(|_| failed("无法检查 Codex 配置文件。", json!({})))
 }
 
 /// 一次读出多个供应商的独立代理（「Codex 连接 → 高级」里的供应商列表用），不再每个供应商单独请求一次。

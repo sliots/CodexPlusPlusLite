@@ -92,7 +92,7 @@ const catalogForbiddenDescriptions = new Set(
 const manifest = JSON.parse(await readFile(path.join(fragmentDir, "manifest.json"), "utf8"));
 const fragmentFiles = manifest.fragments
   .map(({ name }) => name)
-  .filter((name) => name !== "01-i18n-en.generated.js")
+  .filter((name) => !name.startsWith("01-i18n-"))
   .sort();
 
 const referenced = new Set();

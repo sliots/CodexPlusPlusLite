@@ -11,12 +11,15 @@ Lite 是 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的精简�
 | 范围 | 功能 |
 | --- | --- |
 | 保留 | 供应商切换与测试、模型上下文窗口、本地网关、会话与用量管理、MCP、Skills、提示词预设、本地拓展、断线恢复、浅色与深色模式。 |
-| 移除 | 广告与赞助、皮肤、Agent 协作、应用自更新、多开、远程控制、微信、配置体检、「桌宠与活动」、Claude 和其他 Agent 接入。 |
+| 移除 | 广告与赞助、皮肤、Agent 协作、应用自更新、多开、远程控制、微信、配置体检、「桌宠与活动」、Claude、Skydive、VS Code 独立接入和其他 Agent 接入。 |
 
 插件和 Skills 仍可单独更新。Lite 只加载 Codex 的活动绑定，保留其他客户端已有的配置与路由组。历史用量按 Codex 过滤，跳过无法区分客户端的小时汇总。
 
-### v2.9.13 功能入口
+### v2.9.14 功能入口
 
+- **界面语言**　管理器支持简体中文、繁体中文和英文。Codex 界面可选择不修改、跟随系统、简体中文或繁体中文，修改后请重启 Codex。
+- **网关连接**　在「本地服务 → 服务与接入 → 连接与接入地址」查看 WebSocket 状态。模型组固定策略可选「整个会话固定（重启保留）」。
+- **SSH 供应商转发**　在「连接与供应商」按需开启。只向已登记且受信任的 Linux 主机转发模型请求，费用计入本机供应商。退出管理器后转发停止。
 - **工具与提示词**　管理 Codex 的 MCP、Skills 和全局提示词预设。通过链接导入时，先核对命令、地址和仓库，再确认写入。应用提示词会备份已有文件，只更新托管段落。
 - **动态路由**　在「本地服务 → 路由 → 动态路由」设置和试跑 Codex 规则。其他客户端的专属规则保留在本机。开启意图分类后，部分请求内容会发送给指定的分类模型。
 - **请求检查**　在「本地服务 → 服务与接入 → 诊断与导出」开启抓包，在「用量 → 请求日志」查看报文。抓包默认关闭。报文可能包含敏感内容，重放会重新发送请求，可能产生费用。
@@ -75,6 +78,7 @@ git switch codex/lite
 npm --prefix apps/codex-plus-manager ci
 node scripts/assemble-provider-editing.mjs --check
 node scripts/assemble-inject-i18n.mjs --check
+node scripts/assemble-inject-i18n-tw.mjs --check
 node scripts/assemble-renderer-inject.mjs --check
 node scripts/assemble-native-browser-inspector.mjs --check
 node --test 'assets/inject/*.test.cjs' scripts/tests/check-native-fast.test.cjs
@@ -137,6 +141,7 @@ git merge-tree --write-tree --name-only --no-messages HEAD upstream/main
 npm --prefix apps/codex-plus-manager ci
 node scripts/assemble-provider-editing.mjs
 node scripts/assemble-inject-i18n.mjs
+node scripts/assemble-inject-i18n-tw.mjs
 node scripts/assemble-renderer-inject.mjs
 node scripts/assemble-native-browser-inspector.mjs
 node --test apps/codex-plus-manager/src/lite.test.ts

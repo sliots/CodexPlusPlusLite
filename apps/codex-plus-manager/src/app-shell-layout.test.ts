@@ -291,7 +291,7 @@ test("「Codex 连接」页顶部是连接方式（经网关 / 直连）：没�
   assert.match(unifiedList, /\{0\} 家仅支持聚合模式/);
   assert.match(unifiedList, /isChatgptAccount && entry \? \(\s*<button[^>]*onClick=\{\(\) => openPoolDialog\(\{ kind: "edit", id: entry\.id, scope: "full" \}\)\}[^>]*>\s*\{t\("重置券"\)\}/s);
   assert.match(readSource("./CodexPoolEditHost.tsx"), /resetCredits=\{entry\.account === "chatgpt" \? <ResetCreditsRow\b/);
-  assert.match(readSource("./ProviderFormDialog.tsx"), /<div className="pf-body">\s*\{subscriptionEditing \? resetCredits : null\}/);
+  assert.match(readSource("./ProviderFormDialog.tsx"), /<div className="pf-body">\s*\{subscriptionEditing \? <SubscriptionExpiry entry=\{form\.entry\} \/>\s*: null\}\s*\{subscriptionEditing \? resetCredits : null\}/);
   assert.match(unifiedList, /\{0\} 家仅支持直连模式/);
   // 合并规则在共用模块里（Codex 里的供应商页经 42 分片用同一份），管理器从那里引入。
   assert.match(readSource("./codex-unified-providers.ts"), /return item\.profile !== null \|\| item\.poolEntry\?\.account === "chatgpt";/);
@@ -415,9 +415,9 @@ test("代理设置按归属拆开：本地服务与请求避震移到网关设�
   const env = functionSource("RelayEnvironmentScreen");
   assert.match(env, /const failed = result \? checks\.filter\(\(check\) => !check\.passed\) : \[\];/);
   assert.match(env, /\{failed\.map\(\(check\) => \(/);
-  // 「高级」全是直连专用：被网关接管时整块不显示（配置切换被关掉时仍显示，好重新打开）。
+  // 接管期间先预览断开并还原，直连时提供配置切换。
   // 现在和「切换时保留」「ChatGPT 入口解锁」一起折在列表下面的「更多设置」里。
-  assert.match(functionSource("RelayScreen"), /<details className="cx-set-disclosure cx-set-disclosure-first cx-codex-advanced"[\s\S]*?\{takenOverByGateway && normalized\.relayProfilesEnabled \? null : \(\n\s*<>\n\s*<CxRow/);
+  assert.match(functionSource("RelayScreen"), /<details className="cx-set-disclosure cx-set-disclosure-first cx-codex-advanced"[\s\S]*?\{takenOverByGateway && normalized\.relayProfilesEnabled \? \([\s\S]*?预览断开并还原[\s\S]*?\) : \(\n\s*<>\n\s*<CxRow/);
   assert.match(functionSource("App"), /<SharedServiceSettings[\s\S]*?form=\{settingsForm\}/);
 });
 
@@ -500,8 +500,8 @@ test("Codex 被网关接管时隐藏旧版供应商功能；总开关关闭时�
   const screen = functionSource("RelayScreen");
   assert.doesNotMatch(screen, /actions=\{takenOverByGateway \? null : \(/);
   // 总开关收进页面底部「高级」；关闭时页面顶部一条提示带「打开配置切换」。
-  // 被网关接管时整个「高级」不显示；只有总开关被关掉时才显示，好把它重新打开。
-  assert.match(screen, /\{takenOverByGateway && normalized\.relayProfilesEnabled \? null : \(\r?\n\s*<>[\s\S]*?<Switch[\s\S]*?label=\{t\("启用供应商配置切换"\)\}/);
+  // 被网关接管时，先断开并还原，再自行管理直连配置。
+  assert.match(screen, /\{takenOverByGateway && normalized\.relayProfilesEnabled \? \([\s\S]*?预览断开并还原[\s\S]*?\) : \(\r?\n\s*<>[\s\S]*?<Switch[\s\S]*?label=\{t\("启用供应商配置切换"\)\}/);
   assert.match(screen, /onClick=\{\(\) => void saveRelaySettings\(\{ \.\.\.normalized, relayProfilesEnabled: true \}\)\}/);
   // 加进来的供应商两种方式都能用（直连供应商以引用的方式就在共享供应商里），按钮不再分「添加直连供应商」。
   assert.match(screen, /onClick=\{openCatalog\}[^>]*>\s*<Plus \/>\s*\{t\("添加供应商"\)\}/);

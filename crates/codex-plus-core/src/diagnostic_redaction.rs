@@ -22,7 +22,7 @@ fn mask_secret(secret: &str) -> String {
 }
 
 /// 解析不了的诊断文本也要遮住凭据。
-fn redact_secrets(text: &str) -> String {
+pub(crate) fn redact_secrets(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     // 见过 `Bearer` 之后紧跟的那一段一律当凭据处理：它本身可能不够长，不合通用启发式。
     let mut expect_secret = false;

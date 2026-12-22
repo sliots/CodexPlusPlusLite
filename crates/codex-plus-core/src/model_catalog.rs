@@ -499,9 +499,13 @@ fn group_base_url(
         .unwrap_or_default()
 }
 
-/// 条目对应的上游模型名：聚合成员的 slug 是 `cpx-<成员>/<上游>`，剥掉成员前缀；
-/// 默认成员的 slug 本来就是裸名，`[1M]` 这类窗口后缀交给查价的候选名处理。
+/// 条目对应的上游模型名：聚合成员的 slug 是 `cpx-<成员>/<上游>`，Codex 非 ASCII 传输别名是
+/// `cpx-route-<hex>/<上游>`，分别剥掉前缀；默认成员的 slug 本来就是裸名，
+/// `[1M]` 这类窗口后缀交给查价的候选名处理。
 fn entry_upstream_model<'a>(slug: &'a str, group_id: &str) -> &'a str {
+    if let Some(upstream) = crate::gateway::route::strip_codex_transport_alias_prefix(slug) {
+        return upstream;
+    }
     if group_id.trim().is_empty() {
         return slug;
     }
@@ -1309,16 +1313,31 @@ async fn fetch_models_payload_from_source(
             (models, status, None)
         }
         Ok(Err(error)) => {
-            let (models, status) = failed_source(safe_source, error.to_string());
+            let (models, status) = failed_source(safe_source, error.without_url().to_string());
             (models, status, None)
         }
         Ok(Ok((status_code, body))) => {
-            let (models, status) = interpret_models_response(
+            let (models, mut status) = interpret_models_response(
                 status_code,
                 &body,
                 safe_source,
                 source.protocol,
             );
+            if let Some(message) = status["message"].as_str() {
+                // 有些上游在 401/403 中回显所用的 Key 或私有请求头，不能带到界面或日志里。
+                let mut safe = message.to_owned();
+                for secret in std::iter::once(source.api_key.as_str()).chain(
+                    source.headers.iter()
+                        .filter(|h| crate::gateway::provider_headers::is_secret(&h.key))
+                        .map(|h| h.value.as_str()),
+                ) {
+                    let secret = secret.trim();
+                    if !secret.is_empty() {
+                        safe = safe.replace(secret, "«已脱敏»");
+                    }
+                }
+                status["message"] = json!(crate::diagnostic_redaction::redact_secrets(&safe));
+            }
             let payload = if models.is_empty() {
                 None
             } else {
@@ -1339,7 +1358,7 @@ fn interpret_models_response(
     if !(200..300).contains(&status_code) {
         return failed_source(
             safe_source,
-            format!("HTTP {status_code}{}", upstream_error_detail(body)),
+            model_list_error(status_code, body),
         );
     }
     let Some(payload) = payload else {
@@ -1369,6 +1388,21 @@ fn interpret_models_response(
     safe_source["status"] = json!("ok");
     safe_source["models"] = json!(0);
     (Vec::new(), safe_source)
+}
+
+fn model_list_error(status: u16, body: &str) -> String {
+    let detail = upstream_error_detail(body);
+    let normalized = detail.to_ascii_lowercase();
+    let reason = match status {
+        402 | 403 | 429 if ["insufficient account balance", "insufficient balance",
+                            "insufficient_quota", "余额不足", "额度不足"]
+            .iter().any(|s| normalized.contains(s)) =>
+            "上游报告余额或额度不足，请检查该 Key 所属账户的余额和令牌额度。手动添加模型无法解除上游的额度限制。",
+        403 => "上游拒绝读取模型列表，请检查 Key 权限和该接口的访问限制。",
+        404 | 405 => "请核对 Base URL 和模型列表接口。如果上游只提供对话接口，可以手动输入模型名并按回车添加。",
+        _ => return format!("HTTP {status}{detail}"),
+    };
+    format!("HTTP {status}{detail}。{reason}")
 }
 
 fn failed_source(mut source: Value, message: String) -> (Vec<String>, Value) {
@@ -2374,6 +2408,17 @@ mod model_fetch_tests {
     }
 
     #[test]
+    fn model_list_failure_distinguishes_upstream_balance_permission_and_unsupported_endpoint() {
+        let (_, status) = interpret_models_response(403,
+            r#"{"error":{"message":"Insufficient account balance"}}"#, json!({}), None);
+        let message = status["message"].as_str().unwrap();
+        assert!(message.contains("HTTP 403") && message.contains("上游报告余额"));
+        assert!(!model_list_error(403, "not allowed").contains("余额"));
+        assert!(model_list_error(405, "").contains("手动输入模型名"));
+        assert_eq!(model_list_error(429, "rate limited"), "HTTP 429：rate limited");
+    }
+
+    #[test]
     fn interpret_models_response_reports_invalid_json_body() {
         let (_, status) =
             interpret_models_response(200, "<html>502</html>", json!({"id": "t"}), None);
@@ -2731,5 +2776,10 @@ mod price_overlay_tests {
         );
         assert_eq!(entry_upstream_model("deepseek-chat", group), "deepseek-chat");
         assert_eq!(entry_upstream_model("cpx-other/x", ""), "cpx-other/x");
+        let transport = crate::gateway::route::codex_transport_model("catalog(本地分组)/gpt-6.3-astra");
+        assert_eq!(
+            entry_upstream_model(&transport, "catalog(本地分组)"),
+            "gpt-6.3-astra"
+        );
     }
 }
