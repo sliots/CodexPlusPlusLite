@@ -181,7 +181,7 @@ const overview = ok({
     debugger: { status: "disconnected", address: null, message: "等待 Codex 连接" },
     protocol_conversion_enabled: true,
   },
-  current_version: "2.9.13",
+  current_version: "2.9.14",
   update_status: "up_to_date",
   settings_path: "演示模式",
   logs_path: "演示模式",
@@ -612,7 +612,7 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       const line = (offset: number, event: string, detail: unknown) => JSON.stringify({ timestamp_ms: now - offset, pid: 17040, event, detail });
       const text = [
         'ount":0,"models":[]}',
-        line(3_600_000, "manager.start", { version: "2.9.13", platform: "macos" }),
+        line(3_600_000, "manager.start", { version: "2.9.14", platform: "macos" }),
         line(1_800_000, "gateway.helper_started", { port: 63130, agents: 2 }),
         line(900_000, "manager.save_settings", { activeRelayId: "codex-plus-gateway", relayProfiles: [{ id: "default", modelCount: 2 }, { id: "sub2api-demo", modelCount: 3 }] }),
         line(600_000, "gateway.retry", { provider: "zhipu", status: 429, attempt: 2 }),
@@ -621,7 +621,7 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       ].join("\n");
       return ok({ path: "~/Library/Application Support/Codex++/codex-plus.log", text, lines: 7, truncated: true, fileSize: 2_400_000 }) as T;
     }
-    case "copy_diagnostics": return ok({ report: JSON.stringify({ generatedAtMs: Date.now(), version: "2.9.13", overview: { codex_app: { status: "found", path: "/Applications/ChatGPT.app" }, codex_version: "26.1027.61615", silent_shortcut: { status: "missing", path: "/Applications/Codex++.app" }, management_shortcut: { status: "missing", path: "/Applications/Codex++.app" }, latest_launch: { status: "stopped", phase: "user_stopped" } } }, null, 2) }) as T;
+    case "copy_diagnostics": return ok({ report: JSON.stringify({ generatedAtMs: Date.now(), version: "2.9.14", overview: { codex_app: { status: "found", path: "/Applications/ChatGPT.app" }, codex_version: "26.1027.61615", silent_shortcut: { status: "missing", path: "/Applications/Codex++.app" }, management_shortcut: { status: "missing", path: "/Applications/Codex++.app" }, latest_launch: { status: "stopped", phase: "user_stopped" } } }, null, 2) }) as T;
     case "load_request_flow": return ok({ entries: demoRequestFlow(Number(args.limit) || 30) }) as T;
     case "consume_pending_manager_navigation": return null as T;
     case "load_overview": return overview as T;
