@@ -445,7 +445,8 @@ test("首页保留状态和常用入口，不加载推荐内容", () => {
 test("Codex 经本地服务：沿用上次接入设置（「共享」分页里选的那家换成默认模型），切回直连先预览还原", () => {
   const app = functionSource("App");
   // 切到本地服务：和「Agent 接入」开关同一条命令，沿用上次的绑定；池空或模型不在池里时说明原因并带去对应页面。
-  assert.match(app, /const draft = \{ \.\.\.draftFromBinding\(previous\), \.\.\.\(model \? \{ model \} : \{\}\) \};\n\s*const issue = validateDraft\(draft, payload\);/);
+  assert.match(app, /let draft = \{ \.\.\.draftFromBinding\(previous\), \.\.\.\(model \? \{ model \} : \{\}\) \};\n\s*let issue = validateDraft\(draft, payload\);/);
+  assert.match(app, /if \(!model && issue === "共享供应商里没有这个模型"\)[\s\S]*?agentModels\(payload, draft\.poolExclude\)\[0\][\s\S]*?draft = \{ \.\.\.draft, model: fallback \};\s*issue = validateDraft\(draft, payload\);/);
   assert.match(app, /onConnectGateway=\{\(\) => void connectCodexGateway\(\)\}/);
   assert.match(app, /invoke<GatewayResult>\("save_gateway_binding", \{ agent: "codex", binding: \{ \.\.\.bindingFromDraft\(draft, previous\), enabled: true \}, reconnect: true \}\)/);
   assert.match(app, /onConnect=\{\(\) => void connectCodexGateway\(\)\}/);
@@ -801,11 +802,11 @@ test("保存模型组和共享供应商只使用 Codex 入口", () => {
 test("Codex 页的登录卡叫「Codex 登录身份」：和各供应商绑定的「供应商登录账号」区分开", () => {
   const auth = readSource("./NativeAuthControls.tsx");
   assert.match(auth, /title=\{t\("Codex 登录身份"\)\}/);
-  // 本地账号（API Key 解锁 ChatGPT 入口）是同一个下拉的一项，走统一的后端命令，不再是「更多设置」里的开关。
-  assert.match(auth, /value: "local",/);
-  assert.match(auth, /disabled: Boolean\(state\?\.localLoginBlockedReason\)/);
-  assert.match(auth, /invoke<NativeAuthResult>\("set_codex_login_identity", loginIdentityArgs\(value\)\)/);
-  assert.match(auth, /value === "local" && form && onSave \? <LocalAccountProfile/);
+  assert.match(auth, /title=\{t\("解锁更多入口"\)\}/);
+  assert.match(auth, /Boolean\(state\.localLoginBlockedReason\) && !unlocked/);
+  assert.match(auth, /save\(unlocked \? "none" : "local"\)/);
+  assert.match(auth, /invoke<NativeAuthResult>\("set_codex_login_identity", loginIdentityArgs\(target\)\)/);
+  assert.match(auth, /unlocked && form && onSave \? <LocalAccountProfile/);
   assert.doesNotMatch(readSource("./RelayScreen.tsx"), /ChatgptCompatRows/);
   assert.match(readSource("../src-tauri/src/lib.rs"), /gateway_commands::set_codex_login_identity,/);
   assert.doesNotMatch(auth, /t\("Codex 登录"\)/);

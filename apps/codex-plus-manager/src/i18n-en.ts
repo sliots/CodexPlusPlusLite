@@ -5,6 +5,21 @@
 
 // Plain strings: t("中文") -> EN_PLAIN["中文"].
 export const EN_PLAIN: Record<string, string> = {
+  "解锁更多入口": "Unlock more entries",
+  "纯 API（已解锁更多入口）": "Pure API (extra entries unlocked)",
+  "当前身份：": "Current identity: ",
+  "不登录 ChatGPT，用供应商的 API Key；已保存的账号会保留": "No ChatGPT sign-in; uses your provider's API key. Saved accounts are kept",
+  "开启后可打开代码审查、图像、资料库等入口，模型仍走所选供应商。需要从 Codex++ 启动 Codex，重启后生效。": "Opens Code review, Images, Library, and more while models still use the selected provider. Launch Codex from Codex++; restart to apply.",
+  "当前 auth 仍有登录凭据": "auth.json still contains sign-in credentials",
+  "当前 auth 与显式选择不一致": "auth.json does not match the selected login identity",
+  "当前连接尚未切换到所选登录身份，请重新应用": "The active connection has not switched to the selected login identity yet. Apply again.",
+  "「解锁更多入口」要从 Codex++ 启动 Codex 才生效；想直接打开 Codex 也生效，请先在首页打开「自动接管官方 App」": "\"Unlock more entries\" only works when Codex is launched from Codex++. To have it work when you open Codex directly, turn on \"Auto-takeover of the official app\" on the home page first",
+  "当前用的是官方登录或内置 OpenAI 供应商，模型请求要用真实登录；切到 API Key 供应商或本地服务后才能解锁更多入口": "The current provider is an official sign-in or the built-in OpenAI provider, whose model requests need a real sign-in. Switch to an API key provider or the local service to unlock more entries",
+  "用纯 API 时，Codex 自带的 Computer Use 可能无法列出应用和窗口。可保留模型中转，在这里选择 ChatGPT 账号并点击「应用」，再退出所有 Codex 实例并重启。": "With Pure API, Codex's built-in Computer Use may not list apps and windows. You can keep the model relay: choose a ChatGPT account here, click Apply, then quit all Codex instances and restart.",
+  "按供应商顺序同步": "Sync to provider order",
+  "已单独调整成员顺序，不会自动跟随共享供应商顺序": "Member order was customized and will not follow the shared provider order automatically",
+  "清空所有自动组的自定义成员顺序，恢复按共享供应商顺序排列": "Clear custom member order on all auto groups to follow the shared provider order",
+  "重启 Codex 失败": "Failed to restart Codex",
   "可为 Codex 接入允许外部调用的独立 API，费用按 API 服务商的规则结算。": "You can connect Codex to an external API. The API provider handles billing.",
   "工具模式": "Tool mode",
   "直接调用": "Direct calls",
@@ -715,7 +730,6 @@ export const EN_PLAIN: Record<string, string> = {
   "匹配仓库": "Match repositories",
   "多个独立安装": "Multiple independent installations",
   "重启 Codex 应用登录选择": "Restart Codex to apply sign-in selection",
-  "已写入凭证：": "Saved credentials: ",
   "更改登录选择后，请关闭所有 Codex 实例并重新启动。": "After changing sign-in selection, close all Codex instances and restart.",
   "当前直连配置不支持所选登录状态；请先调整连接身份": "The direct connection does not support the selected sign-in state. Change its session identity first.",
   "Codex 本地服务连接未启用；登录选择已保存，接入后再应用": "Codex local service connection is off. Sign-in selection is saved; connect it before applying.",
@@ -728,10 +742,6 @@ export const EN_PLAIN: Record<string, string> = {
   "尚未取得套餐用量": "Plan usage is not available yet",
   "官方未返回时间窗口": "No time windows returned by the provider",
   "订阅额度受限": "Subscription allowance restricted",
-  "不登录": "Not signed in",
-  "保留已保存账号": "Keep saved accounts",
-  "不登录时，Codex 自带的 Computer Use 可能无法列出应用和窗口。可保留模型中转，在这里选择 ChatGPT 账号并点击「应用」，再退出所有 Codex 实例并重启。":
-    "When signed out, Codex’s built-in Computer Use may be unable to list apps and windows. You can keep your model relay. Select a ChatGPT account here, click Apply, then quit all Codex instances and restart Codex.",
   "应用当前登录选择": "Apply current sign-in selection",
   "设置订阅额度": "Subscription quota settings",
   "订阅额度策略阻止了测试：请检查使用上限和官方额度是否已刷新。": "The subscription quota policy blocked this test. Check usage limits and whether official usage has been refreshed.",
@@ -2613,15 +2623,9 @@ export const EN_PLAIN: Record<string, string> = {
   "非官方登录时保留本地项目": "Keep local projects without the official login",
   "登录过 ChatGPT 后改用 API Key、本地服务或聚合供应商，Codex 每次启动都会清空项目列表。开启后由 Codex++ 启动前把最近使用账号的项目带到当前模式，切回官方登录时归还该账号；写入前自动备份。重新启动 Codex 后生效。":
     "After signing in to ChatGPT and then switching to an API key, the local service or an aggregate provider, Codex clears the project list on every launch. When on, Codex++ carries the most recent account's projects into the current mode before launch and hands them back when you return to the official login; a backup is written first. Takes effect after restarting Codex.",
-  "用 API Key 解锁代码审查、图像、资料库等入口，模型仍走所选供应商":
-    "Unlocks code review, images, the library and more with an API key; models still use the chosen provider",
-  "当前用的是官方登录或内置 OpenAI 供应商，模型请求要用真实登录；切到 API Key 供应商或本地服务后才能用虚拟账号":
-    "The active provider is an official login or the built-in OpenAI provider, which needs a real login for model requests; switch to an API key provider or the local service to use the virtual account",
   "编辑资料": "Edit profile",
   "Codex 里显示的名字、用户名和邮箱，只在本机使用，留空用默认值":
     "The name, username and email Codex shows. Used only on this computer; leave blank for the defaults",
-  "虚拟账号": "Virtual account",
-  "虚拟账号要从 Codex++ 启动 Codex 才生效；想直接打开 Codex 也生效，请先在首页打开「自动接管官方 App」": "The virtual account only works when Codex is launched from Codex++. To have it work when you open Codex directly, turn on \"Auto-takeover of the official app\" on the home page first.",
   "邮箱": "Email",
   "用户名": "Username",
   "名字": "Name",
@@ -2899,12 +2903,14 @@ export const EN_PLAIN: Record<string, string> = {
   "仅对 Codex App 和 CLI 中已经经过本地代理的请求生效，按上报用量判断压缩，不改 usage，也不自动启用代理。开关变更在下一次响应后生效；旧会话首次响应前仍可能按原估算触发压缩。": "Only applies to Codex App and CLI requests already routed through the local proxy. Uses reported usage for compaction without changing usage or enabling the proxy. Switch changes take effect after the next response; older conversations may still compact from the original estimate before their first response.",
   "强制打开几项界面侧的远程开关：隐藏升级与额度推销提示、放宽网络重试与流式超时、补开记忆、消息队列、会话时间线、侧聊 attach 与会话内权限刷新。每个开关都能在 Codex++ 设置的 Feature Lab →「Statsig 开关」里单独改，也能记录页面查询过的其他开关。只影响本机界面与超时参数，云端能力与配额不受影响；关闭后重新启动 Codex 生效。": "Force a few client-side remote switches: hide upgrade and quota upsells, relax network retry and streaming timeouts, and turn on the Statsig switches for memories, the follow-up queue, thread timeline, side-chat attach and in-thread permission refresh. Each switch can be changed individually under Feature Lab → \"Statsig switches\" in Codex++ settings, which can also record other switches the page queries. Only local UI and timeout values change; cloud capabilities and quotas are unaffected. Restart Codex after turning this off.",
   "Codex 界面语言": "Codex UI Language",
-  "选择 Codex App 的界面语言：不修改保持现状；跟随系统按系统语言显示；简体中文 / 繁体中文强制使用对应语言包，避免 Statsig/VPN 不通时回退英文。需重启 Codex 才能完整生效。": "Choose the Codex app UI language: leave it untouched, follow the system language, or force the Simplified / Traditional Chinese locale pack so the UI does not fall back to English when Statsig or the VPN is unreachable. Fully applies after restarting Codex.",
+  "Codex 更新后变成英文、在 Codex 设置里也切不回中文时，在这里选简体中文或繁体中文。「不修改」由 Codex 自己决定，「跟随系统」按系统语言显示。改完从 Codex++ 重启 Codex 生效。": "If Codex switched to English after an update and its own settings cannot switch it back, choose Simplified or Traditional Chinese here. \"Don't change\" leaves it to Codex; \"Follow system\" uses your system language. Restart Codex from Codex++ to apply.",
   "不修改": "Don't change",
   "简体中文": "Simplified Chinese",
   "繁体中文": "Traditional Chinese",
   "容量错误自动重试": "Auto-retry on capacity errors",
   "模型容量不足（Selected model is at capacity）时自动点「重试」。Codex 原生只会自动重试 4 次且带 10/30/120/300 秒倒计时，之后只剩手动按钮；开启后由 Codex++ 立刻接管，原生倒计时也不等。": "Automatically clicks Retry when the selected model is at capacity. Codex only auto-retries four times on its own, spaced by a 10/30/120/300 second countdown, and then leaves a manual button; when enabled, Codex++ takes over immediately without waiting for that countdown.",
+  "额度恢复后自动继续": "Auto-continue after quota recovers",
+  "默认关闭。只对在会话「…」菜单里选中的会话生效；当该会话最后一轮因额度用完而失败，且确认额度已恢复后，会自动发送一条继续消息并消耗额度。需要 Codex 保持打开。": "Off by default. Applies only to sessions you select from each session's \"...\" menu. When a selected session's last turn fails due to an exhausted quota and quota is confirmed available again, it automatically sends a continue message and consumes quota. Requires Codex to stay open.",
   "索引": "Index",
   "纯 API": "Pure API",
   "纯文本模型请配置此项": "Configure this for text-only models",
@@ -3478,7 +3484,7 @@ export const EN_PLAIN: Record<string, string> = {
   "端口与本地服务配置不符": "Port does not match the local service",
   "主机与本地服务配置不符": "Host does not match the local service",
   "路径与本地服务配置不符": "Path does not match the local service",
-  "工作区仍指向已停用的虚拟账号服务，请重新接入后重启 Codex": "Workspace requests still point to the disabled virtual account service. Reconnect and restart Codex.",
+  "工作区仍指向已关闭的「解锁更多入口」服务，请重新接入后重启 Codex": "Workspace requests still point to the disabled \"Unlock more entries\" service. Reconnect and restart Codex.",
   "地址缺失": "Endpoint missing",
   "当前供应商或模型已改变": "Selected provider or model changed",
   "配置格式无效": "Invalid configuration",
@@ -4765,6 +4771,9 @@ export const EN_TEMPLATE: Record<string, string> = {
   "OpenTelemetry (OTLP) 导出": "OpenTelemetry (OTLP) export",
   "累计等待上限 {0} 秒": "Cumulative wait cap: {0}s",
   "上游返回所选状态码或在流里报过载时，由 Codex++ 在本地退避后重发当前这个模型；次数用尽或累计等待达到 {0} 秒后把错误交给 Agent。": "When the upstream returns a selected status code or reports overload in the stream, Codex++ backs off and retries the current model locally. The error is returned to the agent when attempts run out or cumulative wait reaches {0}s.",
+  "将清空 {0} 个自动组的自定义成员顺序，恢复按共享供应商顺序排列。权重、路由方式、会话固定等设置会保留，之后调整供应商顺序或新增供应商时也会继续自动跟随。": "This will clear the custom member order for {0} auto group(s) so they follow the shared provider order. Weights, routing mode, session stickiness, and other settings will be kept, and future provider order changes or newly added providers will be followed automatically.",
+  "将清空 {0} 个自动组的自定义成员顺序（含 {1} 条当前未显示的模型记录），恢复按共享供应商顺序排列。权重、路由方式、会话固定等设置会保留，之后调整供应商顺序或新增供应商时也会继续自动跟随。": "This will clear the custom member order for {0} auto group(s) (including {1} currently hidden model record(s)) so they follow the shared provider order. Weights, routing mode, session stickiness, and other settings will be kept, and future provider order changes or newly added providers will be followed automatically.",
+  "将清空 {0} 条当前未显示的自动组自定义成员顺序记录，恢复按共享供应商顺序排列。权重、路由方式、会话固定等设置会保留，之后调整供应商顺序或新增供应商时也会继续自动跟随。": "This will clear {0} currently hidden auto-group custom member order record(s) so they follow the shared provider order. Weights, routing mode, session stickiness, and other settings will be kept, and future provider order changes or newly added providers will be followed automatically.",
 };
 
 // Backend (Rust) messages returned via result.message. These are translated
@@ -5163,11 +5172,15 @@ export const EN_BACKEND: Record<string, string> = {
   "没有进行中的验证。": "No verification is running.",
   "没有可验证的档位。": "No levels to verify.",
   "上游返回了成功状态，但没有任何内容": "The upstream returned success but no content",
+  "自动组顺序已按共享供应商同步。": "Auto group order synced to shared providers.",
+  "同步自动组顺序失败": "Failed to sync auto group order",
 };
 
 // 后端接在别的消息后面的提示（如切换供应商后「Codex 登录身份已退回不登录」）：
 // 前半句照常翻译，后半句按这里翻译，中间补一个空格。
 export const EN_APPENDED: Record<string, string> = {
+  "现在的供应商要用真实登录，「解锁更多入口」用不了，已自动关闭。":
+    "The current provider needs a real sign-in, so \"Unlock more entries\" can't be used and was turned off.",
   "现在的供应商要用真实登录，虚拟账号用不了，Codex 登录身份已退回「不登录」。":
     "The current provider needs a real sign-in, so the virtual account can't be used; Codex sign-in identity is back to \"Not signed in\".",
 };

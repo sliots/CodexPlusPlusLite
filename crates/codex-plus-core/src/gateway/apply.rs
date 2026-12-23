@@ -2953,7 +2953,7 @@ pub fn sync_codex_identity_after_selection(ctx: &ApplyContext) -> anyhow::Result
         {
             crate::gateway::connection_generation::publish(&ctx.codex_home)?;
         } else if settings.active_relay_id != CODEX_GATEWAY_RELAY_ID
-            && !settings.chatgpt_compat_enabled
+            && !crate::chatgpt_compat_apply::owns_files(&settings)
         {
             // 直连模式下外层切换「Codex 登录身份」时，同步自定义供应商的 requires_openai_auth，
             // 让自带凭据的纯 API 供应商无需切回「官方登录 + API」也能配合 ChatGPT 账号或退出登录。
@@ -5390,6 +5390,22 @@ pub fn reorder_auto_group_members(
             })
             .collect();
         gateway.auto_groups.insert(key, settings);
+        Ok(())
+    })?;
+    Ok(gateway)
+}
+
+/// 清空所有自动组设置的自定义成员顺序，使自动组恢复按共享供应商顺序排列。
+/// 保留权重、路由方式、会话固定、隐藏状态、隐藏成员、手动选中及未知字段；
+/// 清空后等于默认值的自动组记录会被移除。用户自建组与各 Agent 的组不受影响。
+pub fn sync_auto_groups_to_provider_order(
+    store: &GatewayStore,
+) -> anyhow::Result<GatewaySettings> {
+    let (gateway, ()) = store.update(|gateway| {
+        gateway.auto_groups.retain(|_, settings| {
+            settings.member_order.clear();
+            *settings != AutoGroupSettings::default()
+        });
         Ok(())
     })?;
     Ok(gateway)

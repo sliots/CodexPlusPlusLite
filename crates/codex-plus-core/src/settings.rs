@@ -1213,6 +1213,8 @@ pub struct BackendSettings {
     pub manager_agent_focus: String,
     #[serde(rename = "codexAppCapacityAutoRetry", default)]
     pub codex_app_capacity_auto_retry: bool,
+    #[serde(rename = "codexAppQuotaAutoContinue", default)]
+    pub codex_app_quota_auto_continue: bool,
     #[serde(rename = "codexAppTurnRewind", default)]
     pub codex_app_turn_rewind: bool,
     #[serde(rename = "codexAppAnswerOutlineEnabled", default)]
@@ -1402,6 +1404,7 @@ impl Default for BackendSettings {
             codex_app_reported_usage_compaction: false,
             manager_agent_focus: String::new(),
             codex_app_capacity_auto_retry: false,
+            codex_app_quota_auto_continue: false,
             codex_app_turn_rewind: false,
             codex_app_answer_outline_enabled: false,
             codex_goals_enabled: false,
@@ -2947,6 +2950,7 @@ fn merge_known_setting_fields(target: &mut Map<String, Value>, source: &Map<Stri
         target.insert("managerAgentFocus".to_string(), Value::String(value.to_string()));
     }
     merge_bool_setting(target, source, "codexAppCapacityAutoRetry");
+    merge_bool_setting(target, source, "codexAppQuotaAutoContinue");
     merge_bool_setting(target, source, "codexAppTurnRewind");
     merge_bool_setting(target, source, "codexAppAnswerOutlineEnabled");
     if let Some(value) = source.get("codexGoalsEnabled").and_then(Value::as_bool) {

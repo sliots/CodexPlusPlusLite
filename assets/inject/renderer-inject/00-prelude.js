@@ -933,6 +933,7 @@
       typeof codexPlusRailNavId === "string" ? `#${codexPlusRailNavId}` : null,
       typeof codexPlusRailProviderId === "string" ? `#${codexPlusRailProviderId}` : null,
       typeof capacityAutoRetryChipId === "string" ? `#${capacityAutoRetryChipId}` : null,
+      typeof quotaAutoContinueChipId === "string" ? `#${quotaAutoContinueChipId}` : null,
     ].filter(Boolean).join(", ");
     document.querySelectorAll(selector).forEach((node) => {
       codexPlusTranslateInjectedSubtree(node);

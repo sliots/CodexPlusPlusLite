@@ -302,6 +302,21 @@
       "defaultOverride": null,
       "risk": "medium",
       "note": "改写更早的消息会丢掉它之后的所有轮次；与 Codex++ 的「轮次回退」是两套机制，回退记录互不相通。"
+    },
+    {
+      "id": "1186680773",
+      "title": "模型选择器显示 Ultra 档位",
+      "description": "Codex 26.1212+ 控制模型选择器是否露出 Ultra 推理档位（multiAgentMode / includeUltraReasoningEffort）。",
+      "defaultOverride": null,
+      "risk": "low",
+      "note": "在「客户端隐藏设置」开启「模型滑块显示 Ultra 档位」时会自动覆写为开（无需打开总开关）；若总开关已开且此处显式选择，则以此处为准。仍需模型目录支持 ultra 且推理档位包含 Ultra。"
+    },
+    {
+      "id": "3693343337",
+      "title": "设置里的「可用推理级别」菜单",
+      "description": "在 Codex 原生「设置 → 常规」中显示可用推理强度档位菜单与持续模式入口。",
+      "defaultOverride": null,
+      "risk": "low"
     }
   ]
 }

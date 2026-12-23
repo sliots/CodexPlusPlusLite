@@ -120,6 +120,7 @@ export const defaultSettings: BackendSettings = {
   upstreamConnectTimeoutSecs: 5,
   upstreamStreamIdleTimeoutSecs: 300,
   codexAppCapacityAutoRetry: false,
+  codexAppQuotaAutoContinue: false,
   codexAppTurnRewind: false,
   codexAppAnswerOutlineEnabled: false,
   codexGoalsEnabled: false,

@@ -85,6 +85,7 @@ pub const GATEWAY_PAGE_COMMANDS: &[&str] = &[
     // 「Codex 登录身份」：ChatGPT 账号 / 本地账号（API Key 解锁）/ 不登录，和管理器同一个命令。
     "get_native_auth_state",
     "set_codex_login_identity",
+    "restart_codex_after_login",
     // 一家里的多个账号 / 多个 Key：分配方式、逐个停用、移除，以及浏览器登录一个账号加进这一家。
     "set_gateway_provider_rotation",
     "set_gateway_credential_settings",

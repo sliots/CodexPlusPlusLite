@@ -67,6 +67,7 @@ const demoSettings = {
   protocolProxyMapUnlistedModels: false,
   helperMaxRequestBodyMib: 128,
   codexAppCapacityAutoRetry: false,
+  codexAppQuotaAutoContinue: false,
   codexAppAnswerOutlineEnabled: false,
   codexGoalsEnabled: false,
   relayBaseUrl: "",
@@ -266,9 +267,9 @@ const gateway = ok({
     ] },
   ],
   autoGroups: [
-    { id: "auto:gpt-5.5", name: "gpt-5.5", mode: "usage", sticky: "cache", members: [{ model: "chatgpt-pro/gpt-5.5", weight: 1 }, { model: "sub2api-pool/gpt-5.5", weight: 1 }], hidden: false, customized: true },
-    { id: "auto:deepseek-v4-pro", name: "deepseek-v4-pro", mode: "inOrder", sticky: "cache", members: [{ model: "deepseek/deepseek-v4-pro", weight: 1 }, { model: "sub2api-pool/deepseek-v4-pro", weight: 1 }], hidden: false, customized: false },
-    { id: "auto:kimi-k2-turbo", name: "kimi-k2-turbo", mode: "inOrder", sticky: "cache", members: [{ model: "kimi/kimi-k2-turbo", weight: 1 }, { model: "newapi-pool/kimi-k2-turbo", weight: 1 }], hidden: false, customized: false },
+    { id: "auto:gpt-5.5", name: "gpt-5.5", mode: "usage", sticky: "cache", members: [{ model: "chatgpt-pro/gpt-5.5", weight: 1 }, { model: "sub2api-pool/gpt-5.5", weight: 1 }], hidden: false, customized: true, orderCustomized: false },
+    { id: "auto:deepseek-v4-pro", name: "deepseek-v4-pro", mode: "inOrder", sticky: "cache", members: [{ model: "sub2api-pool/deepseek-v4-pro", weight: 1 }, { model: "deepseek/deepseek-v4-pro", weight: 1 }], hidden: false, customized: true, orderCustomized: true },
+    { id: "auto:kimi-k2-turbo", name: "kimi-k2-turbo", mode: "inOrder", sticky: "cache", members: [{ model: "kimi/kimi-k2-turbo", weight: 1 }, { model: "newapi-pool/kimi-k2-turbo", weight: 1 }], hidden: false, customized: false, orderCustomized: false },
   ],
   agents: [
     { agent: "codex", name: "Codex", version: "26.1029", enabled: true, baseUrl: "http://127.0.0.1:63130/gw/codex", defaultModel: "group/coding", models: [] },
@@ -514,6 +515,7 @@ const demoBuiltins = [
   ["turn-rewind", "轮次回退", true, "user:pomodoro_timer"],
   ["side-chat-save", "侧聊保存", true, null], ["history-turn-recovery", "历史轮次补全", true, null],
   ["capacity-auto-retry", "容量不足自动重试", true, null],
+  ["quota-auto-continue", "额度恢复后自动继续", false, null],
   ["model-picker-groups", "模型分组", true, null],
   ["plugin-market-unlock", "插件市场解锁", true, null],
   ["session-title-hook", "会话标题中间件", true, null],
@@ -566,11 +568,47 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       return { ...gateway, health: { keys: [...gateway.health.keys], providers: [...gateway.health.providers] } } as T;
     }
     case "reorder_gateway_providers": {
-      // 拖动排序：演示数据跟着换顺序。
+      // 拖动排序：演示数据跟着换顺序；未自定义顺序的自动组同步按池顺序重排。
       const ids = (args.ids as string[] | undefined) ?? [];
       const rank = (id: string) => (ids.includes(id) ? ids.indexOf(id) : ids.length);
       gateway.pool.sort((a, b) => rank(a.id) - rank(b.id));
-      return { ...gateway, pool: [...gateway.pool] } as T;
+      const poolIndex = (memberModel: string) => {
+        const providerId = memberModel.split("/")[0] ?? "";
+        const idx = gateway.pool.findIndex((p) => p.id === providerId);
+        return idx < 0 ? gateway.pool.length : idx;
+      };
+      for (const group of gateway.autoGroups) {
+        if (!group.orderCustomized) {
+          group.members.sort((a, b) => poolIndex(a.model) - poolIndex(b.model));
+        }
+      }
+      return { ...gateway, pool: [...gateway.pool], autoGroups: gateway.autoGroups.map((g) => ({ ...g, members: [...g.members] })) } as T;
+    }
+    case "reorder_gateway_auto_group_members": {
+      const model = String(args.model ?? "").toLowerCase();
+      const models = (args.models as string[] | undefined) ?? [];
+      const group = gateway.autoGroups.find((item) => item.name.toLowerCase() === model);
+      if (group) {
+        const rank = (name: string) => (models.includes(name) ? models.indexOf(name) : models.length);
+        group.members.sort((a, b) => rank(a.model) - rank(b.model));
+        group.customized = true;
+        group.orderCustomized = true;
+      }
+      return { ...gateway, autoGroups: gateway.autoGroups.map((g) => ({ ...g, members: [...g.members] })) } as T;
+    }
+    case "sync_gateway_auto_groups_to_provider_order": {
+      const poolIndex = (memberModel: string) => {
+        const providerId = memberModel.split("/")[0] ?? "";
+        const idx = gateway.pool.findIndex((p) => p.id === providerId);
+        return idx < 0 ? gateway.pool.length : idx;
+      };
+      for (const group of gateway.autoGroups) {
+        group.members.sort((a, b) => poolIndex(a.model) - poolIndex(b.model));
+        group.orderCustomized = false;
+        const hasOtherCustom = group.mode !== "inOrder" || group.sticky !== "cache" || group.hidden || group.members.some((m) => m.weight > 1);
+        group.customized = hasOtherCustom;
+      }
+      return { ...gateway, message: "自动组顺序已按共享供应商同步。", autoGroups: gateway.autoGroups.map((g) => ({ ...g, members: [...g.members] })) } as T;
     }
     case "load_gateway_quota_history": return quotaHistory(String(args.id ?? "")) as T;
     case "load_gateway_quota_value": return {
@@ -580,15 +618,16 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
         { windowMinutes: 10080, usedPercent: 42, deltaPercent: 18, observedCostUsd: 21.6, equivalentFullUsd: 120, remainingUsd: 69.6, requestCount: 34, unpricedRequests: 0, confidence: "high", basis: "interval", fromMs: Date.now() - 172_800_000, toMs: Date.now(), note: "基于本机同区间实测百分比增量与 API 基准价推算" },
       ],
     } as T;
+    case "ssh_provider_session": return { targets: [], active: null, message: "" } as T;
     case "get_native_auth_state": return ok({ ...nativeAuthState }) as T;
     case "set_codex_login_identity": {
-      // 照参数切换登录身份：选「虚拟账号」点「应用」后停在虚拟账号上（宣传片里会演示这一步）。
+      // 照参数切换登录身份：打开「解锁更多入口」后保持打开（宣传片里会演示这一步）。
       const kind = String(args.kind ?? "none");
       Object.assign(nativeAuthState, {
         localLogin: kind === "local",
         selection: kind === "account" ? { mode: "account", accountRef: String(args.accountRef ?? "") } : { mode: kind },
         actualAccountRef: kind === "account" ? String(args.accountRef ?? "") : null,
-        actualLabel: kind === "local" ? L("虚拟账号", "Virtual account") : kind === "account" ? "demo@example.com" : "",
+        actualLabel: kind === "local" ? L("纯 API（已解锁更多入口）", "Pure API (extra entries unlocked)") : kind === "account" ? "demo@example.com" : "",
       });
       return ok({ ...nativeAuthState }) as T;
     }

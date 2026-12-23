@@ -1,6 +1,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 fn main() {
+    // 虚拟账号的登录代理：Codex 把本程序当成自己的内核拉起，必须在其它任何处理之前。
+    if let Some(code) = codex_plus_core::codex_login_proxy::run_if_invoked() {
+        std::process::exit(code);
+    }
     let args: Vec<_> = std::env::args_os().collect();
     // 上游安装留下的 MCP、worker、更新器和皮肤链接不能回落成一次 GUI 启动。
     if args.iter().skip(1).filter_map(|arg| arg.to_str()).any(|arg| {

@@ -152,6 +152,7 @@ export type BackendSettings = {
   /** 流式响应相邻数据块之间的空闲超时（秒，30~3600）。 */
   upstreamStreamIdleTimeoutSecs: number;
   codexAppCapacityAutoRetry: boolean;
+  codexAppQuotaAutoContinue: boolean;
   codexAppTurnRewind: boolean;
   codexAppAnswerOutlineEnabled: boolean;
   codexGoalsEnabled: boolean;

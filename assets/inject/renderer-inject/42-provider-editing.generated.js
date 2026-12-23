@@ -1796,6 +1796,7 @@ ${key} = ${value}`]);
     agentPoolProviders: () => agentPoolProviders,
     allGroups: () => allGroups,
     appendGroupMembers: () => appendGroupMembers,
+    autoGroupOrderSyncScope: () => autoGroupOrderSyncScope,
     averageDuration: () => averageDuration,
     axisLabelIndexes: () => axisLabelIndexes,
     batchMemberRows: () => batchMemberRows,
@@ -2248,6 +2249,21 @@ ${count + 1}`;
       ordered.push(...remaining.splice(index, 1));
     }
     return ordered;
+  }
+  function autoGroupOrderSyncScope(payload) {
+    if (!payload) return { visible: 0, inactive: 0, total: 0 };
+    const visibleKeys = /* @__PURE__ */ new Set();
+    let visible = 0;
+    for (const group of payload.autoGroups ?? []) {
+      visibleKeys.add(group.name.toLowerCase());
+      if (group.orderCustomized) visible += 1;
+    }
+    let inactive = 0;
+    for (const [key, settings] of Object.entries(payload.gateway.autoGroups ?? {})) {
+      if (visibleKeys.has(key.toLowerCase())) continue;
+      if (Array.isArray(settings?.memberOrder) && settings.memberOrder.length > 0) inactive += 1;
+    }
+    return { visible, inactive, total: visible + inactive };
   }
   function matchesGatewayAgent(agent, text) {
     const normalize = (value) => value.toLowerCase().replace(/[\s._-]+/g, "");
@@ -3565,7 +3581,7 @@ ${count + 1}`;
       endpoint_host_mismatch: "主机与本地服务配置不符",
       endpoint_port_mismatch: "端口与本地服务配置不符",
       endpoint_path_mismatch: "路径与本地服务配置不符",
-      workspace_backend_stale: "工作区仍指向已停用的虚拟账号服务，请重新接入后重启 Codex",
+      workspace_backend_stale: "工作区仍指向已关闭的「解锁更多入口」服务，请重新接入后重启 Codex",
       selection_changed: "当前供应商或模型已改变",
       managed_config_changed: "托管配置已改变"
     };
