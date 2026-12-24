@@ -495,7 +495,7 @@ function localizedPackageText(
 /// 本地服务的几个页签带上「本地服务」，免得「设置」「路由」看不出是哪一页。
 function managerRouteLabel(id: string): string {
   if (!isKnownRoute(id)) return id;
-  return localServiceRoutes.includes(id) ? `${t("本地服务")} · ${routeTitle(id)}` : routeTitle(id);
+  return id !== "hub" && localServiceRoutes.includes(id) ? `${t("本地服务")} · ${routeTitle(id)}` : routeTitle(id);
 }
 
 /// 本地脚本一行：名称 / 来源 / 开关 + 状态 / 操作。

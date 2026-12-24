@@ -204,6 +204,7 @@
     installStyle();
     installCodexServiceTierDispatcherPatch();
     installCodexAppServerClientPrototypePatch();
+    runScanStep(codexPlusKeepVirtualAccountInWork);
     installCodexManagedSessionListener();
     const dispatcher = window.__codexPlusManagedSessionDispatcher?.dispatcher;
     if (dispatcher) installCodexManagedSessionDispatcher(dispatcher);

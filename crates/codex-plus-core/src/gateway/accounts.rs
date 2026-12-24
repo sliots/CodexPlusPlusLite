@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use super::subscriptions::editor_kit::percent_decode;
 use crate::official_login::{GATEWAY_OWNED_MARKER, OFFICIAL_OAUTH_CLIENT_ID};
 use crate::settings::{RelayMode, RelayProfile, RelayProtocol};
 
@@ -129,7 +130,7 @@ fn callback_query(request_line: &str, callback_path: &str) -> Option<BTreeMap<St
     let mut params = BTreeMap::new();
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        params.entry(decode(key)).or_insert_with(|| decode(value));
+        params.entry(percent_decode(key)).or_insert_with(|| percent_decode(value));
     }
     Some(params)
 }
@@ -147,28 +148,6 @@ fn callback_result(params: BTreeMap<String, String>) -> Result<BTreeMap<String, 
         return Err("回调里没有授权码".to_string());
     }
     Ok(params)
-}
-
-fn decode(value: &str) -> String {
-    let bytes = value.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'+' => out.push(b' '),
-            b'%' if index + 2 < bytes.len() => {
-                if let Ok(byte) = u8::from_str_radix(&value[index + 1..index + 3], 16) {
-                    out.push(byte);
-                    index += 2;
-                } else {
-                    out.push(b'%');
-                }
-            }
-            byte => out.push(byte),
-        }
-        index += 1;
-    }
-    String::from_utf8_lossy(&out).to_string()
 }
 
 pub(crate) fn jwt_claims(token: &str) -> Value {
@@ -278,12 +257,17 @@ pub fn account_from_auth_json(raw: &str) -> anyhow::Result<ChatGptAccount> {
     Ok(account)
 }
 
+fn plan_display_suffix(plan: &str) -> String {
+    let mut chars = plan.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(first) => format!(" {}{}", first.to_uppercase(), chars.as_str()),
+    }
+}
+
 /// 登录得到的账号做成网关供应商（官方通道，Responses 协议，没有地址和 Key）。
 pub fn chatgpt_relay(account: &ChatGptAccount, models: &[String]) -> RelayProfile {
-    let plan = match account.plan.as_str() {
-        "" => String::new(),
-        plan => format!(" {}", plan[..1].to_uppercase() + &plan[1..]),
-    };
+    let plan = plan_display_suffix(&account.plan);
     let name = if account.email.is_empty() {
         format!("ChatGPT{plan}")
     } else {
@@ -1948,10 +1932,7 @@ pub fn chatgpt_api_relay(account: &SiwcAccount, models: &[String]) -> RelayProfi
         "expires_at_ms": account.expires_at_ms,
         "api_base": SIWC_API,
     });
-    let plan = match account.plan.as_str() {
-        "" => String::new(),
-        plan => format!(" {}", plan[..1].to_uppercase() + &plan[1..]),
-    };
+    let plan = plan_display_suffix(&account.plan);
     let who = if account.email.is_empty() {
         &account.subject
     } else {
@@ -2416,6 +2397,15 @@ async fn prepare_copilot(relay: &RelayProfile, value: &Value) -> anyhow::Result<
 mod tests {
     use super::*;
 
+    /// 本机回调端口谁都能连：百分号后跟多字节字符时按原文保留，不能崩掉登录任务。
+    #[test]
+    fn callback_query_survives_percent_before_multibyte_text() {
+        let params = callback_query("GET /auth/callback?code=a%2Fb+c&state=100%中文&x=%E4%B8%AD HTTP/1.1", "/auth/callback").unwrap();
+        assert_eq!(params["code"], "a/b c");
+        assert_eq!(params["state"], "100%中文");
+        assert_eq!(params["x"], "中");
+    }
+
     #[test]
     fn masks_account_names_like_the_manager() {
         assert_eq!(
@@ -2533,6 +2523,8 @@ mod tests {
                 model_prices: Default::default(),
                 model_windows: Default::default(),
                 context_window: None,
+                max_output_tokens: None,
+                model_max_output_tokens: Default::default(),
                 proxy: String::new(),
                 key_rpm: None,
                 key_concurrency: None,
@@ -2949,6 +2941,8 @@ mod tests {
                 model_prices: Default::default(),
                 model_windows: Default::default(),
                 context_window: None,
+                max_output_tokens: None,
+                model_max_output_tokens: Default::default(),
                 proxy: String::new(),
                 key_rpm: None,
                 key_concurrency: None,
@@ -3236,5 +3230,14 @@ mod tests {
         })
         .to_string();
         assert!(account_from_auth_json(&fake).is_err());
+    }
+
+    #[test]
+    fn plan_display_suffix_handles_empty_ascii_and_multibyte_utf8() {
+        assert_eq!(plan_display_suffix(""), "");
+        assert_eq!(plan_display_suffix("plus"), " Plus");
+        assert_eq!(plan_display_suffix("pro"), " Pro");
+        assert_eq!(plan_display_suffix("专业版"), " 专业版");
+        assert_eq!(plan_display_suffix("élan"), " Élan");
     }
 }

@@ -6,13 +6,14 @@ import vm from "node:vm";
 import ts from "typescript";
 import * as jsxRuntime from "react/jsx-runtime";
 import { mergeRotatedAuthContents, rebaseSettingsEdits } from "./settings-rebase.ts";
+import { readAppComponentSource } from "./app-source.test-helper.ts";
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
 const compile = (code: string) => ts.transpileModule(code, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
 const dialogCode = compile(read("./AgentConfigEditor.tsx"));
-const app = ts.createSourceFile("App.tsx", read("./App.tsx"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const app = ts.createSourceFile("App.tsx", readAppComponentSource(), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const relayEditor = ts.createSourceFile("RelayEditor.tsx", read("./RelayEditor.tsx"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const translate = { t: (value: string) => value, tf: (value: string, args: string[]) => value.replace("{0}", args[0]) };
 
@@ -98,6 +99,7 @@ test("Codex 模板保存冲突时保留草稿，不重试，成功后才提示�
     ...translate,
     useState: hooks.useState, useEffect: hooks.useEffect, exports: {}, require: () => jsxRuntime,
     Button: "button", CxLoading: "loading", Save: "svg", SyncedTextarea: "textarea", errorText: String,
+    settingsRequestSeqRef: { current: 0 },
     settingsRef: { current: { status: "ok", settings } }, isSuccessStatus: (status: string) => status === "ok",
     run: async (task: () => unknown) => {
       try { return await task(); } catch (error) { notices.push(String(error)); return null; }

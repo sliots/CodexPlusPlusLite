@@ -67,3 +67,7 @@ export function appDeclarationSource(name: string): string {
   }
   return declarations.get(name) ?? variables.get(name) ?? "";
 }
+
+export function readAppComponentSource(): string {
+  return sourceText("App.tsx");
+}

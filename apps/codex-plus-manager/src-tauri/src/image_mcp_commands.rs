@@ -1,6 +1,7 @@
 //! Codex 原生生图模型和供应商参数。外部客户端的 MCP 适配器不参与 Lite 构建。
 use std::collections::BTreeMap;
 
+use anyhow::Context;
 use codex_plus_core::gateway::images::ImageGenerationConfig;
 use codex_plus_core::gateway::store::GatewayStore;
 use codex_plus_core::tools::ToolId;
@@ -25,6 +26,10 @@ fn save(
     inline_urls: Option<bool>,
 ) -> anyhow::Result<Value> {
     let store = GatewayStore::default();
+    let codex_image_changed = agent_models
+        .as_ref()
+        .is_some_and(|models| models.contains_key(ToolId::Codex.as_str()));
+    let mut codex_bound = false;
     store.update(|gateway| {
         if let Some(inline) = inline_urls {
             gateway.image_keep_urls.retain(|id| id != ToolId::Codex.as_str());
@@ -51,8 +56,19 @@ fn save(
                 }
             }
         }
+        codex_bound = gateway
+            .binding(&ToolId::Codex)
+            .is_some_and(|binding| binding.enabled);
         Ok(())
     })?;
+    if codex_image_changed && codex_bound {
+        // 与旧版 `save_gateway_image_model` 对齐：修改 Codex 生图模型后立即同步
+        // `~/.codex/config.toml` 的 `x-openai-actor-authorization` 占位头，避免会话内 `image_gen` 工具消失。
+        codex_plus_core::gateway::apply::refresh_enabled_coalesced_wait(
+            &crate::gateway_commands::context(),
+        )
+        .context("生图设置已保存，但应用 Codex 配置失败")?;
+    }
     status()
 }
 

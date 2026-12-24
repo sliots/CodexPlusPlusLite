@@ -29,16 +29,15 @@ test("只保留一条侧栏，旧的图标栏和 Agent 子侧栏都已移除", (
   assert.doesNotMatch(styles, /\.app-rail\b|\.tool-chip\b|\.rail-brand\b/);
 });
 
-test("本地服务在主侧栏只占一个入口，页内两个页签（服务与接入、路由）；Agent 点名字回到上次看的页面，没有就到各自的落脚页", () => {
+test("本地服务在主侧栏只占一个入口，页内三个页签（总览、服务与接入、路由）；Agent 点名字回到上次看的页面，没有就到各自的落脚页", () => {
   const sidebar = functionSource("AppSidebar");
   assert.doesNotMatch(sidebar, /className=\{`cx-side-card[^`]*`\} data-tour="hub"/);
   // 主侧栏没有本地服务（原聚合网关）一组。
   assert.doesNotMatch(sidebar, /data-group="gateway"|const gatewayEntries/);
-  // 总览独立在主侧栏「首页」下面；「本地服务」保留一个入口、页内两个页签（服务与接入、路由），两者互不抢选中态。
-  assert.match(sidebar, /\{ key: "hub", route: "hub", label: t\("总览"\), icon: LayoutDashboard, match: \["hub"\] \}/);
-  assert.ok(sidebar.indexOf('key: "home"') < sidebar.indexOf('key: "hub"') && sidebar.indexOf('key: "hub"') < sidebar.indexOf('key: "customize"'));
-  assert.match(sidebar, /\{ key: "localService", route: "gateway", label: t\("本地服务"\), icon: Waypoints, match: \["gatewaySettings", \.\.\.localServiceRoutes\] \}/);
-  assert.match(text, /export const localServiceRoutes: Route\[\] = \["gateway", "gatewayRouting"\];/);
+  assert.doesNotMatch(sidebar, /key: "hub"|computerUseSupported/);
+  assert.equal(sidebar.match(/key: "customize"/g)?.length, 1);
+  assert.match(sidebar, /\{ key: "localService", route: "hub", label: t\("本地服务"\), icon: Waypoints, match: \["gatewaySettings", \.\.\.localServiceRoutes\] \}/);
+  assert.match(text, /export const localServiceRoutes: Route\[\] = \["hub", "gateway", "gatewayRouting"\];/);
   assert.match(text, /export const isLocalServiceRoute = \(route: Route\) => route === "gatewaySettings" \|\| localServiceRoutes\.includes\(route\);/);
   assert.match(functionSource("App"), /isLocalServiceRoute\(route\) \? <LocalServiceTabs onChange=\{\(next\) => void navigate\(next\)\} value=\{route\} \/> : null/);
   // 旧深链跳到 gatewayProviders 时直接导向对应 Agent 的供应商页，不再进独立共享供应商页。
@@ -209,10 +208,10 @@ test("全局管理保留 Codex 请求日志、会话、MCP、Skills 和提示词
   assert.match(sidebar, /match: customizeRoutes/);
   assert.match(sidebar, /key: "usage"/);
   // 用量也记直连代理的请求，放在第一组。
-  const general = sidebar.slice(sidebar.indexOf("const general: SideEntry[]"), sidebar.indexOf("const extensionItems"));
-  assert.match(general, /\{ key: "usage", route: "gatewayUsage", label: t\("用量"\), icon: BarChart3, match: \["gatewayUsage", "requestLog"\] \}/);
+  const daily = sidebar.slice(sidebar.indexOf("const daily: SideEntry[]"), sidebar.indexOf("const extensionItems"));
+  assert.match(daily, /\{ key: "usage", route: "gatewayUsage", label: t\("用量"\), icon: BarChart3, match: \["gatewayUsage", "requestLog"\] \}/);
   // 使用模式已经取消：第一组的入口全部显示，不再按模式过滤。
-  assert.match(sidebar, /<div className="cx-side-group">\{general\.map\(renderEntry\)\}<\/div>/);
+  assert.match(sidebar, /<div className="cx-side-group">\{daily\.map\(renderEntry\)\}<\/div>/);
   assert.doesNotMatch(text, /routeVisible|visibleRoutes|agent-focus/);
   assert.match(text, /const customizeRoutes: Route\[\] = \["context", "skills", "prompts"\];/);
   // 本地服务的几页不进设置模式。
@@ -279,7 +278,9 @@ test("「Codex 连接」页顶部是连接方式（经网关 / 直连）：没�
   assert.match(relay, /const \[viewMode, setViewMode\] = useState<CodexConnectionMode>\(actualMode\);/);
   assert.match(relay, /<CodexProviderList[\s\S]*?mode=\{mode\}[\s\S]*?profiles=\{visibleProfiles\}/);
   // 供应商列表是主体、放最前面；连接方式和聚合时的默认模型在「供应商」分区标题行右侧，不再单独占一张卡。
-  assert.match(relay, /<CxSection\n\s*aside=\{\(\n\s*<>[\s\S]*?<CodexModeControls[\s\S]*onAggregate=\{\(\) => \{[\s\S]*?onConnectGateway\?\.\(\);[\s\S]*?\}\}[\s\S]*onDirect=\{\(\) => setViewMode\("direct"\)\}/);
+  assert.match(relay, /<CxSection\n\s*aside=\{\(\n\s*<>[\s\S]*?<CodexModeControls[\s\S]*onAggregate=\{\(\) => setViewMode\("aggregate"\)\}[\s\S]*onDirect=\{\(\) => setViewMode\("direct"\)\}/);
+  assert.match(relay, /<CodexProviderList[\s\S]*?onConnectGateway=\{onConnectGateway\}/);
+  assert.match(functionSource("CodexProviderList"), /onClick=\{\(\) => onConnectGateway\(\)\}/);
   assert.doesNotMatch(relay, /<CodexModeCard/);
   assert.match(relay, /if \(takenOverByGateway && profileId !== CODEX_GATEWAY_RELAY_ID\) \{\n\s*if \(onSwitchDirectFromGateway\) \{\n\s*onSwitchDirectFromGateway\(profileId\);/);
   assert.match(relay, /const visibleProfiles = normalized\.relayProfiles\.filter\(\(profile\) => profile\.id !== CODEX_GATEWAY_RELAY_ID\);/);
@@ -427,11 +428,11 @@ test("首页保留状态和常用入口，不加载推荐内容", () => {
   assert.equal((text.match(/<HomeScreen\b/g) ?? []).length, 1);
   assert.doesNotMatch(text, /SponsorBoard|FloatingSponsor/);
   // 首页是侧栏主模式第一项。
-  assert.match(functionSource("AppSidebar"), /const general: SideEntry\[\] = \[\n\s*\{ key: "home", route: "home", label: t\("首页"\), icon: House, match: \["home"\] \},/);
+  assert.match(functionSource("AppSidebar"), /const daily: SideEntry\[\] = \[\n\s*\{ key: "home", route: "home", label: t\("首页"\), icon: House, match: \["home"\] \},/);
   assert.doesNotMatch(app, /refreshAds|setSponsorAds|featuredAds/);
   assert.doesNotMatch(text.slice(text.indexOf("const settingsModeRoutes"), text.indexOf("const customizeRoutes")), /"recommendations"/);
   const home = functionSource("HomeScreen");
-  const order = ['title={t("状态")}', 'className="home-metrics"'].map((needle) => home.indexOf(needle));
+  const order = ['title={t("状态")}', 'title={t("今日")}', '<TodayStats usage={usage} />'].map((needle) => home.indexOf(needle));
   assert.ok(order.every((index, position) => index > 0 && (position === 0 || index > order[position - 1])), String(order));
   assert.match(home, /className="home-agent-grid"/);
   assert.match(home, /const gatewayInUse = connected\.size > 0;/);
@@ -753,7 +754,7 @@ test("切换页面时正文在原地淡入、不位移，标题行和页签不�
   assert.match(keyframes[1], /from \{\n    opacity: 0;\n  \}/);
   assert.doesNotMatch(keyframes[1], /transform|translate|scale|\bto \{|100%/);
   // .screen 容器自身仍不做动画（整页位移会带着吸顶标题一起动）。
-  assert.match(styles, /\.shell :is\(\.topbar, \.screen\) \{\n  animation: none;\n  transition: none;\n\}/);
+  assert.match(styles, /\.shell \.screen \{\n  animation: none;\n  transition: none;\n\}/);
 });
 
 test("侧栏切换不生硬：子页面列表展开 / 收起有高度过渡，选中底色是一块滑动的色块", () => {
@@ -777,17 +778,21 @@ test("侧栏切换不生硬：子页面列表展开 / 收起有高度过渡，�
   assert.match(indicator, /prefers-reduced-motion: reduce/);
 });
 
-test("标题行右侧的按钮同一种外形：30px 高、8px 圆角、12.5px 字，主按钮实底、次按钮描边", () => {
+test("标题行右侧的按钮同一种外形：30px 高、8px 圆角、正文字号，主按钮实底、次按钮描边", () => {
   const cursorUi = readSource("./cursor-ui.css");
+  const tokens = readSource("./styles.css");
+  assert.match(tokens, /--control-h: 30px;/);
+  assert.match(tokens, /--radius-md: 8px;/);
+  assert.match(tokens, /--fs-body: 13px;/);
   // 主按钮、次按钮和通用 Button 保持同一个外形。
   const shape = cursorUi.match(/:root \.shell \.cx-page-head \.topbar-actions :is\(\.cx-primary, \.cx-secondary, button\.bg-primary\) \{\n([^}]*)\}/);
   assert.ok(shape, "page head button shape rule should exist");
-  for (const declaration of ["height: 30px;", "padding: 0 12px;", "border-radius: 8px;", "box-shadow: none;", "font-size: 12.5px;"]) {
+  for (const declaration of ["height: var(--control-h);", "padding: 0 12px;", "border-radius: var(--radius-md);", "box-shadow: none;", "font-size: var(--fs-body);"]) {
     assert.ok(shape[1].includes(declaration), declaration);
   }
   // 只统一外形，不动底色和描边：主次之分保留。
   assert.doesNotMatch(shape[1], /background|border:|border-color|color:/);
-  assert.match(cursorUi, /:root \.shell \.cx-page-head \.topbar-actions :is\(\.mg-icon-button, \.gw-icon-button\) \{\n  width: 30px;\n  height: 30px;\n  border-radius: 8px;\n\}/);
+  assert.match(cursorUi, /:root \.shell \.cx-page-head \.topbar-actions :is\(\.mg-icon-button, \.gw-icon-button\) \{\n  width: var\(--control-h\);\n  height: var\(--control-h\);\n  border-radius: var\(--radius-md\);\n\}/);
   // 启动 Codex 是通用 Button 的实底样式，靠 bg-primary 这个类被上面的规则选中。
   assert.match(readSource("./CodexLaunchButton.tsx"), /className="codex-launch-button"[\s\S]*?variant="default"/);
 });
@@ -825,18 +830,19 @@ test("程序内全部弹框统一到管理页居中弹窗风格：毛玻璃遮�
   assert.match(cursorUi, /:root \.shell \.plugin-market-detail-dialog::backdrop \{[^}]*backdrop-filter: blur\(4px\) saturate\(130%\);/);
   assert.match(cursorUi, /:root \.palette-backdrop \{[^}]*backdrop-filter: blur\(4px\) saturate\(130%\);/);
 
+  assert.match(stylesCss, /--radius-xl: 14px;/);
   // 弹框外壳统一：14px 圆角、input 描边、surface-raised 底、入场动画，不再出现旧的 8px/12px/16px 混用。
-  assert.match(cursorUi, /:root \.pf-modal,\n:root \.gw-modal \{[^}]*border: 1px solid hsl\(var\(--input\)\);[^}]*border-radius: 14px;[^}]*background: hsl\(var\(--surface-raised\)\);[^}]*animation: modal-rise 180ms var\(--motion-ease\);/);
+  assert.match(cursorUi, /:root \.pf-modal,\n:root \.gw-modal \{[^}]*border: 1px solid hsl\(var\(--input\)\);[^}]*border-radius: var\(--radius-xl\);[^}]*background: hsl\(var\(--surface-raised\)\);[^}]*animation: modal-rise 180ms var\(--motion-ease\);/);
   assert.match(gatewayCss, /\.gw-modal-backdrop \{[^}]*backdrop-filter: blur\(4px\) saturate\(130%\);/);
-  assert.match(gatewayCss, /\.gw-portal \.gw-disconnect-modal \{[^}]*border-radius: 14px;/);
-  assert.match(formCss, /\.pf-modal \{[^}]*border-radius: 14px;[^}]*background: hsl\(var\(--surface-raised\)\);/);
+  assert.match(gatewayCss, /\.gw-portal \.gw-disconnect-modal \{[^}]*border-radius: var\(--radius-xl\);/);
+  assert.match(formCss, /\.pf-modal \{[^}]*border-radius: var\(--radius-xl\);[^}]*background: hsl\(var\(--surface-raised\)\);/);
   assert.match(marketCss, /\.shell \.plugin-market-detail-dialog::backdrop \{[^}]*backdrop-filter: blur\(4px\) saturate\(130%\);/);
-  assert.match(stylesCss, /\.palette \{[^}]*border-radius: 14px;/);
+  assert.match(stylesCss, /\.palette \{[^}]*border-radius: var\(--radius-xl\);/);
 
   // 标题栏、输入控件、底栏按钮统一到管理页弹窗（.mg-modal）规范。
-  assert.match(cursorUi, /:root \.pf-modal > \.pf-head strong,\n:root \.gw-modal > header strong,\n:root \.gw-modal > header h2 \{[^}]*font-size: 16px;/);
+  assert.match(cursorUi, /:root \.pf-modal > \.pf-head strong,\n:root \.gw-modal > header strong,\n:root \.gw-modal > header h2 \{[^}]*font-size: var\(--fs-heading\);/);
   assert.match(cursorUi, /:root \.pf-modal > \.pf-head > \.pf-icon svg,\n:root \.gw-modal > header > \.gw-icon-button svg \{[^}]*width: 18px;\n  height: 18px;/);
-  assert.match(cursorUi, /:root :is\(\.pf-modal, \.gw-modal, \.modal-card\) :is\([\s\S]*?border-radius: 6px;[\s\S]*?background-color: hsl\(var\(--background\) \/ 0\.6\);/);
+  assert.match(cursorUi, /:root :is\(\.pf-modal, \.gw-modal, \.modal-card\) :is\([\s\S]*?border-radius: var\(--radius-sm\);[\s\S]*?background-color: hsl\(var\(--background\) \/ 0\.6\);/);
   assert.match(cursorUi, /:root \.pf-modal > \.pf-foot,\n:root \.gw-modal > footer \{[^}]*justify-content: flex-end;[^}]*padding: 12px 18px;/);
 
 });

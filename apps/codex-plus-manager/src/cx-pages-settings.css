@@ -5,11 +5,12 @@
 /* 卡片外的小标题用灰色小字（Cursor 设置页的样子）。 */
 :root .shell .screen[data-settings-mode="true"] .cx-section-head h2 {
   color: hsl(var(--muted-foreground));
-  font-size: 12.5px;
+  font-size: var(--fs-small);
   font-weight: 500;
 }
 
-:root .shell .screen[data-settings-mode="true"] .cx-section + .cx-section {
+:root .shell .screen[data-settings-mode="true"] .cx-section + .cx-section,
+:root .shell .screen[data-settings-mode="true"] .cx-section + .cloud-sync-panel {
   margin-top: 20px;
 }
 
@@ -37,14 +38,14 @@
 :root .shell .cx-set-path {
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 :root .shell .cx-set-value {
   color: hsl(var(--muted-foreground));
-  font-size: 12.5px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -66,7 +67,7 @@
   gap: 8px;
   padding: 0 14px;
   color: hsl(var(--foreground) / 0.85);
-  font-size: 13px;
+  font-size: var(--fs-body);
   cursor: pointer;
   list-style: none;
 }
@@ -79,7 +80,7 @@
   content: "›";
   width: 10px;
   color: hsl(var(--muted-foreground));
-  font-size: 15px;
+  font-size: var(--fs-title);
   transition: transform 0.15s ease;
 }
 
@@ -89,7 +90,7 @@
 
 :root .shell .cx-set-block {
   padding: 0 14px 14px;
-  font-size: 12.5px;
+  font-size: var(--fs-body);
 }
 
 /* 日志 / 诊断：等宽文本卡片，不再套第二层边框。 */
@@ -108,7 +109,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   resize: vertical;
 }
 
@@ -117,7 +118,7 @@
   padding: 0 4px;
   color: hsl(var(--muted-foreground));
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-micro);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -142,17 +143,16 @@
 
 :root .shell .cx-set-switches .switch-row strong {
   color: hsl(var(--foreground));
-  font-size: 13.5px;
+  font-size: var(--fs-body);
   font-weight: 500;
 }
 
 :root .shell .cx-set-switches .switch-row small {
   margin-top: 2px;
-  overflow: hidden;
   color: hsl(var(--muted-foreground));
-  font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 /* 从属开关缩进一级。 */
@@ -172,7 +172,7 @@
   padding: 10px 14px;
   border-top: 1px solid hsl(var(--cx-row-divider));
   color: hsl(var(--status-error));
-  font-size: 12px;
+  font-size: var(--fs-small);
   line-height: 1.5;
 }
 
@@ -185,7 +185,7 @@
   min-width: 0;
   margin-left: 6px;
   color: hsl(var(--muted-foreground));
-  font-size: 12px;
+  font-size: var(--fs-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -198,13 +198,13 @@
   width: 380px;
   max-width: 100%;
   height: 30px;
-  font-size: 12.5px;
+  font-size: var(--fs-body);
 }
 
 :root .shell .cx-set-input-port {
   width: 110px;
   height: 30px;
-  font-size: 12.5px;
+  font-size: var(--fs-body);
   font-variant-numeric: tabular-nums;
 }
 
@@ -219,7 +219,7 @@
 :root .shell .cx-set-block .launch-args-input {
   width: 100%;
   min-height: 96px;
-  font-size: 12px;
+  font-size: var(--fs-small);
 }
 
 :root .shell .cx-set-footer .cx-primary {
@@ -239,7 +239,7 @@
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: hsl(var(--muted-foreground));
   cursor: pointer;
@@ -313,14 +313,14 @@
 :root .shell .cx-cache-app .cache-app-icon {
   width: 20px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: transparent;
 }
 
 :root .shell .cx-cache-app .cache-app-icon img {
   width: 16px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 :root .shell .cx-cache-app .hub-agent-glyph {
@@ -334,7 +334,7 @@
   width: 120px;
   height: 4px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: hsl(var(--accent));
 }
 
@@ -348,13 +348,15 @@
 :root .shell .cx-cache-size {
   width: 84px;
   color: hsl(var(--foreground) / 0.85);
-  font-size: 12.5px;
+  font-size: var(--fs-body);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
 :root .shell .cx-cache-page .tp-foot {
   margin: 4px 0 0;
+  padding: 0 4px;
+  color: hsl(var(--muted-foreground));
 }
 
 /* ── 首页：Agent 双卡启动台、薄型概览条 ───────── */
@@ -374,14 +376,8 @@
   min-width: 0;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid hsl(var(--border));
   border-radius: var(--cx-radius);
   background: hsl(var(--card));
-  transition: border-color 140ms ease;
-}
-
-:root .shell .home-agent-card:hover {
-  border-color: hsl(var(--input));
 }
 
 :root .shell .home-agent-top {
@@ -390,7 +386,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 13px 15px 10px;
+  min-height: 56px;
+  padding: 0 14px;
 }
 
 :root .shell .home-agent-identity {
@@ -405,7 +402,7 @@
 :root .shell .home-agent-identity:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 :root .shell .home-agent-title-wrap {
@@ -425,16 +422,8 @@
 
 :root .shell .home-agent-title-row strong {
   overflow: hidden;
-  font-size: 14.5px;
+  font-size: var(--fs-title);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-:root .shell .home-agent-sub {
-  overflow: hidden;
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -445,10 +434,10 @@
   align-items: center;
   gap: 5px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: hsl(var(--accent));
   color: hsl(var(--muted-foreground));
-  font-size: 11px;
+  font-size: var(--fs-micro);
   font-weight: 500;
   line-height: 1.4;
 }
@@ -463,7 +452,7 @@
   width: 6px;
   height: 6px;
   flex: none;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: hsl(var(--muted-foreground) / 0.55);
 }
 
@@ -476,43 +465,38 @@
 :root .shell .home-agent-links {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 2px 15px 12px;
 }
 
 :root .shell .home-agent-link {
   display: flex;
   width: 100%;
   min-width: 0;
+  min-height: 40px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid hsl(var(--border) / 0.75);
-  border-radius: 8px;
-  background: hsl(var(--background) / 0.5);
+  gap: 12px;
+  padding: 0 14px;
+  border: 0;
+  border-top: 1px solid hsl(var(--cx-row-divider));
+  background: transparent;
   color: hsl(var(--foreground) / 0.88);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-body);
   text-align: left;
   cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease;
 }
 
-:root .shell .home-agent-link:hover,
-:root .shell .home-agent-link:focus-visible {
-  border-color: hsl(var(--input));
-  background: hsl(var(--accent) / 0.6);
+:root .shell .home-agent-link:hover {
+  background: hsl(var(--accent) / 0.35);
 }
 
 :root .shell .home-agent-link:focus-visible {
   outline: 2px solid hsl(var(--ring));
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 :root .shell .home-agent-link-k {
   flex: none;
-  color: hsl(var(--muted-foreground));
 }
 
 :root .shell .home-agent-link-v {
@@ -520,7 +504,8 @@
   min-width: 0;
   align-items: center;
   gap: 4px;
-  font-weight: 500;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--fs-small);
 }
 
 :root .shell .home-agent-link-v > span {
@@ -541,9 +526,10 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 9px 15px;
-  border-top: 1px solid hsl(var(--border) / 0.75);
-  background: hsl(var(--secondary) / 0.35);
+  min-height: 40px;
+  justify-content: center;
+  padding: 8px 14px;
+  border-top: 1px solid hsl(var(--cx-row-divider));
 }
 
 :root .shell .home-takeover-main {
@@ -560,8 +546,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  color: hsl(var(--foreground) / 0.84);
-  font-size: 12px;
+  color: hsl(var(--foreground) / 0.88);
+  font-size: var(--fs-body);
 }
 
 :root .shell .home-help-tip {
@@ -572,11 +558,11 @@
   flex: none;
   padding: 0;
   border: 1px solid hsl(var(--border));
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: transparent;
   color: hsl(var(--muted-foreground));
   font: inherit;
-  font-size: 10px;
+  font-size: var(--fs-nano);
   line-height: 1;
   cursor: default;
 }
@@ -608,7 +594,7 @@
 :root .shell .home-takeover-note {
   margin: 0;
   color: hsl(var(--muted-foreground));
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   line-height: 1.45;
 }
 
@@ -618,78 +604,31 @@
   gap: 6px;
 }
 
-/* 薄型工作台概览条：1 行 4 格，替代底部重复的常用入口。 */
-:root .shell .home-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  min-width: 0;
-}
-
-:root .shell .home-metric {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-  padding: 11px 11px;
-  border: 1px solid hsl(var(--border));
-  border-radius: var(--cx-radius);
-  background: hsl(var(--card));
-  color: hsl(var(--foreground) / 0.92);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease;
-}
-
-:root .shell .home-metric:hover,
-:root .shell .home-metric:focus-visible {
-  border-color: hsl(var(--input));
-  background: hsl(var(--accent) / 0.45);
-}
-
-:root .shell .home-metric:focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 2px;
-}
-
-:root .shell .home-metric-head {
-  display: flex;
+/* 分区标题右侧的入口（本地服务状态、用量明细）：小字 + 箭头，悬停才变亮。 */
+:root .shell .home-service-link {
+  display: inline-flex;
+  height: 24px;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
+  padding: 0 4px 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: hsl(var(--muted-foreground));
-  font-size: 11.5px;
+  font: inherit;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
 
-:root .shell .home-metric-head svg {
+:root .shell .home-service-link:hover {
+  background: hsl(var(--accent) / 0.55);
+  color: hsl(var(--foreground));
+}
+
+:root .shell .home-service-link svg {
   width: 13px;
   height: 13px;
-  opacity: 0.7;
-}
-
-:root .shell .home-metric-val {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 5px;
-}
-
-:root .shell .home-metric-val strong {
-  flex: none;
-  font-size: 13.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-:root .shell .home-metric-val small {
-  overflow: hidden;
-  min-width: 0;
-  color: hsl(var(--muted-foreground));
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 @media (max-width: 860px) {
@@ -708,13 +647,13 @@
   margin: 0;
   padding: 0 4px;
   color: hsl(var(--muted-foreground));
-  font-size: 12px;
+  font-size: var(--fs-small);
   line-height: 1.55;
 }
 
 :root .shell .cx-set-note code {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-micro);
 }
 
 :root .shell .cx-set-notice {
@@ -723,7 +662,7 @@
   gap: 6px;
   margin: 0;
   color: hsl(var(--muted-foreground));
-  font-size: 12.5px;
+  font-size: var(--fs-small);
 }
 
 :root .shell .cx-set-notice svg {
@@ -815,19 +754,19 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 14px 14px 6px;
+  padding: 12px 14px;
   border-top: 1px solid hsl(var(--cx-row-divider));
 }
 
 :root .shell .cx-codex-proxy-head strong {
   color: hsl(var(--foreground));
-  font-size: 13px;
+  font-size: var(--fs-body);
   font-weight: 500;
 }
 
 :root .shell .cx-codex-proxy-head small {
   color: hsl(var(--muted-foreground));
-  font-size: 12px;
+  font-size: var(--fs-small);
 }
 
 :root .shell .cx-codex-advanced-body > .panel {
@@ -892,7 +831,7 @@
   gap: 10px;
   min-height: 34px;
   padding: 0 14px;
-  font-size: 12.5px;
+  font-size: var(--fs-body);
   list-style: none;
   cursor: pointer;
 }
@@ -923,7 +862,7 @@
 :root .shell .cx-log-time {
   color: hsl(var(--muted-foreground));
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -931,7 +870,7 @@
 :root .shell .cx-log-event {
   color: hsl(var(--foreground) / 0.9);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-small);
   white-space: nowrap;
 }
 
@@ -939,7 +878,7 @@
   overflow: hidden;
   color: hsl(var(--muted-foreground));
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -953,7 +892,7 @@
   background: hsl(var(--background) / 0.5);
   color: hsl(var(--foreground) / 0.85);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--fs-small);
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-all;
@@ -968,7 +907,7 @@
   background: transparent;
   color: hsl(var(--muted-foreground));
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--fs-small);
   cursor: pointer;
 }
 
@@ -981,17 +920,12 @@
   min-height: 44px;
 }
 
-:root .shell .cx-diagnostic-card .cx-row-ctrl {
-  min-width: 0;
-  max-width: 60%;
-}
-
 :root .shell .cx-diagnostic-value {
   overflow: hidden;
   max-width: min(460px, 100%);
   color: hsl(var(--foreground) / 0.85);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1019,11 +953,11 @@
   gap: 5px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: hsl(var(--muted-foreground));
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--fs-small);
   cursor: pointer;
 }
 
@@ -1055,10 +989,10 @@
   gap: 8px;
   margin: 4px 0 0;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: hsl(var(--accent));
   color: hsl(var(--foreground) / 0.9);
-  font-size: 12.5px;
+  font-size: var(--fs-body);
   line-height: 1.55;
 }
 
@@ -1080,7 +1014,7 @@
   margin: 0;
   padding: 0 4px;
   color: hsl(var(--muted-foreground));
-  font-size: 12px;
+  font-size: var(--fs-small);
   line-height: 1.5;
 }
 

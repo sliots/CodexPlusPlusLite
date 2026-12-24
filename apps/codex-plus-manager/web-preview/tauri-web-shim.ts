@@ -642,6 +642,7 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     }
     case "list_installed_skills": return demoSkills as T;
     case "refresh_skill_catalog": return { ...demoSkills, catalog: demoSkills.skills.filter(skill => !skill.installed) } as T;
+    case "list_native_installed_plugins": return [] as T;
     case "refresh_plugin_market": return demoPluginMarket as T;
     case "load_gateway_usage": return gatewayUsage as T;
     case "load_request_logs": return ok({ entries: demoRequestLogs() }) as T;
@@ -669,6 +670,7 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
       return ok({ models: ["deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4.1-flash", "deepseek-reasoner", "deepseek-chat"] }) as T;
     case "load_settings":
     case "save_settings":
+    case "set_active_tool":
     case "reset_settings":
     case "set_settings_path":
     case "reset_settings_path":

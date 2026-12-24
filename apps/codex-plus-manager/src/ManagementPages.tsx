@@ -28,11 +28,11 @@ const succeeded = (result: Result) => result.status === "ok";
 
 /** 弹窗底部的按钮：`primary` 是主操作，`danger` 是删除这类不可逆操作（红色，不用品牌色）。 */
 export function Action({ children, onClick, disabled, primary = false, danger = false, title }: { children: ReactNode; onClick: () => void; disabled?: boolean; primary?: boolean; danger?: boolean; title?: string }) {
-  return <button type="button" className={`mg-button ${danger ? "mg-danger-button" : primary ? "mg-primary" : ""}`.trim()} onClick={onClick} disabled={disabled} title={title}>{children}</button>;
+  return <button type="button" className={danger ? "cx-secondary mg-danger-button" : primary ? "cx-primary" : "cx-secondary"} onClick={onClick} disabled={disabled} title={title}>{children}</button>;
 }
 /**
  * 管理页（会话、MCP、Skills）共用的按钮：默认 `cx-secondary`，`primary` 是 `cx-primary`；
- * `className` 整体替换样式（抽屉底部用 `mg-button`）；`danger` 加上删除这类操作的红色样式。
+ * `className` 整体替换样式；`danger` 加上删除这类操作的红色样式。
  */
 export function PageButton({ children, primary, danger, className, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean; danger?: boolean }) {
   const base = className ?? (primary ? "cx-primary" : "cx-secondary");

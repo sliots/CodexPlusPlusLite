@@ -25,8 +25,12 @@ use crate::settings::RelayProfile;
 /// 而 Codex 自己的重试几秒内就用完了，比直连还糟。偶发的 429 多半几秒就恢复，先短冷却、连续再翻倍。
 const RATE_LIMIT_BASE_COOLDOWN: Duration = Duration::from_secs(5);
 const RATE_LIMIT_MAX_COOLDOWN: Duration = Duration::from_secs(10 * 60);
+/// 上游 `Retry-After` / `retry-after-ms` 对普通限流冷却的硬上限（1 小时），防止异常大值永久锁死 Key。
+const RATE_LIMIT_RETRY_AFTER_MAX: Duration = Duration::from_secs(60 * 60);
 /// 额度耗尽且上游没说何时恢复时的冷却时长。
 pub(crate) const QUOTA_DEFAULT_COOLDOWN: Duration = Duration::from_secs(60 * 60);
+/// 额度耗尽恢复时间的硬上限（31 天），防止恶意或异常超大 `resets_in_seconds` / `Retry-After` 永久锁死 Key。
+const QUOTA_MAX_COOLDOWN: Duration = Duration::from_secs(31 * 24 * 60 * 60);
 /// 官方登录的 401：凭据由 Codex 的登录维护、指纹不会变，不能永久停用，冷却一会儿再试。
 const OFFICIAL_AUTH_COOLDOWN: Duration = Duration::from_secs(60);
 /// 关闭「认证失败时自动停用 Key」（#3386）后，401/403 改为短冷却，落在 COOLING_WAIT_LIMIT 内可自动恢复。
@@ -140,13 +144,19 @@ pub fn classify_failure(
     let quota_hint = has_quota_hint(&text);
     match status {
         402 => FailureClass::QuotaExhausted {
-            reset_after: reset_after_from_body(&text).or_else(|| retry_after(headers)),
+            reset_after: reset_after_from_body(&text)
+                .or_else(|| retry_after(headers))
+                .map(|wait| wait.min(QUOTA_MAX_COOLDOWN)),
         },
         429 if quota_hint => FailureClass::QuotaExhausted {
-            reset_after: reset_after_from_body(&text).or_else(|| retry_after(headers)),
+            reset_after: reset_after_from_body(&text)
+                .or_else(|| retry_after(headers))
+                .map(|wait| wait.min(QUOTA_MAX_COOLDOWN)),
         },
         429 => FailureClass::RateLimited {
-            retry_after: retry_after(headers).or_else(|| rate_limit_reset(headers)),
+            retry_after: retry_after(headers)
+                .map(|wait| wait.min(RATE_LIMIT_RETRY_AFTER_MAX))
+                .or_else(|| rate_limit_reset(headers)),
         },
         401 => FailureClass::AuthInvalid,
         403 if text.contains("invalid_api_key")
@@ -156,7 +166,7 @@ pub fn classify_failure(
             FailureClass::AuthInvalid
         }
         403 if quota_hint => FailureClass::QuotaExhausted {
-            reset_after: reset_after_from_body(&text),
+            reset_after: reset_after_from_body(&text).map(|wait| wait.min(QUOTA_MAX_COOLDOWN)),
         },
         400 | 413 | 422 => FailureClass::ClientError,
         409 if text.contains("encrypted_agent_recovery_owner_conflict")
@@ -177,9 +187,11 @@ pub(crate) fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Durati
         .and_then(|value| value.trim().parse::<f64>().ok())
         .filter(|value| value.is_finite() && *value >= 0.0)
     {
-        return Some(Duration::from_millis(ms as u64));
+        let max_ms = QUOTA_MAX_COOLDOWN.as_millis() as f64;
+        return Some(Duration::from_millis(ms.min(max_ms) as u64));
     }
     crate::protocol_proxy::exec_retry_after_duration(headers, SystemTime::now())
+        .map(|wait| wait.min(QUOTA_MAX_COOLDOWN))
 }
 
 /// OpenAI 风格的限流重置头（#2802）：`x-ratelimit-reset-requests` / `x-ratelimit-reset-tokens`
@@ -239,7 +251,7 @@ fn parse_reset_value(value: &str) -> Option<Duration> {
         } else {
             number
         };
-        return Some(Duration::from_secs_f64(seconds));
+        return Duration::try_from_secs_f64(seconds).ok();
     }
     let mut total = 0.0_f64;
     let mut rest = value;
@@ -268,31 +280,42 @@ fn parse_reset_value(value: &str) -> Option<Duration> {
         total += amount * unit;
         matched = true;
     }
-    (matched && total.is_finite()).then(|| Duration::from_secs_f64(total))
+    if !matched {
+        return None;
+    }
+    Duration::try_from_secs_f64(total).ok()
+}
+
+/// 只取完整 JSON 键名冒号后紧邻的数字（兼容值带引号写法），不跨字段向后搜数字。
+/// 中转常把上游错误整段塞进字符串，引号会带一层或多层反斜杠，这里一并认；
+/// 同名键出现多次时取第一个有数字的。
+fn field_number_digits<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let unquote = |rest: &'a str| rest.trim_start_matches('\\').strip_prefix('"');
+    text.match_indices(key).find_map(|(index, _)| {
+        if !text[..index].ends_with('"') {
+            return None;
+        }
+        let rest = unquote(&text[index + key.len()..])?.trim_start();
+        let rest = rest.strip_prefix(':')?.trim_start();
+        let rest = unquote(rest).unwrap_or(rest);
+        let len = rest.bytes().take_while(u8::is_ascii_digit).count();
+        (len > 0).then(|| &rest[..len])
+    })
 }
 
 /// ChatGPT 订阅额度耗尽时错误体里带 `resets_in_seconds`（或 Unix 秒时间戳 `resets_at`）。
 fn reset_after_from_body(text: &str) -> Option<Duration> {
-    if let Some(index) = text.find("resets_in_seconds") {
-        let digits: String = text[index + "resets_in_seconds".len()..]
-            .chars()
-            .skip_while(|ch| !ch.is_ascii_digit())
-            .take_while(char::is_ascii_digit)
-            .collect();
-        if let Some(secs) = digits.parse::<u64>().ok().filter(|secs| *secs > 0) {
-            return Some(Duration::from_secs(secs));
-        }
+    if let Some(secs) = field_number_digits(text, "resets_in_seconds")
+        .and_then(|digits| digits.parse::<u64>().ok())
+        .filter(|secs| *secs > 0)
+    {
+        return Some(Duration::from_secs(secs));
     }
-    let index = text.find("resets_at")?;
-    let digits: String = text[index + "resets_at".len()..]
-        .chars()
-        .skip_while(|ch| !ch.is_ascii_digit())
-        .take_while(char::is_ascii_digit)
-        .collect();
+    let digits = field_number_digits(text, "resets_at")?;
     if digits.len() < 10 {
         return None;
     }
-    parse_reset_value(&digits).filter(|dur| !dur.is_zero())
+    parse_reset_value(digits).filter(|dur| !dur.is_zero())
 }
 
 #[derive(Debug, Clone, Default)]
@@ -375,14 +398,16 @@ impl KeyHealth {
     }
 }
 
-/// 429 冷却多久：上游明确给了 Retry-After 就照办；没给时按连续次数指数退避，上限 10 分钟。
+/// 429 冷却多久：上游明确给了 Retry-After 就照办（按硬上限封顶）；没给时按连续次数指数退避，上限 10 分钟。
 fn rate_limit_backoff(retry_after: Option<Duration>, consecutive: u32) -> Duration {
-    retry_after.unwrap_or_else(|| {
-        let exponent = consecutive.saturating_sub(1).min(10);
-        RATE_LIMIT_BASE_COOLDOWN
-            .saturating_mul(1 << exponent)
-            .min(RATE_LIMIT_MAX_COOLDOWN)
-    })
+    retry_after
+        .map(|wait| wait.min(RATE_LIMIT_RETRY_AFTER_MAX))
+        .unwrap_or_else(|| {
+            let exponent = consecutive.saturating_sub(1).min(10);
+            RATE_LIMIT_BASE_COOLDOWN
+                .saturating_mul(1 << exponent)
+                .min(RATE_LIMIT_MAX_COOLDOWN)
+        })
 }
 
 #[derive(Default)]
@@ -863,8 +888,12 @@ pub fn record_failure_with_policy(
         }
         FailureClass::QuotaExhausted { reset_after } => {
             let model = entry.for_failure(key.purpose, upstream_model, now);
-            let until = reset_after.and_then(|wait| now.checked_add(wait)).unwrap_or(now + QUOTA_DEFAULT_COOLDOWN);
-            let wait_ms = reset_after.map_or(0, |wait| u64::try_from(wait.as_millis()).unwrap_or(u64::MAX));
+            let capped = reset_after.map(|wait| wait.min(QUOTA_MAX_COOLDOWN));
+            let until = capped
+                .and_then(|wait| now.checked_add(wait))
+                .unwrap_or(now + QUOTA_DEFAULT_COOLDOWN);
+            let wait_ms =
+                capped.map_or(0, |wait| u64::try_from(wait.as_millis()).unwrap_or(u64::MAX));
             let clearable_ms = now_unix_ms().saturating_add(wait_ms);
             model.quota = Some(match model.quota.filter(|(_, prev, _)| *prev > now) {
                 Some((_, prev, prev_clearable)) => (now, prev.max(until), prev_clearable.max(clearable_ms)),
@@ -2098,5 +2127,122 @@ mod tests {
         let generic_409 = br#"{"error":{"message":"resource busy"}}"#;
         assert!(!is_encrypted_agent_owner_conflict(409, generic_409));
         assert_eq!(classify_failure(409, &headers, generic_409), FailureClass::Failover);
+    }
+
+    /// 上游 429 的重置头若给出超出 Duration 上限的数值（如单位时长或超大伪时间戳），
+    /// 应按无法解析处理返回 None，而不是让 Duration::from_secs_f64 直接 panic。
+    #[test]
+    fn rate_limit_reset_extreme_values_do_not_panic() {
+        for value in [
+            "100000000000000000000s",
+            "100000000000000000000000",
+            "99999999999999999999h30m",
+        ] {
+            let class = classify_failure(
+                429,
+                &headers(&[("x-ratelimit-reset-requests", value)]),
+                b"{}",
+            );
+            assert_eq!(
+                class,
+                FailureClass::RateLimited { retry_after: None },
+                "超大重置头值应按未提供处理: {value}"
+            );
+        }
+    }
+
+    /// 额度耗尽正文里的 resets_at 时间戳溢出 Duration 时，不应 panic，应回退到 Retry-After。
+    #[test]
+    fn quota_reset_after_overflow_falls_back_to_retry_after() {
+        let body =
+            br#"{"error":{"type":"usage_limit_reached","resets_at":100000000000000000000000}}"#;
+        assert_eq!(
+            classify_failure(429, &headers(&[("retry-after", "60")]), body),
+            FailureClass::QuotaExhausted {
+                reset_after: Some(Duration::from_secs(60))
+            }
+        );
+    }
+
+    /// resets_in_seconds 为 null 或非数字时，不能把后续其它 JSON 字段里的数字当成重置秒数。
+    #[test]
+    fn quota_reset_in_seconds_does_not_scan_into_next_field() {
+        let body = br#"{"error":{"type":"usage_limit_reached","resets_in_seconds":null,"max_wait_seconds":7200}}"#;
+        assert_eq!(
+            classify_failure(429, &headers(&[("retry-after", "30")]), body),
+            FailureClass::QuotaExhausted {
+                reset_after: Some(Duration::from_secs(30))
+            },
+            "null 的 resets_in_seconds 不应吞掉后面的 7200"
+        );
+        // 中转把上游错误转义后塞进 message 字符串，仍要读出来（一层、两层转义，值带不带引号都行）。
+        for nested in [
+            r#"{"error":{"message":"{\"error\":{\"type\":\"usage_limit_reached\",\"resets_in_seconds\":3600}}"}}"#,
+            r#"{"error":{"message":"{\\\"type\\\":\\\"usage_limit_reached\\\",\\\"resets_in_seconds\\\": \\\"3600\\\"}"}}"#,
+            r#"{"error":{"type":"usage_limit_reached","resets_in_seconds":null},"upstream":{"resets_in_seconds":3600}}"#,
+        ] {
+            assert_eq!(
+                classify_failure(429, &headers(&[]), nested.as_bytes()),
+                FailureClass::QuotaExhausted { reset_after: Some(Duration::from_secs(3600)) },
+                "{nested}"
+            );
+        }
+        // 引号包裹的数字秒数仍兼容解析。
+        let quoted = br#"{"error":{"type":"usage_limit_reached","resets_in_seconds": "45"}}"#;
+        assert_eq!(
+            classify_failure(429, &headers(&[]), quoted),
+            FailureClass::QuotaExhausted {
+                reset_after: Some(Duration::from_secs(45))
+            }
+        );
+    }
+
+    #[test]
+    fn excessive_retry_after_and_quota_reset_are_capped() {
+        assert_eq!(
+            classify_failure(429, &headers(&[("retry-after", "999999999")]), b"{}"),
+            FailureClass::RateLimited {
+                retry_after: Some(RATE_LIMIT_RETRY_AFTER_MAX)
+            }
+        );
+        assert_eq!(
+            classify_failure(429, &headers(&[("retry-after-ms", "1e30")]), b"{}"),
+            FailureClass::RateLimited {
+                retry_after: Some(RATE_LIMIT_RETRY_AFTER_MAX)
+            }
+        );
+        let huge_quota = br#"{"error":{"type":"usage_limit_reached","resets_in_seconds":9999999999}}"#;
+        assert_eq!(
+            classify_failure(429, &headers(&[]), huge_quota),
+            FailureClass::QuotaExhausted {
+                reset_after: Some(QUOTA_MAX_COOLDOWN)
+            }
+        );
+
+        let relay = relay("kp-cap-direct", &[("a", "sk-a")]);
+        let key = expand_keys(&relay)[0].key.clone();
+        let now = Instant::now();
+        record_failure(
+            &key,
+            "m",
+            &FailureClass::RateLimited {
+                retry_after: Some(Duration::from_secs(365 * 24 * 3600)),
+            },
+            now,
+        );
+        assert_eq!(
+            cooling_remaining(&key, "m", now),
+            Some(RATE_LIMIT_RETRY_AFTER_MAX)
+        );
+        record_failure(
+            &key,
+            "m2",
+            &FailureClass::QuotaExhausted {
+                reset_after: Some(Duration::from_secs(365 * 24 * 3600)),
+            },
+            now,
+        );
+        assert_eq!(cooling_remaining(&key, "m2", now), Some(QUOTA_MAX_COOLDOWN));
+        reset(&relay.id);
     }
 }

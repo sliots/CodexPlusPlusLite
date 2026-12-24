@@ -9,6 +9,8 @@ import { CxBadge } from "./cx-layout";
 import { autoCoverPalette, formatAutoCoverLabels } from "./extension-ecosystem-model";
 import { Menu, MenuItem } from "./ManagementPages";
 import { t, tf } from "./i18n";
+// 详情弹窗沿用插件详情的基础样式；只靠插件页加载的话，没打开过插件页时弹窗没有排版。
+import "./PluginMarketScreen.css";
 
 export type ExtensionCardStatus = { text: string; title?: string; highlight?: boolean };
 

@@ -23,17 +23,17 @@
     {
       "name": "01-i18n-en.generated.js",
       "description": "注入页英文词典与模式表（由 assemble-inject-i18n.mjs 生成）",
-      "lines": 2368
+      "lines": 2385
     },
     {
       "name": "01-i18n-tw.generated.js",
       "description": "注入页繁体中文词典（由 assemble-inject-i18n-tw.mjs 生成）",
-      "lines": 1955
+      "lines": 1969
     },
     {
       "name": "01-registry.js",
       "description": "拓展注册中心、扩展选择器登记与失败上报",
-      "lines": 235
+      "lines": 238
     },
     {
       "name": "02-read-scheduler.js",
@@ -43,12 +43,12 @@
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射、梦皮主题变量与持久化",
-      "lines": 2222
+      "lines": 2227
     },
     {
       "name": "20-menu.js",
       "description": "Codex++ 菜单、后端设置加载、插件解锁策略与版本判定",
-      "lines": 708
+      "lines": 741
     },
     {
       "name": "30-service-tier.js",
@@ -81,6 +81,11 @@
       "lines": 574
     },
     {
+      "name": "35-virtual-account-work.js",
+      "description": "虚拟账号下收起「聊天 / 工作」切换，固定用「工作」（#3904）",
+      "lines": 320
+    },
+    {
       "name": "39-select-menu.js",
       "description": "供应商、听写服务、实验功能与 Hooks 编辑器共用的下拉菜单",
       "lines": 215
@@ -93,17 +98,17 @@
     {
       "name": "42-provider-editing.generated.js",
       "description": "生成文件：与管理器共用的供应商编辑纯函数（relay-profile-editing.ts，scripts/assemble-provider-editing.mjs 打包）",
-      "lines": 3975
+      "lines": 3999
     },
     {
       "name": "43-provider-page.js",
       "description": "左侧图标栏「供应商」页：在 Codex 里增删改切供应商，经 /providers/* 走管理器的保存与切换",
-      "lines": 1938
+      "lines": 1945
     },
     {
       "name": "44-provider-gateway.js",
       "description": "「供应商」页的网关页签：在 Codex 里管理网关供应商池、接入 / 断开网关（经 /providers/gateway 走管理器的网关命令）",
-      "lines": 852
+      "lines": 873
     },
     {
       "name": "46-service-settings.js",
@@ -128,7 +133,7 @@
     {
       "name": "70-model-catalog.js",
       "description": "全局状态、模型目录、模型白名单与解锁",
-      "lines": 2325
+      "lines": 2375
     },
     {
       "name": "71-model-picker-groups.js",
@@ -138,7 +143,7 @@
     {
       "name": "80-session-share.js",
       "description": "会话运行时工具：提示条、会话删除与撤销、Markdown 导出",
-      "lines": 962
+      "lines": 964
     },
     {
       "name": "81-capacity-auto-retry.js",
@@ -178,17 +183,17 @@
     {
       "name": "90-action-groups.js",
       "description": "会话行操作按钮布局、更多菜单、工具提示",
-      "lines": 1210
+      "lines": 1265
     },
     {
       "name": "91-extension-api.js",
       "description": "对外接口层 window.codexPlus：路由白名单、UI 注册、toast",
-      "lines": 585
+      "lines": 618
     },
     {
       "name": "91-extension-runtime.js",
       "description": "拓展运行时内核 codexPlus.extension：实例寿命、自动撤销、事件总线与 waterfall 中间件",
-      "lines": 1946
+      "lines": 1964
     },
     {
       "name": "91-extension-rpc.js",
@@ -198,7 +203,7 @@
     {
       "name": "92-extension-host.js",
       "description": "拓展宿主：把注册中心里的第三方项渲染成 DOM",
-      "lines": 592
+      "lines": 605
     },
     {
       "name": "92-extension-slots.js",
@@ -213,7 +218,7 @@
     {
       "name": "92-extension-views.js",
       "description": "悬浮球页签、工具调用视图、Codex 设置页分区",
-      "lines": 179
+      "lines": 227
     },
     {
       "name": "93-dictation.js",
@@ -223,7 +228,7 @@
     {
       "name": "95-conversation-view.js",
       "description": "会话视图运行时、官方用量策略重写、扫描主循环",
-      "lines": 708
+      "lines": 709
     },
     {
       "name": "96-feature-lab.js",
@@ -243,7 +248,7 @@
     {
       "name": "96-context-tuning.js",
       "description": "内置拓展「上下文与压缩」：压缩提示词、回合后压缩、工具输出上限、精简系统提示，写 live 并同步通用配置",
-      "lines": 469
+      "lines": 523
     },
     {
       "name": "96-daily-ui.js",
@@ -273,12 +278,12 @@
     {
       "name": "96-composer-helpers.js",
       "description": "提示词增强快捷键（Mod+Shift+E，#3381）与斜杠命令触发 Skills（#3232）",
-      "lines": 322
+      "lines": 392
     },
     {
       "name": "98-scan-schedule.js",
       "description": "扫描相关性判定与调度，启动重试",
-      "lines": 245
+      "lines": 248
     },
     {
       "name": "99-startup.js",

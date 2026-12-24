@@ -287,6 +287,7 @@ async fn open_candidates(
             };
             // OpenCode Go / Zen：按模型换成它所在的协议和地址，带上会话头。
             let mut prepared = prepared;
+            let is_opencode_go = crate::gateway::opencode::is_go_relay(&prepared.relay);
             if let Err(reason) = crate::gateway::opencode::prepare(
                 &mut prepared.relay,
                 &prepared.upstream_model,
@@ -343,6 +344,7 @@ async fn open_candidates(
                                 &request,
                                 owned_responses_body,
                                 has_more,
+                                is_opencode_go,
                             ))
                             .await
                         }
@@ -929,13 +931,78 @@ async fn attempt_pipeline(
     request: &GatewayRequest<'_>,
     owned_body: Option<Value>,
     has_more: bool,
+    is_opencode_go: bool,
 ) -> Result<Attempt, AttemptError> {
-    let mut response =
-        send_pipeline(settings, candidate, request, owned_body, has_more).await?;
+    // Zen 免费模型可能已由 OpenCode Go 目录路由到 Zen，也可能先经过 Go 再回退。
+    // 仅对原始 Go 供应商启用 Zen 路由与公开 Key 回退。
+    let zen_route = is_opencode_go
+        .then(|| crate::gateway::opencode::zen_free_fallback_route(&candidate.upstream_model))
+        .flatten();
+    let starts_on_zen = zen_route.is_some()
+        && crate::gateway::opencode::plan_of(&candidate.relay.base_url)
+            == Some(crate::gateway::opencode::Plan::Zen);
+    let fallback_body = zen_route.as_ref().and(owned_body.clone());
+    let mut response = send_pipeline(
+        settings,
+        candidate,
+        request,
+        owned_body,
+        has_more,
+    )
+    .await?;
     if response.is_success() {
         return Ok(Attempt::Success(GatewayUpstream::Pipeline(response)));
     }
     let class = buffer_failure(&mut response).await;
+    let mut public_retry = None;
+    if let Some(route) = zen_route {
+        if starts_on_zen {
+            if crate::gateway::opencode::is_zen_public_key_refusal(response.status_code) {
+                public_retry = Some((candidate.clone(), fallback_body.clone()));
+            }
+        } else if crate::gateway::opencode::is_model_unavailable_error(
+            response.status_code,
+            response.buffered_body.as_deref().unwrap_or_default(),
+        ) {
+            let mut fallback_candidate = candidate.clone();
+            fallback_candidate.relay.protocol = route.protocol;
+            fallback_candidate.relay.base_url = route.base_url;
+            fallback_candidate.relay.upstream_base_url.clear();
+            fallback_candidate.relay.model_protocols.clear();
+            if let Ok(fallback) = send_pipeline(
+                settings,
+                &fallback_candidate,
+                request,
+                fallback_body.clone(),
+                has_more,
+            )
+            .await
+            {
+                if fallback.is_success() {
+                    return Ok(Attempt::Success(GatewayUpstream::Pipeline(fallback)));
+                }
+                if crate::gateway::opencode::is_zen_public_key_refusal(fallback.status_code) {
+                    public_retry = Some((fallback_candidate, fallback_body));
+                }
+            }
+        }
+    }
+    if let Some((candidate, body)) = public_retry {
+        let mut public_candidate = candidate.clone();
+        public_candidate.relay = relay_with_opencode_public_key(&candidate.relay);
+        if let Ok(public) = send_pipeline(
+            settings,
+            &public_candidate,
+            request,
+            body,
+            has_more,
+        )
+        .await
+            && public.is_success()
+        {
+            return Ok(Attempt::Success(GatewayUpstream::Pipeline(public)));
+        }
+    }
     response.response = None;
     // 本机内存压力拒绝（序列化失败或本机提交余量不足）：立刻短路，不记候选/测速失败，也不故障转移。
     if response
@@ -951,6 +1018,19 @@ async fn attempt_pipeline(
         upstream: GatewayUpstream::Pipeline(response),
         class,
     })
+}
+
+fn relay_with_opencode_public_key(
+    relay: &crate::settings::RelayProfile,
+) -> crate::settings::RelayProfile {
+    let mut public = relay.clone();
+    public.api_key = "public".into();
+    public.custom_headers.retain(|header| {
+        !["authorization", "x-api-key", "api-key"]
+            .iter()
+            .any(|name| header.key.trim().eq_ignore_ascii_case(name))
+    });
+    public
 }
 
 async fn send_pipeline(
@@ -973,6 +1053,13 @@ async fn send_pipeline(
     // 由拓展在 upstream 段自己整理（上下文里 official 为 true）；会话头与官方凭据仍由 Codex++ 处理。
     let shaping = !crate::extension_gateway::builtin_replaced("builtin:official-shaping");
     let mut relay = candidate.relay.clone();
+    // 共享供应商显式配置了最大输出 tokens（按模型或默认值）：
+    // - Anthropic 上游：同步到 `relay.anthropic_max_tokens`，与直连模式 `anthropic_bridge::request_options` 保持完全一致；
+    // - 其它非 ChatGPT 官方后端协议：在下方请求体写入 `max_output_tokens`（再由协议桥转为 `max_tokens` / `maxOutputTokens`）。
+    let configured_max_output = candidate.max_output_tokens.filter(|limit| *limit > 0);
+    if let Some(limit) = configured_max_output {
+        relay.anthropic_max_tokens = limit;
+    }
     let chatgpt_prompt = if chatgpt && shaping {
         let home = crate::codex_home::default_codex_home_dir();
         let prompt = crate::gateway::chatgpt_backend::codex_prompt_from_cache(
@@ -1013,6 +1100,17 @@ async fn send_pipeline(
         let mut body = owned_body.unwrap_or_else(|| request.responses_body.clone());
         if auto.is_some() {
             body["model"] = Value::String(candidate.upstream_model.clone());
+        }
+        if let Some(limit) = configured_max_output
+            && !chatgpt
+            && relay.protocol != RelayProtocol::AnthropicMessages
+        {
+            let value = if relay.protocol == RelayProtocol::Responses {
+                super::responses_max_output_tokens(limit)
+            } else {
+                limit
+            };
+            body["max_output_tokens"] = serde_json::json!(value);
         }
         if candidate.relay.protocol == RelayProtocol::Responses {
             anthropic_inbound::strip_unreplayable_reasoning(&mut body);
@@ -1313,6 +1411,21 @@ async fn attempt_native(
     let (builder, compressed, mut body_for_fallback) = {
         let mut body = passthrough.body.clone();
         body["model"] = Value::String(candidate.upstream_model.clone());
+        if let Some(limit) = candidate.max_output_tokens.filter(|limit| *limit > 0) {
+            body["max_tokens"] = serde_json::json!(limit);
+            // Anthropic 要求 classic thinking 的 budget_tokens < max_tokens（且至少 1024），
+            // 否则直接 400；按新上限夹取或在放不下时移除 thinking。
+            if body.pointer("/thinking/type").and_then(Value::as_str) == Some("enabled")
+                && let Some(budget) = body.pointer("/thinking/budget_tokens").and_then(Value::as_u64)
+                && budget >= limit
+            {
+                if limit > 1024 {
+                    body["thinking"]["budget_tokens"] = serde_json::json!(limit - 1);
+                } else if let Some(object) = body.as_object_mut() {
+                    object.remove("thinking");
+                }
+            }
+        }
         anthropic_inbound::sanitize_for_native_anthropic(&mut body);
         let (builder, compressed) =
             build_native_request(&body, relay.compresses_zstd_request_body());
@@ -1478,6 +1591,7 @@ mod window_tests {
             },
             upstream_model: "m".to_string(),
             window,
+            max_output_tokens: None,
             limits: Default::default(),
         }
     }
@@ -1557,6 +1671,7 @@ mod limit_tests {
             },
             upstream_model: "m".to_string(),
             window: None,
+            max_output_tokens: None,
             limits: KeyLimits {
                 rpm: Some(5),
                 concurrency: Some(1),
@@ -1589,6 +1704,47 @@ mod limit_tests {
 mod stream_watch_tests {
     use super::*;
     use crate::gateway::key_pool::KeyRef;
+
+    #[test]
+    fn opencode_public_retry_replaces_auth_without_dropping_session_headers() {
+        use crate::settings::{RelayHeaderKeyValue, RelayProfile};
+
+        let relay = RelayProfile {
+            api_key: "secret".into(),
+            custom_headers: vec![
+                RelayHeaderKeyValue {
+                    key: "Authorization".into(),
+                    value: "Bearer secret".into(),
+                },
+                RelayHeaderKeyValue {
+                    key: "x-api-key".into(),
+                    value: "secret".into(),
+                },
+                RelayHeaderKeyValue {
+                    key: "x-opencode-session".into(),
+                    value: "ses-1".into(),
+                },
+                RelayHeaderKeyValue {
+                    key: "x-client-tag".into(),
+                    value: "desktop".into(),
+                },
+            ],
+            ..RelayProfile::default()
+        };
+
+        let public = relay_with_opencode_public_key(&relay);
+
+        assert_eq!(public.api_key, "public");
+        assert_eq!(
+            public
+                .custom_headers
+                .iter()
+                .map(|header| header.key.as_str())
+                .collect::<Vec<_>>(),
+            ["x-opencode-session", "x-client-tag"]
+        );
+        assert_eq!(relay.api_key, "secret", "原 Go Key 不应被改写");
+    }
 
     #[test]
     fn only_upstream_cut_offs_count_as_stream_failures() {

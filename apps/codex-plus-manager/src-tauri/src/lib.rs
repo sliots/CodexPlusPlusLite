@@ -1244,7 +1244,12 @@ fn install_panic_logger() {
     }));
 }
 
-fn acquire_single_instance_guard() -> Option<codex_plus_core::ports::LoopbackPortGuard> {
+struct SingleInstanceGuard {
+    _port_guard: Option<codex_plus_core::ports::LoopbackPortGuard>,
+    _fallback_lock_file: Option<std::fs::File>,
+}
+
+fn acquire_single_instance_guard() -> Option<SingleInstanceGuard> {
     match codex_plus_core::ports::acquire_resilient_loopback_port_guard(
         codex_plus_core::ports::manager_guard_port(),
     ) {
@@ -1258,7 +1263,10 @@ fn acquire_single_instance_guard() -> Option<codex_plus_core::ports::LoopbackPor
                     }),
                 );
             }
-            Some(guard)
+            Some(SingleInstanceGuard {
+                _port_guard: Some(guard),
+                _fallback_lock_file: None,
+            })
         }
         Err(error)
             if matches!(
@@ -1283,14 +1291,65 @@ fn acquire_single_instance_guard() -> Option<codex_plus_core::ports::LoopbackPor
                     "error": error.to_string()
                 }),
             );
-            match std::net::TcpListener::bind(("127.0.0.1", 0)) {
-                Ok(listener) => Some(codex_plus_core::ports::LoopbackPortGuard::listener(
-                    listener,
-                )),
+            // 禁止退化到无互斥约束的随机端口 `127.0.0.1:0`；改用状态目录内的 OS 排他文件锁守住单实例语义。
+            let state_dir = codex_plus_core::paths::default_app_state_dir();
+            if let Err(dir_error) = std::fs::create_dir_all(&state_dir) {
+                let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
+                    "manager.guard_fallback_failed",
+                    serde_json::json!({
+                        "error": dir_error.to_string()
+                    }),
+                );
+                return None;
+            }
+            let lock_path = state_dir.join("manager-instance.lock");
+            let file = match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&lock_path)
+            {
+                Ok(file) => file,
                 Err(fallback_error) => {
                     let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
                         "manager.guard_fallback_failed",
                         serde_json::json!({
+                            "lock_path": lock_path,
+                            "error": fallback_error.to_string()
+                        }),
+                    );
+                    return None;
+                }
+            };
+            match file.try_lock() {
+                Ok(()) => {
+                    let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
+                        "manager.guard_file_lock_fallback",
+                        serde_json::json!({
+                            "lock_path": lock_path
+                        }),
+                    );
+                    Some(SingleInstanceGuard {
+                        _port_guard: None,
+                        _fallback_lock_file: Some(file),
+                    })
+                }
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
+                        "manager.already_running",
+                        serde_json::json!({
+                            "lock_path": lock_path
+                        }),
+                    );
+                    focus_existing_manager_window();
+                    None
+                }
+                Err(std::fs::TryLockError::Error(fallback_error)) => {
+                    let _ = codex_plus_core::diagnostic_log::append_diagnostic_log(
+                        "manager.guard_fallback_failed",
+                        serde_json::json!({
+                            "lock_path": lock_path,
                             "error": fallback_error.to_string()
                         }),
                     );

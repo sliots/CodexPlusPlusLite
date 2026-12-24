@@ -391,6 +391,7 @@ export function App() {
   const [imageSettingsRequested, setImageSettingsRequested] = useState(false);
   const [addDirectProviderRequested, setAddDirectProviderRequested] = useState(false);
   // 外部改设置时要拿「上次读到的设置」与当前编辑比对，监听回调里读这个 ref 拿最新值。
+  const settingsRequestSeqRef = useRef(0);
   const settingsRef = useRef<SettingsResult | null>(null);
   settingsRef.current = settings;
   const [relayFiles, setRelayFiles] = useState<RelayFilesResult | null>(null);
@@ -527,6 +528,7 @@ export function App() {
   const call = <T,>(command: string, args?: Record<string, unknown>) => {
     const snapshot = args?.settings as BackendSettings | undefined;
     // 导入时保留预览版本，禁止冲突后用最新版本自动重试旧规则。
+    if (command === "save_settings") settingsRequestSeqRef.current += 1;
     if (command === "save_settings" && snapshot?.importPreviewRevision) {
       return invoke<T>("save_imported_settings", { settings: snapshot, expectedRevision: snapshot.importPreviewRevision });
     }
@@ -558,7 +560,7 @@ export function App() {
     void call<SettingsResult>("save_settings", {
       settings: { ...settings.settings, uiLanguage: language },
     }).then((result) => {
-      if (!result?.settings) return;
+      if (!result?.settings || !isSuccessStatus(result.status)) return;
       setSettings(result);
       setSettingsForm((prev) => ({
         ...prev,
@@ -623,14 +625,20 @@ export function App() {
     }
   };
 
-  // Computer Use 的开关、「启动引导出现过」的记号由后端单独写进 settings.json：只合并这些键和版本号，
+  // 登录身份和「启动引导出现过」的记号由后端单独写进 settings.json：只合并这些键和版本号，
   // 别处没保存的草稿保持不动；否则表单里的旧版本号会让之后的保存全部报冲突（#2937）。
   useEffect(() => {
-    const sync = async () => {
+    const sync = async (replace = false) => {
+      const requestSeq = ++settingsRequestSeqRef.current;
       const result = await run(() => call<SettingsResult>("load_settings"));
-      if (!result) return;
+      if (!result || requestSeq !== settingsRequestSeqRef.current) return;
       const fresh = normalizeSettings(result.settings) as BackendSettings & Record<string, unknown>;
       setSettings(result);
+      // 云同步拉取后整份替换，避免自动保存把旧草稿写回。
+      if (replace) {
+        setSettingsForm(fresh);
+        return;
+      }
       setSettingsForm((current) => {
         const merged: Record<string, unknown> = { ...current, revision: fresh.revision };
         for (const key of [
@@ -641,7 +649,9 @@ export function App() {
         return merged as BackendSettings;
       });
     };
-    const handler = () => void sync();
+    const handler = (event: Event) => {
+      void sync((event as CustomEvent<{ replace?: boolean }>).detail?.replace === true);
+    };
     window.addEventListener(BACKEND_SETTINGS_CHANGED_EVENT, handler);
     return () => window.removeEventListener(BACKEND_SETTINGS_CHANGED_EVENT, handler);
     // 只在挂载时注册；run / call 只依赖稳定的 setter。
@@ -649,12 +659,12 @@ export function App() {
   }, []);
 
   const refreshSettings = async (silent = false) => {
+    const requestSeq = ++settingsRequestSeqRef.current;
     const result = await run(() => call<SettingsResult>("load_settings"));
-    if (result) {
+    if (result && requestSeq === settingsRequestSeqRef.current) {
       setSettings(result);
       const normalized = normalizeSettings(result.settings);
       setSettingsForm(normalized);
-      // 侧栏聚焦的工具以后端存的为准，避免刷新后跳回 codex。
       setLaunchForm((current) => ({
         ...current,
         appPath: current.appPath || result.settings.codexAppPath || "",
@@ -1506,6 +1516,7 @@ export function App() {
       return null;
     }
     // 模板草稿不能用全局保存的自动重试覆盖刚被外部修改的模板。
+    settingsRequestSeqRef.current += 1;
     const result = await run(() => invoke<SettingsResult>("save_settings", {
       settings: { ...current, relayCommonConfigContents: contents },
       expectedRevision: current.revision,
@@ -1846,16 +1857,13 @@ export function App() {
 
   const applyRelayInjection = async (silent = false) => {
     const settingsResult = await run(() => call<SettingsResult>("save_settings", { settings: settingsForm }));
-    if (settingsResult) {
-      setSettings(settingsResult);
-      setSettingsForm(normalizeSettings(settingsResult.settings));
-      if (!isSuccessStatus(settingsResult.status)) {
-        showNotice(t("设置保存"), settingsResult.message, settingsResult.status);
-        return false;
-      }
-    } else {
+    if (!settingsResult) return false;
+    if (!isSuccessStatus(settingsResult.status)) {
+      showNotice(t("设置保存"), settingsResult.message, settingsResult.status);
       return false;
     }
+    setSettings(settingsResult);
+    setSettingsForm(normalizeSettings(settingsResult.settings));
     const result = await run(() => call<RelayResult>("apply_relay_injection"));
     if (result) {
       await refreshRelayFiles(true);
@@ -1866,16 +1874,13 @@ export function App() {
 
   const applyPureApiInjection = async (silent = false) => {
     const settingsResult = await run(() => call<SettingsResult>("save_settings", { settings: settingsForm }));
-    if (settingsResult) {
-      setSettings(settingsResult);
-      setSettingsForm(normalizeSettings(settingsResult.settings));
-      if (!isSuccessStatus(settingsResult.status)) {
-        showNotice(t("设置保存"), settingsResult.message, settingsResult.status);
-        return false;
-      }
-    } else {
+    if (!settingsResult) return false;
+    if (!isSuccessStatus(settingsResult.status)) {
+      showNotice(t("设置保存"), settingsResult.message, settingsResult.status);
       return false;
     }
+    setSettings(settingsResult);
+    setSettingsForm(normalizeSettings(settingsResult.settings));
     const result = await run(() => call<RelayResult>("apply_pure_api_injection"));
     if (result) {
       await refreshRelayFiles(true);
@@ -3050,7 +3055,6 @@ export function App() {
   const pushCommand = (command: PaletteCommand | null) => { if (command) paletteCommands.push(command); };
   // 分组按顺序出标题：「全局管理」几项连在一起（首页、总览打头），「本地服务」排在它后面，和侧栏顺序一致。
   pushCommand(routeCommand("home", t("全局管理"), () => void navigate("home"), "home"));
-  pushCommand(routeCommand("hub", t("全局管理"), () => void navigate("hub"), "hub overview topology 总览 拓扑 网关 本地服务"));
   managementNavigationRoutes.forEach((routeId) => pushCommand(routeCommand(routeId, t("全局管理"), () => void navigate(routeId))));
   pushCommand(routeCommand("requestLog", t("全局管理"), () => void navigate("requestLog"), "usage requests"));
   gatewayNavigationRoutes.forEach((routeId) => pushCommand(routeCommand(routeId, t("本地服务"), () => void navigate(routeId), "gateway 网关 本地服务")));

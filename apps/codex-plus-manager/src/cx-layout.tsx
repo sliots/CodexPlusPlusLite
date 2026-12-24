@@ -42,12 +42,13 @@ export function CxToolbar({ query, onQuery, placeholder, searchActions, children
   );
 }
 
-/** 一排筛选胶囊；`value` 为当前选中项。 */
-export function CxFilters<T extends string>({ items, value, onChange, label, trailing }: {
+/** 列表页的一行筛选：左边分段、中间搜索（可选）、右边小工具；`value` 为当前选中项。 */
+export function CxFilters<T extends string>({ items, value, onChange, label, search, trailing }: {
   items: Array<{ id: T; label: ReactNode; count?: number; icon?: ReactNode }>;
   value: T;
   onChange: (value: T) => void;
   label: string;
+  search?: ReactNode;
   trailing?: ReactNode;
 }) {
   return (
@@ -61,6 +62,7 @@ export function CxFilters<T extends string>({ items, value, onChange, label, tra
           </button>
         ))}
       </nav>
+      {search ? <div className="cx-filters-search">{search}</div> : null}
       {trailing ? <div className="cx-filters-trailing">{trailing}</div> : null}
     </div>
   );
@@ -184,16 +186,19 @@ export function CxBanner({ icon, title, detail, children, tone = "info" }: {
   );
 }
 
-export function CxStats({ items }: { items: Array<{ label: ReactNode; value: ReactNode; hint?: ReactNode; tone?: "ok" | "warn" | "danger" }> }) {
+export function CxStats({ items }: { items: Array<{ label: ReactNode; value: ReactNode; hint?: ReactNode; hintTitle?: string; tone?: "ok" | "warn" | "danger" }> }) {
   return (
     <div className="cx-stats" style={{ gridTemplateColumns: `repeat(${Math.max(items.length, 1)}, minmax(0, 1fr))` }}>
-      {items.map((item, index) => (
-        <div className="cx-stat" key={index}>
-          <span className="cx-stat-label">{item.label}</span>
-          <strong className="cx-stat-value" data-tone={item.tone}>{item.value}</strong>
-          {item.hint ? <span className="cx-stat-hint">{item.hint}</span> : null}
-        </div>
-      ))}
+      {items.map((item, index) => {
+        const hintTitle = item.hintTitle ?? (typeof item.hint === "string" ? item.hint : undefined);
+        return (
+          <div className="cx-stat" key={index}>
+            <span className="cx-stat-label">{item.label}</span>
+            <strong className="cx-stat-value" data-tone={item.tone}>{item.value}</strong>
+            {item.hint ? <span className="cx-stat-hint" title={hintTitle}>{item.hint}</span> : null}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -268,15 +268,25 @@ fn windows_binaries_run_as_invoker_without_administrator_privileges() {
         .join("scripts/installer/windows/CodexPlusPlus.nsi");
     let windows_installer =
         std::fs::read_to_string(&windows_installer).expect("read windows installer");
+    let windows_integration = manifest_dir
+        .parent()
+        .and_then(std::path::Path::parent)
+        .and_then(std::path::Path::parent)
+        .unwrap()
+        .join("crates/codex-plus-core/src/windows_integration.rs");
+    let windows_integration =
+        std::fs::read_to_string(&windows_integration).expect("read windows_integration.rs");
 
     assert!(manager_build.contains("windows-app-manifest.xml"));
     assert!(launcher_build.contains("windows-app-manifest.xml"));
     // Elevated launcher processes also elevate Codex, so Explorer file drops are blocked by UIPI.
     assert!(windows_manifest.contains("asInvoker"));
     assert!(!windows_manifest.contains("requireAdministrator"));
+    assert!(!windows_manifest.contains("highestAvailable"));
     assert!(windows_manifest.contains("Microsoft.Windows.Common-Controls"));
     assert!(windows_installer.contains("RequestExecutionLevel user"));
     assert!(!windows_installer.contains("RequestExecutionLevel admin"));
+    assert!(!windows_integration.contains("SLDF_RUNAS_USER"));
 }
 
 #[test]
@@ -337,7 +347,10 @@ fn macos_packager_builds_one_visible_native_gui_with_legacy_update_shim() {
     ));
     assert!(script.contains("printf '%s\\n' \"Codex++ 管理工具.app\" > \"$STAGE/.hidden\""));
     assert!(script.contains("chflags hidden \"$STAGE/Codex++ 管理工具.app\""));
-    assert!(script.contains("set visible of item \"Codex++ 管理工具.app\" to false"));
+    assert!(script.contains("-format UDZO"));
+    assert!(!script.contains("dmg-background"));
+    assert!(!script.contains(".background"));
+    assert!(!script.contains("osascript"));
     assert!(script.contains("<key>CodexPlusUnifiedApp</key>"));
 }
 

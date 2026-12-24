@@ -61,7 +61,7 @@ test("主侧栏和设置模式都不暴露外部客户端专用入口", () => {
   const globalNavigation = routesSource.slice(routesSource.indexOf("const globalNavigationRoutes"), routesSource.indexOf("const settingsModeRoutes"));
   assert.doesNotMatch(globalNavigation, /computerUse|claude|grok|configDoctor/i);
   assert.doesNotMatch(text, /toolNavigationRoutes/);
-  assert.match(globalNavigation, /const gatewayNavigationRoutes: Route\[\] = \["gateway", "gatewayRouting"\];/);
+  assert.match(globalNavigation, /const gatewayNavigationRoutes: Route\[\] = \["hub", "gateway", "gatewayRouting"\];/);
   assert.match(globalNavigation, /const managementNavigationRoutes: Route\[\] = \["gatewayUsage", "sessions", "context", "skills", "prompts"\];/);
   assert.doesNotMatch(routesSource.slice(routesSource.indexOf("const settingsModeRoutes")), /^export const settingsModeRoutes[^\n]*"computerUse"/m);
   const entries = appDeclarationSource("settingsNavEntries");
@@ -135,7 +135,7 @@ test("齿轮中的 Codex 分类随可用性切换，Agent 标签和全局管理�
   assert.ok(!ui.settingsModeRoutes.has("computerUse"));
   assert.ok(ui.globalNavigationRoutes.includes("settings") && !ui.globalNavigationRoutes.includes("agentSettings"));
   assert.ok(!ui.managementNavigationRoutes.includes("computerUse"));
-  assert.deepEqual(ui.gatewayNavigationRoutes, ["gateway", "gatewayRouting"]);
+  assert.deepEqual(ui.gatewayNavigationRoutes, ["hub", "gateway", "gatewayRouting"]);
   for (const tool of ["codex"]) {
     assert.ok(ui.agentRoutes(tool).every((id: string) => !ui.settingsModeRoutes.has(id) && !ui.globalNavigationRoutes.includes(id)), tool);
   }

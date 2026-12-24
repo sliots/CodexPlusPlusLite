@@ -30,23 +30,35 @@
   box-shadow: none;
 }
 
+:root .shell .cx-feature-card .feature-toggle + .feature-toggle {
+  border-top: 1px solid hsl(var(--cx-row-divider));
+}
+
+/* 顶部说明和下面的卡片同一种外形，不再描边。 */
+:root .shell .cx-enhance-body .cx-enhance-moved {
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+}
+
 :root .shell .cx-feature-card .feature-toggle strong {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13.5px;
+  font-size: var(--fs-body);
 }
 
 :root .shell .cx-feature-card .feature-toggle small {
   max-width: 720px;
   margin-top: 2px;
-  font-size: 12.5px;
+  font-size: var(--fs-small);
 }
 
 :root .shell .cx-feature-card .feature-toggle .cx-badge {
   height: 18px;
   padding: 0 6px;
-  font-size: 11px;
+  font-size: var(--fs-micro);
 }
 
 /* 网页搜索的密钥和高级参数与开关文字对齐。 */
@@ -77,7 +89,7 @@
   align-items: center;
   gap: 6px;
   color: hsl(var(--muted-foreground));
-  font-size: 12px;
+  font-size: var(--fs-small);
 }
 
 :root .shell .cx-enhance-save > span {

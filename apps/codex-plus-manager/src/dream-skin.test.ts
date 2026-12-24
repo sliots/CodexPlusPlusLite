@@ -7,7 +7,7 @@ import {
   defaultDreamSkinTheme,
   normalizeDreamSkinTheme,
 } from "./dream-skin.ts";
-import { readAppSource } from "./app-source.test-helper.ts";
+import { readAppComponentSource, readAppSource } from "./app-source.test-helper.ts";
 
 const inject = new URL("../../../assets/inject/", import.meta.url);
 const style = await readFile(new URL("dream-skin-runtime.js", inject), "utf8");
@@ -345,7 +345,7 @@ describe("dream skin theme helpers", () => {
   });
 
   it("restores with the current launch ports and marks restart pending only on success", async () => {
-    const source = ts.createSourceFile("App.tsx", await readFile(new URL("App.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+    const source = ts.createSourceFile("App.tsx", readAppComponentSource(), ts.ScriptTarget.Latest, true);
     const handlers: string[] = [];
     function visit(node: ts.Node) {
       if (ts.isVariableDeclaration(node) && ["dreamSkinRequest", "restoreDreamSkin"].includes(node.name.getText())) handlers.push(`const ${node.getText()};`);
@@ -378,7 +378,7 @@ describe("dream skin theme helpers", () => {
   });
 
   it("only sets restart pending on restore when backend reports restartRequired", async () => {
-    const source = ts.createSourceFile("App.tsx", await readFile(new URL("App.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+    const source = ts.createSourceFile("App.tsx", readAppComponentSource(), ts.ScriptTarget.Latest, true);
     const handlers: string[] = [];
     function visit(node: ts.Node) {
       if (ts.isVariableDeclaration(node) && ["dreamSkinRequest", "restoreDreamSkin"].includes(node.name.getText())) handlers.push(`const ${node.getText()};`);
@@ -577,5 +577,113 @@ describe("dream skin theme helpers", () => {
       );
     }
     assert.match(compat, /button\[aria-label\^="切换模式"\]::after\s*\{[^}]*content:\s*none\s*!important/s);
+  });
+
+  it("Codex skin status banner supports manual dismiss and auto-hides non-restart ok notices (#3904)", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const root = { isConnected: true, innerHTML: "", closest: () => null, querySelector: () => null };
+    let nextReply: Record<string, unknown> = {
+      status: "ok",
+      restartRequired: false,
+      message: "已恢复 Codex 原始外观。",
+      moduleInstalled: true,
+      enabled: false,
+      paused: false,
+      themes: [],
+    };
+    class FakeElement {
+      disabled = false;
+      dataset: Record<string, string>;
+      constructor(dataset: Record<string, string>) {
+        this.dataset = dataset;
+      }
+      closest(selector: string) {
+        return selector === "[data-skin-action]" ? this : null;
+      }
+    }
+    const api = new Function("codexPlusDreamSkinPlatform", "postJson", "escapeHtml", "Element", "root", `
+      ${page}
+      codexPlusSkinState.root = root;
+      return {
+        state: codexPlusSkinState,
+        load: codexPlusSkinLoad,
+        restore: codexPlusSkinRestore,
+        restoreBuiltin: codexPlusSkinRestoreBuiltin,
+        handleClick: codexPlusSkinHandleClick,
+      };
+    `)(
+      "macos",
+      async (_route: string, payload: Record<string, unknown>) => (
+        payload.action === "overview"
+          ? { status: "ok", moduleInstalled: true, enabled: true, paused: false, themes: [] }
+          : nextReply
+      ),
+      String,
+      FakeElement,
+      root,
+    );
+    const clickDismiss = () => api.handleClick({
+      isTrusted: true,
+      target: new FakeElement({ skinAction: "dismiss-status" }),
+    });
+
+    await api.load();
+
+    // 非重启的 ok 提示：应带关闭按钮，2.5 秒内仍显示、2.5 秒后自动隐藏。
+    await api.restore();
+    assert.ok(root.innerHTML.includes("已恢复 Codex 原始外观。"));
+    assert.ok(root.innerHTML.includes('data-skin-action="dismiss-status"'), "状态提示条应提供关闭按钮");
+    assert.ok(root.innerHTML.includes('aria-label="关闭提示"'));
+    t.mock.timers.tick(2400);
+    assert.equal(api.state.status, "已恢复 Codex 原始外观。", "未到 2.5 秒时提示不应提前消失");
+    t.mock.timers.tick(100);
+    assert.equal(api.state.status, "", "非重启的 ok 提示应在 2.5 秒后自动清除");
+    assert.ok(!root.innerHTML.includes("codex-plus-skin-banner"), "自动清除后不应再渲染提示条");
+
+    // 点击关闭按钮应立刻清除提示条。
+    nextReply = {
+      status: "ok",
+      message: "内置主题已恢复。",
+      moduleInstalled: true,
+      enabled: false,
+      paused: false,
+      themes: [],
+    };
+    await api.restoreBuiltin();
+    assert.ok(root.innerHTML.includes("内置主题已恢复。"));
+    assert.ok(root.innerHTML.includes('data-skin-action="dismiss-status"'));
+    await clickDismiss();
+    assert.equal(api.state.status, "", "点击关闭按钮后应清空 status");
+    assert.ok(!root.innerHTML.includes("codex-plus-skin-banner"), "点击关闭按钮后提示条应立即隐藏");
+
+    // 需要重启的提示不应自动消失，但允许用户手动关闭。
+    nextReply = {
+      status: "ok",
+      restartRequired: true,
+      message: "外观配置已恢复，重启 Codex 后完整生效。",
+      moduleInstalled: true,
+      enabled: false,
+      paused: false,
+      themes: [],
+    };
+    await api.restore();
+    assert.equal(api.state.pendingRestart, true);
+    t.mock.timers.tick(10000);
+    assert.equal(api.state.pendingRestart, true, "待重启提示不应自动消失");
+    assert.ok(root.innerHTML.includes('data-skin-action="restart"'));
+    assert.ok(root.innerHTML.includes('data-skin-action="dismiss-status"'));
+    await clickDismiss();
+    assert.equal(api.state.pendingRestart, false, "手动关闭待重启提示后应清除待重启提示条");
+    assert.ok(!root.innerHTML.includes("codex-plus-skin-banner"));
+
+    // 错误提示不应自动消失，但可手动关闭。
+    nextReply = { status: "failed", message: "恢复失败" };
+    await api.restore();
+    assert.equal(api.state.tone, "error");
+    t.mock.timers.tick(10000);
+    assert.equal(api.state.status, "恢复失败", "错误提示不应自动消失");
+    await clickDismiss();
+    assert.equal(api.state.status, "");
+    assert.ok(!root.innerHTML.includes("codex-plus-skin-banner"));
   });
 });

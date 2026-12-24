@@ -114,7 +114,9 @@ pub async fn clean_agent_cache(
             .ok_or_else(|| anyhow::anyhow!("请先扫描缓存。"))?;
         plan.validate_selection(&scan_id, &group_ids, SystemTime::now())?;
         // 持锁消费快照，阻止并行扫描/清理和重复执行。
-        let plan = slot.take().unwrap();
+        let plan = slot
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("请先扫描缓存。"))?;
         let result = plan.clean(&scan_id, &group_ids, confirmed)?;
         Ok(json!({ "result": result }))
     })
@@ -2207,6 +2209,7 @@ fn save_settings_inner(
     };
     // 原生登录仅由独立选择命令更新，普通偏好表单不能覆盖刚发布的身份。
     settings.native_auth_selection = previous.native_auth_selection.clone();
+    settings.chatgpt_compat_restore = previous.chatgpt_compat_restore;
     // 导入草稿使用预览时的版本，最终由 SettingsStore 在写锁内校验。
     if importing {
         settings.session_retention_policies = previous.session_retention_policies.clone();
@@ -2958,8 +2961,16 @@ pub(super) fn undo_session_retention_with_store(
 /// 删除一个 Codex 会话（先备份，结果里带撤销用的 token）。在后台线程执行，不卡界面。
 #[tauri::command]
 pub async fn delete_local_session(
+    window: tauri::WebviewWindow,
     request: DeleteLocalSessionRequest,
 ) -> CommandResult<DeleteResult> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed_delete_result(
+            "请从管理器主窗口操作。".to_string(),
+            request.session_id,
+            None,
+        );
+    }
     let session_id = request.session_id.clone();
     match tauri::async_runtime::spawn_blocking(move || delete_local_session_blocking(request)).await
     {
@@ -3182,14 +3193,33 @@ fn delete_local_session_under_guard(
         host_id: Some("local".into()),
     };
     let home = codex_plus_core::codex_sqlite::default_codex_home_dir();
+    let allowed_paths = codex_plus_core::codex_sqlite::codex_session_db_paths_from_home(&home);
     let mut candidate_paths = Vec::new();
-    if let Some(path) = request.db_path.as_deref() {
-        let path = PathBuf::from(path);
-        if !candidate_paths.iter().any(|candidate| candidate == &path) {
-            candidate_paths.push(path);
-        }
+    if let Some(path) = request
+        .db_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+    {
+        let requested = PathBuf::from(path);
+        let requested_canon = fs::canonicalize(&requested).ok();
+        let matched = allowed_paths.iter().find(|allowed| {
+            *allowed == &requested
+                || requested_canon
+                    .as_ref()
+                    .zip(fs::canonicalize(allowed).ok().as_ref())
+                    .is_some_and(|(a, b)| a == b)
+        });
+        let Some(allowed_path) = matched else {
+            return failed_delete_result(
+                "指定的会话数据库路径不在 Codex 会话目录范围内，已拒绝操作。".to_string(),
+                session_id.to_string(),
+                None,
+            );
+        };
+        candidate_paths.push(allowed_path.clone());
     }
-    for path in codex_plus_core::codex_sqlite::codex_session_db_paths_from_home(&home) {
+    for path in allowed_paths {
         if !candidate_paths.iter().any(|candidate| candidate == &path) {
             candidate_paths.push(path);
         }
@@ -3512,11 +3542,13 @@ fn normalize_settings_before_save(mut settings: BackendSettings) -> BackendSetti
         codex_plus_core::relay_config::sanitize_common_config_contents(
             &settings.relay_context_config_contents,
         );
-    for profile in &mut settings.relay_profiles {
+    let mut failed_normalization_indices = std::collections::HashSet::new();
+    for (index, profile) in settings.relay_profiles.iter_mut().enumerate() {
         let mut normalized = profile.clone();
         if let Err(error) =
             codex_plus_core::relay_config::normalize_relay_profile_for_storage(&mut normalized)
         {
+            failed_normalization_indices.insert(index);
             log_manager_event(
                 "manager.normalize_relay_profile_for_storage.failed",
                 json!({
@@ -3531,8 +3563,11 @@ fn normalize_settings_before_save(mut settings: BackendSettings) -> BackendSetti
     }
     let common_config = relay_combined_common_config(&settings);
     if !common_config.trim().is_empty() {
-        for profile in &mut settings.relay_profiles {
-            if !profile.use_common_config || profile.config_contents.trim().is_empty() {
+        for (index, profile) in settings.relay_profiles.iter_mut().enumerate() {
+            if failed_normalization_indices.contains(&index)
+                || !profile.use_common_config
+                || profile.config_contents.trim().is_empty()
+            {
                 continue;
             }
             let goals_override = relay_config_goals_value(&profile.config_contents);
@@ -4716,7 +4751,7 @@ pub async fn refresh_skill_catalog() -> Result<CommandResult<SkillCatalogPayload
     };
     tauri::async_runtime::spawn_blocking(move || {
         let repos = manager.list_repos();
-        let cache = repo_skill_cache().lock().expect("Skill 仓库缓存锁异常");
+        let cache = repo_skill_cache().lock().unwrap_or_else(|e| e.into_inner());
         let mut catalog = Vec::new();
         let mut repo_counts = std::collections::BTreeMap::new();
         for repo in &repos {
@@ -5643,7 +5678,7 @@ fn collect_skills_payload(
     };
     let repo_counts = catalog.filter(|_| scoped_id.is_none())
         .map(|_| {
-            let cache = repo_skill_cache().lock().expect("Skill 仓库缓存锁异常");
+            let cache = repo_skill_cache().lock().unwrap_or_else(|e| e.into_inner());
             repos
                 .iter()
                 .filter_map(|repo| {
@@ -5807,7 +5842,7 @@ fn skills_repo_coordination() -> std::sync::MutexGuard<'static, ()> {
     COORDINATION
         .get_or_init(std::sync::Mutex::default)
         .lock()
-        .expect("Skill 仓库协调锁中毒")
+        .unwrap_or_else(|e| e.into_inner())
 }
 
 type RepoSkillEntries = std::collections::HashMap<
@@ -6004,7 +6039,13 @@ pub fn load_watcher_state() -> CommandResult<WatcherPayload> {
 
 /// 界面上的「开机打开 Codex++」开关：开启 = 注册并启用，关闭 = 注销并禁用。
 #[tauri::command]
-pub fn set_watcher_enabled(enabled: bool) -> CommandResult<WatcherPayload> {
+pub fn set_watcher_enabled(
+    window: tauri::WebviewWindow,
+    enabled: bool,
+) -> CommandResult<WatcherPayload> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed("请从管理器主窗口操作。", watcher_payload());
+    }
     let launcher_path =
         codex_plus_core::install::companion_binary_path(codex_plus_core::install::SILENT_BINARY);
     match codex_plus_core::watcher::set_watcher_enabled(
@@ -6536,7 +6577,14 @@ pub async fn copy_diagnostics(
 }
 
 #[tauri::command]
-pub fn export_settings(path: String, settings: BackendSettings) -> CommandResult<Value> {
+pub fn export_settings(
+    window: tauri::WebviewWindow,
+    path: String,
+    settings: BackendSettings,
+) -> CommandResult<Value> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed("请从管理器主窗口操作。", json!({}));
+    }
     let path = PathBuf::from(path.trim());
     if path.as_os_str().is_empty() {
         return failed("导出路径为空。", json!({}));
@@ -6550,12 +6598,7 @@ pub fn export_settings(path: String, settings: BackendSettings) -> CommandResult
         Ok(contents) => contents,
         Err(error) => return failed(&format!("序列化配置失败：{error}"), json!({})),
     };
-    if let Some(parent) = path.parent()
-        && let Err(error) = fs::create_dir_all(parent)
-    {
-        return failed(&format!("创建导出目录失败：{error}"), json!({}));
-    }
-    match fs::write(&path, contents) {
+    match codex_plus_core::settings::atomic_write_secret(&path, &contents) {
         Ok(()) => ok(
             "配置已导出。导出文件包含供应商密钥等敏感信息，请妥善保管。",
             json!({ "path": path.to_string_lossy() }),
@@ -6565,7 +6608,17 @@ pub fn export_settings(path: String, settings: BackendSettings) -> CommandResult
 }
 
 #[tauri::command]
-pub fn preview_import_settings(path: String) -> CommandResult<SettingsPayload> {
+pub fn preview_import_settings(
+    window: tauri::WebviewWindow,
+    path: String,
+) -> CommandResult<SettingsPayload> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed("请从管理器主窗口操作。", fallback_settings_payload());
+    }
+    preview_import_settings_inner(path)
+}
+
+fn preview_import_settings_inner(path: String) -> CommandResult<SettingsPayload> {
     let path = PathBuf::from(path.trim());
     let bytes = match fs::read(&path) {
         Ok(bytes) if bytes.len() <= 8 * 1024 * 1024 => bytes,
@@ -6638,7 +6691,13 @@ pub fn preview_import_settings(path: String) -> CommandResult<SettingsPayload> {
 }
 
 #[tauri::command]
-pub fn set_settings_path(path: String) -> CommandResult<SettingsPayload> {
+pub fn set_settings_path(
+    window: tauri::WebviewWindow,
+    path: String,
+) -> CommandResult<SettingsPayload> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed("请从管理器主窗口操作。", fallback_settings_payload());
+    }
     if codex_plus_core::paths::state_dir_override().is_some() {
         return failed(
             "多开实例使用独立的状态目录，不支持修改配置文件路径；请在主实例中修改。",
@@ -6686,15 +6745,7 @@ pub fn set_settings_path(path: String) -> CommandResult<SettingsPayload> {
                 );
             }
         };
-        if let Some(parent) = target.parent()
-            && let Err(error) = fs::create_dir_all(parent)
-        {
-            return failed(
-                &format!("创建配置目录失败：{error}"),
-                fallback_settings_payload(),
-            );
-        }
-        if let Err(error) = fs::write(&target, contents) {
+        if let Err(error) = codex_plus_core::settings::atomic_write_secret(&target, &contents) {
             return failed(
                 &format!("复制配置文件失败：{error}"),
                 fallback_settings_payload(),
@@ -7127,9 +7178,26 @@ pub fn provider_page_host() -> codex_plus_core::provider_page::ProviderPageHost 
     }
 }
 
+const MAX_DIAGNOSTIC_DETAIL_BYTES: usize = 32 * 1024;
+
 #[tauri::command]
 pub fn write_diagnostic_event(event: String, detail: Value) -> CommandResult<Value> {
     let event = sanitize_manager_event(&event);
+    let detail = match serde_json::to_string(&detail) {
+        Ok(serialized) if serialized.len() > MAX_DIAGNOSTIC_DETAIL_BYTES => {
+            let mut preview_limit = 1024.min(serialized.len());
+            while preview_limit > 0 && !serialized.is_char_boundary(preview_limit) {
+                preview_limit -= 1;
+            }
+            json!({
+                "truncated": true,
+                "originalBytes": serialized.len(),
+                "maxBytes": MAX_DIAGNOSTIC_DETAIL_BYTES,
+                "preview": &serialized[..preview_limit],
+            })
+        }
+        _ => detail,
+    };
     match codex_plus_core::diagnostic_log::append_diagnostic_log(&event, detail) {
         Ok(()) => ok("诊断日志已写入。", json!({})),
         Err(error) => failed(&format!("写入诊断日志失败：{error}"), json!({})),
@@ -7559,7 +7627,7 @@ pub fn import_mcp_servers_json(request: McpImportRequest) -> CommandResult<Conte
 pub async fn sync_live_context_entries(
     request: ContextSettingsRequest,
 ) -> CommandResult<LiveContextEntriesPayload> {
-    tauri::async_runtime::spawn_blocking(move || sync_live_context_entries_blocking(request))
+    tauri::async_runtime::spawn_blocking(move || sync_live_context_entries_blocking(request, None))
         .await
         .unwrap_or_else(|error| {
             failed(
@@ -7571,8 +7639,11 @@ pub async fn sync_live_context_entries(
         })
 }
 
+/// `removed` 是用户刚删除的条目（kind, id）。公共配置里已经没有它，合并时会被当成用户自己写在
+/// live config.toml 里的条目保留下来，所以要在这里明确删掉（#3923）。
 fn sync_live_context_entries_blocking(
     request: ContextSettingsRequest,
+    removed: Option<(&str, &str)>,
 ) -> CommandResult<LiveContextEntriesPayload> {
     let home = codex_plus_core::relay_config::default_codex_home_dir();
     let config_path = home.join("config.toml");
@@ -7590,7 +7661,13 @@ fn sync_live_context_entries_blocking(
     let updated_config = match codex_plus_core::relay_config::sync_live_config_context_entries(
         &current_config,
         &request.settings.relay_context_config_contents,
-    ) {
+    )
+    .and_then(|config| match removed {
+        Some((kind, id)) => {
+            codex_plus_core::relay_config::delete_context_entry_from_common_config(&config, kind, id)
+        }
+        None => Ok(config),
+    }) {
         Ok(config) => config,
         Err(error) => {
             return failed(
@@ -7606,6 +7683,15 @@ fn sync_live_context_entries_blocking(
     if let Err(error) = updated_config.parse::<toml_edit::DocumentMut>() {
         return failed(
             &format!("同步结果不是合法 TOML，已拒绝写入 live config.toml：{error}"),
+            LiveContextEntriesPayload {
+                entries: empty_context_entries(),
+            },
+        );
+    }
+    // 没装 Codex（live config.toml 不存在）且没有要写的内容时，不凭空建一个空文件。
+    if updated_config.trim().is_empty() && !config_path.exists() {
+        return ok(
+            "live MCP&插件已同步。",
             LiveContextEntriesPayload {
                 entries: empty_context_entries(),
             },
@@ -7705,6 +7791,10 @@ pub async fn apply_context_entry(
 fn apply_context_entry_blocking(
     request: ApplyContextEntryRequest,
 ) -> CommandResult<AppliedContextEntryPayload> {
+    let removed = request
+        .toml_body
+        .is_none()
+        .then(|| (request.kind.clone(), request.id.clone()));
     let changed = match request.toml_body {
         Some(toml_body) => upsert_context_entry_blocking(ContextEntryRequest {
             settings: request.settings,
@@ -7739,7 +7829,7 @@ fn apply_context_entry_blocking(
     }
     let synced = sync_live_context_entries_blocking(ContextSettingsRequest {
         settings: saved.payload.settings.clone(),
-    });
+    }, removed.as_ref().map(|(kind, id)| (kind.as_str(), id.as_str())));
     let synced_ok = synced.status == "ok";
     CommandResult {
         status: synced.status,
@@ -7758,13 +7848,12 @@ fn apply_context_entry_blocking(
 #[tauri::command]
 pub fn delete_context_entry(request: ContextDeleteRequest) -> CommandResult<ContextEntriesPayload> {
     let mut settings = request.settings;
-    match codex_plus_core::relay_config::delete_context_entry_from_common_config(
-        &settings.relay_context_config_contents,
+    match codex_plus_core::relay_config::delete_context_entry_from_settings(
+        &mut settings,
         &request.kind,
         &request.id,
     ) {
-        Ok(common) => {
-            settings.relay_context_config_contents = common;
+        Ok(()) => {
             list_context_entries(ContextSettingsRequest { settings })
         }
         Err(error) => failed(
@@ -9002,17 +9091,16 @@ pub async fn test_vlm(request: TestVlmRequest) -> CommandResult<TestVlmResult> {
     let client = match codex_plus_core::http_client::vlm_http_client() {
         Ok(c) => c,
         Err(e) => {
+            // 加固 spec §4.2：client_error 路径的顶层 message 和 error 字段均过脱敏，全仓库一条规则
+            let redacted =
+                codex_plus_core::vision::redact_secrets(&e.to_string(), &config.api_key);
             return failed(
-                &format!("VLM HTTP 客户端构建失败：{e}"),
+                &format!("VLM HTTP 客户端构建失败：{redacted}"),
                 TestVlmResult {
                     vlm_status: "client_error".to_string(),
                     http_code: None,
                     duration_ms: 0,
-                    // 加固 spec §4.2：client_error 路径同样过脱敏，全仓库一条规则
-                    error: Some(codex_plus_core::vision::redact_secrets(
-                        &e.to_string(),
-                        &config.api_key,
-                    )),
+                    error: Some(redacted),
                     description: None,
                     model: request.model,
                     raw_request: None,
@@ -9097,10 +9185,19 @@ pub fn get_full_access_lock_status() -> CommandResult<codex_plus_core::requireme
 /// 开启或关闭主 Codex 窗口「锁定完全访问权限」（机器级 requirements.toml，#3448）。
 #[tauri::command]
 pub fn set_full_access_lock(
+    window: tauri::WebviewWindow,
     enabled: bool,
 ) -> CommandResult<codex_plus_core::requirements_lock::RequirementsLockStatus> {
     let path = codex_plus_core::requirements_lock::default_requirements_path();
     let state_dir = codex_plus_core::paths::default_app_state_dir();
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        let status = codex_plus_core::requirements_lock::status_at(&path, &state_dir);
+        return CommandResult {
+            status: "failed".to_string(),
+            message: "请从管理器主窗口操作。".to_string(),
+            payload: status,
+        };
+    }
     let result = if enabled {
         codex_plus_core::requirements_lock::enable_at(&path, &state_dir)
     } else {
@@ -9887,7 +9984,7 @@ cwd = \"/tmp\"
         fs::write(&input, json!({"settings": {"sessionSourceRules": rules,
             "sessionRetentionPolicies": [foreign],
             "enhancementsEnabled": false, "codexAppAutoTakeover": false}}).to_string()).unwrap();
-        let preview = || preview_import_settings(input.to_string_lossy().into_owned()).payload;
+        let preview = || preview_import_settings_inner(input.to_string_lossy().into_owned()).payload;
         let initial = preview();
         let saved = save_imported_settings(initial.settings, initial.revision);
         let loaded = store.load().unwrap();
@@ -9926,6 +10023,85 @@ cwd = \"/tmp\"
         assert!(result.message.contains("revision_conflict"));
         assert!(result.payload.settings.provider_sync_enabled);
         assert_eq!(result.payload.revision, current_revision);
+    }
+
+    /// #3923：删掉的 MCP 要从 live config.toml 和各供应商配置里一起消失，用户自己写的其它条目不动。
+    #[test]
+    fn deleting_an_mcp_server_removes_it_from_the_live_codex_config() {
+        let _guard = lock_codex_home_for_test();
+        let temp = tempfile::tempdir().unwrap();
+        let codex_home = temp.path().join("codex-home");
+        fs::create_dir_all(&codex_home).unwrap();
+        let live = codex_home.join("config.toml");
+        fs::write(
+            &live,
+            "model = \"gpt-5\"\n\n[mcp_servers.gone]\ncommand = \"npx\"\n\n[mcp_servers.gone.env]\nA = \"1\"\n\n[mcp_servers.mine]\ncommand = \"uvx\"\n",
+        )
+        .unwrap();
+        let previous_home = std::env::var_os("CODEX_HOME");
+        unsafe { std::env::set_var("CODEX_HOME", &codex_home) };
+        let previous = codex_plus_core::paths::set_settings_path_for_tests(Some(
+            temp.path().join("settings.json"),
+        ));
+        let store = SettingsStore::default();
+        store
+            .save(&BackendSettings {
+                enhancements_enabled: false,
+                codex_app_auto_takeover: false,
+                relay_context_config_contents: "[mcp_servers.gone]\ncommand = \"npx\"\n".into(),
+                ..BackendSettings::default()
+            })
+            .unwrap();
+        let result = apply_context_entry_blocking(ApplyContextEntryRequest {
+            settings: store.load().unwrap(),
+            kind: "mcp".into(),
+            id: "gone".into(),
+            toml_body: None,
+        });
+        let stored = store.load().unwrap();
+        let config = fs::read_to_string(&live).unwrap();
+        codex_plus_core::paths::set_settings_path_for_tests(previous);
+        match previous_home {
+            Some(value) => unsafe { std::env::set_var("CODEX_HOME", value) },
+            None => unsafe { std::env::remove_var("CODEX_HOME") },
+        }
+        assert_eq!(result.status, "ok", "{}", result.message);
+        assert!(!stored.relay_context_config_contents.contains("gone"));
+        assert!(!config.contains("gone"), "{config}");
+        assert!(config.contains("[mcp_servers.mine]"), "{config}");
+        assert!(config.contains("model = \"gpt-5\""), "{config}");
+    }
+
+    #[test]
+    fn deleting_an_mcp_server_without_codex_installed_does_not_create_its_config() {
+        let _guard = lock_codex_home_for_test();
+        let temp = tempfile::tempdir().unwrap();
+        let codex_home = temp.path().join("missing-codex-home");
+        let previous_home = std::env::var_os("CODEX_HOME");
+        unsafe { std::env::set_var("CODEX_HOME", &codex_home) };
+        let previous = codex_plus_core::paths::set_settings_path_for_tests(Some(
+            temp.path().join("settings.json"),
+        ));
+        let result = apply_context_entry_blocking(ApplyContextEntryRequest {
+            settings: BackendSettings {
+                enhancements_enabled: false,
+                codex_app_auto_takeover: false,
+                relay_context_config_contents: "[mcp_servers.gone]\ncommand = \"npx\"\n".into(),
+                ..BackendSettings::default()
+            },
+            kind: "mcp".into(),
+            id: "gone".into(),
+            toml_body: None,
+        });
+        let stored = SettingsStore::default().load().unwrap();
+        codex_plus_core::paths::set_settings_path_for_tests(previous);
+        match previous_home {
+            Some(value) => unsafe { std::env::set_var("CODEX_HOME", value) },
+            None => unsafe { std::env::remove_var("CODEX_HOME") },
+        }
+        assert_eq!(result.status, "ok", "{}", result.message);
+        assert!(!stored.relay_context_config_contents.contains("gone"));
+        assert!(!codex_home.join("config.toml").exists());
     }
 
     #[test]
@@ -10913,7 +11089,15 @@ base_url = "https://example.invalid/v1"
             codex_plus_core::paths::default_app_state_dir().join("test-backups"),
         )
         .unwrap();
-        assert!(std::env::var_os(test_openai_name).is_none());
+        let after = check_env_conflicts();
+        assert_eq!(after.status, "ok");
+        assert!(
+            !after
+                .payload
+                .conflicts
+                .iter()
+                .any(|item| item.name == test_openai_name)
+        );
         assert_eq!(
             std::env::var_os("CODEX_HOME"),
             Some(temp.path().as_os_str().to_os_string())

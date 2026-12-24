@@ -59,6 +59,7 @@ fn deepseek_input() -> ProviderInput {
         disable_tool_search: None,
         local_compaction_prompt_at_end: None,
         multi_agent: None,
+        max_output_tokens: None,
         custom_headers: None,
     }
 }
@@ -105,6 +106,7 @@ fn codex_metadata_disables_search_tool_for_kimi_and_auto_group() {
         disable_tool_search: None,
         local_compaction_prompt_at_end: None,
         multi_agent: None,
+        max_output_tokens: None,
         custom_headers: None,
     };
     create_provider(&ctx.gateway, &kimi, "preset:kimi", None).unwrap();
@@ -1483,6 +1485,7 @@ fn codex_gateway_catalog_carries_display_names_reasoning_and_provider_groups() {
             disable_tool_search: None,
             local_compaction_prompt_at_end: None,
             multi_agent: None,
+            max_output_tokens: None,
             custom_headers: None,
         },
         "",
@@ -1747,6 +1750,7 @@ fn codex_group_offers_fast_only_when_every_member_supports_it() {
                 disable_tool_search: None,
                 local_compaction_prompt_at_end: None,
                 multi_agent: None,
+                max_output_tokens: None,
                 custom_headers: None,
             },
             "",
@@ -5107,6 +5111,7 @@ fn opencode_go_deepseek_metadata_drops_unsupported_medium_on_load() {
         disable_tool_search: None,
         local_compaction_prompt_at_end: None,
         multi_agent: None,
+        max_output_tokens: None,
         custom_headers: None,
     };
     let (_, opencode_id) =
@@ -5306,6 +5311,7 @@ fn opencode_go_hy4_metadata_uses_upstream_none_and_high() {
         disable_tool_search: None,
         local_compaction_prompt_at_end: None,
         multi_agent: None,
+        max_output_tokens: None,
         custom_headers: None,
     };
     let (_, go_id) = create_provider(&ctx.gateway, &opencode, "preset:opencode-go", None).unwrap();
@@ -5807,6 +5813,7 @@ fn unsigned_codex_gateway_declares_local_api_identity_for_native_fast() {
             disable_tool_search: None,
             local_compaction_prompt_at_end: None,
             multi_agent: None,
+            max_output_tokens: None,
             custom_headers: None,
         },
         "",

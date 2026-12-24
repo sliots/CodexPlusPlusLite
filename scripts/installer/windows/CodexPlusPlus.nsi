@@ -319,4 +319,8 @@ Section "Uninstall"
   ; 清理安装器注册的 URL 协议（与 install::windows::uninstall_shortcuts 行为一致）。
   ; 仅删除本产品自有键，不影响用户其他协议注册。
   DeleteRegKey HKCU "Software\Classes\codexplusplus"
+
+  ; 清理开机自启动项（注册表 Run 与启动文件夹快捷方式）。
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "CodexPlusPlusWatcher"
+  Delete "$SMSTARTUP\CodexPlusPlusWatcher.lnk"
 SectionEnd
