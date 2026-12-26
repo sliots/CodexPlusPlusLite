@@ -122,6 +122,35 @@ test("从设置分类实际打开配置备份和外观，操作不出现在 Agen
   assert.ok(!nodes(agent).some(n => ["界面主题", "配置备份与迁移", "配置文件路径"].includes(n.props.title)));
 });
 
+test("Codex 设置的原生输入预测仅切换共享开关，暂停内置增强时保留偏好", () => {
+  const ui = gatewayUI();
+  const codex = ui.settingsNavEntries(true).find((entry: { route: string }) => entry.route === "agentSettings");
+  for (const query of ["输入预测", "輸入預測", "composer predictions"]) assert.ok(codex.keywords.includes(query));
+  const original = { ...ui.defaultSettings, codexExtraArgs: ["--example"] };
+  let form = original;
+  const render = () => {
+    const screen = ui.mount(ui.AgentSettingsScreen, {
+      form, onFormChange: (next: typeof form) => { form = next; },
+    })();
+    const row = find(screen, p => p.title === "原生输入预测（实验）");
+    return { detail: row.props.detail, toggle: find(row, p => p.label === row.props.title).props };
+  };
+  const initial = render();
+  assert.equal(initial.toggle.on, false);
+  assert.equal(initial.toggle.disabled, false);
+  assert.match(initial.detail, /Tab.*不会自动发送.*额度.*重新启动 Codex/);
+  initial.toggle.onToggle();
+  assert.deepEqual(form, { ...original, codexAppNativePredictions: true });
+  form = { ...form, enhancementsEnabled: false };
+  const paused = render();
+  assert.equal(paused.toggle.on, true);
+  assert.equal(paused.toggle.disabled, true);
+  assert.match(paused.detail, /启动急救/);
+  form = { ...form, enhancementsEnabled: true };
+  render().toggle.onToggle();
+  assert.deepEqual(form, original);
+});
+
 test("齿轮中的 Codex 分类随可用性切换，Agent 标签和全局管理互不侵入", () => {
   const ui = gatewayUI();
   const keys = (available: boolean): string[] => ui.settingsNavEntries(available).map((e: any) => e.key);

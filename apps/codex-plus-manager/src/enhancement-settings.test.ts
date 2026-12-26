@@ -107,8 +107,8 @@ test("retired enhancements have no settings, navigation or command references in
 });
 
 const ENHANCEMENT_COMPONENTS = ["EnhanceScreen", "EnhancementSettingControl"];
-// 管理器里只留增强总开关、独立模式补丁（应急）和会话维护页的两个开关；其余都在 Codex 的 Codex++ 设置页里。
-const MANAGER_KEYS = ["enhancementsEnabled", "sessionIndexRepairEnabled", "providerSyncEnabled", "threadModelFollowSwitchEnabled", "keepProjectsWithoutAccount", "codexAppStandaloneQuotaUnlock"];
+// Lite 管理器保留启动急救、会话维护和原生输入预测，其余内置增强仅在 Codex 里设置。
+const MANAGER_KEYS = ["enhancementsEnabled", "sessionIndexRepairEnabled", "providerSyncEnabled", "threadModelFollowSwitchEnabled", "keepProjectsWithoutAccount", "codexAppStandaloneQuotaUnlock", "codexAppNativePredictions"];
 
 const servicePage = await readFile(new URL("../../../assets/inject/renderer-inject/46-service-settings.js", import.meta.url), "utf8");
 const catalogPage = await readFile(new URL("../../../assets/inject/renderer-inject/40-backend-settings.js", import.meta.url), "utf8");
@@ -181,7 +181,7 @@ test("enhancement switches come only from the settings catalog", () => {
   assert.match(appSource, /detail=\{t\(masterItem\.description\)\}/);
 });
 
-test("the manager keeps only the master switch, standalone patches and session maintenance; everything else is Codex-only", () => {
+test("the manager exposes only startup rescue, session maintenance and native input predictions", () => {
   const managerKeys = enhancementCatalog.items.filter((item) => item.surfaces.includes("manager")).map((item) => item.key);
   assert.deepEqual([...managerKeys].sort(), [...MANAGER_KEYS].sort());
   // 管理器留着的项在 Codex 里也能看到（总开关除外的几项都能在两边改）；其余只在 Codex 里。
@@ -194,6 +194,7 @@ test("the manager keeps only the master switch, standalone patches and session m
     const placed = [
       ...cards.flatMap((card) => [...(card.item ? [card.item.key] : []), ...card.params.map((param) => param.key)]),
       "enhancementsEnabled",
+      "codexAppNativePredictions",
       "providerSyncEnabled",
       "sessionIndexRepairEnabled",
       "threadModelFollowSwitchEnabled",

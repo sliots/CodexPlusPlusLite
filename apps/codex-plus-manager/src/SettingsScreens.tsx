@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CodexWslSyncSection } from "./CodexWslSyncSection";
 import { CloudSyncPanel } from "./CloudSyncPanel";
 import { Switch } from "./gateway-ui";
+import { enhancementItem } from "./enhancement-catalog";
 import { AppSelect, type AppSelectOption } from "./AppSelect";
 import { DisplaySettings } from "./DisplaySettings";
 import { diagnosticFacts, filterLogEntries, formatLogTime, parseLogText } from "./log-view-model";
@@ -729,7 +730,7 @@ export function AboutScreen({
   );
 }
 
-/// Codex 的额外启动参数：设置模式「Codex」分类（agentSettings）里，维护页最后「高级」卡片的内容。
+/// Codex 的原生输入预测与启动参数：设置模式「Codex」分类（agentSettings）里，维护页最后「高级」卡片的内容。
 /// 应用级选项在整体设置里，见 [GlobalSettingsScreen]。
 export function AgentSettingsScreen({
   dirty,
@@ -742,10 +743,23 @@ export function AgentSettingsScreen({
   onFormChange: (value: BackendSettings) => void;
   actions: Actions;
 }) {
+  const predictions = enhancementItem("codexAppNativePredictions");
   const count = form.codexExtraArgs.length;
   return (
     <>
       <TopbarActions><SettingsAutoSave className="cx-set-autosave" dirty={dirty} form={form} actions={actions} /></TopbarActions>
+      <CxRow
+        className="cx-set-switches"
+        title={t(predictions.title)}
+        detail={form.enhancementsEnabled ? t(predictions.description) : t("请先在「启动急救」中开启内置增强。")}
+      >
+        <Switch
+          label={t(predictions.title)}
+          disabled={!form.enhancementsEnabled}
+          on={form.codexAppNativePredictions}
+          onToggle={() => onFormChange({ ...form, codexAppNativePredictions: !form.codexAppNativePredictions })}
+        />
+      </CxRow>
       <CxRow
         detail={t("启动 Codex 时跳过云端会话连接（设置 CODEX_APP_SERVER_FORCE_CLI=1），解决纯 API / 未登录 ChatGPT 模式下打开设置触发高频重连卡死。重启 Codex 后生效。")}
         title={t("跳过云会话连接")}

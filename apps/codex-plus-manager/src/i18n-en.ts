@@ -1361,6 +1361,7 @@ export const EN_PLAIN: Record<string, string> = {
   "Anthropic 协议的供应商会显示在这里；OpenAI 协议的在「需协议转换」。": "Anthropic-protocol providers show up here; OpenAI-protocol ones are under Needs protocol conversion.",
   "OpenAI 协议的供应商会显示在这里，本地服务自动转换；Anthropic 协议的在「无需转换」。": "OpenAI-protocol providers show up here and the local service converts automatically; Anthropic-protocol ones are under No conversion.",
   "这个分页还没有无需转换的供应商": "No providers that need no conversion on this tab yet",
+  "请先在「启动急救」中开启内置增强。": "Enable built-in enhancements in Startup rescue first.",
   "内置拓展已全部暂停": "All built-in extensions are paused",
   "独立模式里的补丁仍然生效；服务配置会保留。": "Standalone patches still apply; service settings are kept.",
   "MCP 与 Skills": "MCP & Skills",

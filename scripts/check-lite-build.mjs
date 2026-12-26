@@ -21,6 +21,7 @@ const modules = new Set(Array.from(
 ));
 for (const required of [
   "main.rs", "commands.rs", "gateway/server.rs", "web_search.rs", "extension_config.rs",
+  "native_predictions.rs",
   "gateway/capture.rs", "gateway/dynamic_route.rs", "prompt_presets.rs", "resource_import_link.rs",
 ]) {
   check(modules.has(required), "编译清单缺少 " + required);
@@ -53,8 +54,10 @@ for (const file of files) {
   check(deps.includes("/dist/" + file.replaceAll("\\", "/")), "编译清单缺少前端文件 " + file);
 }
 const renderer = readFileSync(join(root, "assets/inject/renderer-inject.js"));
+const predictions = readFileSync(join(root, "assets/inject/native-predictions.js"));
 const binary = readFileSync(join(release, exe));
 check(renderer.length && binary.includes(renderer), "程序没有内嵌当前注入脚本");
+check(predictions.length && binary.includes(predictions), "程序没有内嵌当前原生输入预测脚本");
 for (const command of ["extension_manager_data", "extension_manager_readme", "extension_manager_preview"]) {
   check(binary.includes(command), "缺少本地拓展命令 " + command);
 }
