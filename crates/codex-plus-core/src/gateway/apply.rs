@@ -4063,11 +4063,15 @@ fn add_provider_with(
 ) -> anyhow::Result<(GatewaySettings, String)> {
     let _guard = AGENT_CONFIG_LOCK.lock().unwrap_or_else(|error| error.into_inner());
     store.update(|gateway| {
-        // 登录得到的账号名里带邮箱，短名用来源（如 `login:chatgpt` → `chatgpt`）更干净。
-        let slug_base = source
-            .strip_prefix("login:")
-            .unwrap_or(&relay.name)
-            .to_string();
+        // 登录或导入 auth.json 得到的账号名里带邮箱，短名统一用来源（如 `login:chatgpt` / `import:auth_json` → `chatgpt`）更干净且不暴露邮箱。
+        let slug_base = if source == "import:auth_json" {
+            "chatgpt".to_string()
+        } else {
+            source
+                .strip_prefix("login:")
+                .unwrap_or(&relay.name)
+                .to_string()
+        };
         relay.id = gateway.unique_slug(&slug_base, false);
         let id = relay.id.clone();
         let mut provider = GatewayProvider::new(relay, source);
@@ -4280,9 +4284,16 @@ fn update_provider_in(
             relay.anthropic_max_tokens = provider.relay.anthropic_max_tokens;
         }
     }
-    // 按模型的思考等级等模型资料与每模型协议覆盖也保留（#3712）。
+    // 按模型的思考等级等模型资料、每模型协议覆盖与 VLM 配置也保留（#3712 / #3973）。
     relay.model_metadata = provider.relay.model_metadata.clone();
     relay.model_protocols = provider.relay.model_protocols.clone();
+    relay.model_vlm = provider.relay.model_vlm.clone();
+    relay.vlm_provider_id = provider.relay.vlm_provider_id.clone();
+    relay.vlm_protocol = provider.relay.vlm_protocol.clone();
+    relay.vlm_image_encoding = provider.relay.vlm_image_encoding.clone();
+    relay.vlm_model = provider.relay.vlm_model.clone();
+    relay.vlm_base_url = provider.relay.vlm_base_url.clone();
+    relay.vlm_api_key = provider.relay.vlm_api_key.clone();
     // 没传「移除托管生图工具」时沿用原来的选择。
     if input.strip_image_generation_tool.is_none() {
         relay.strip_image_generation_tool = provider.relay.strip_image_generation_tool;

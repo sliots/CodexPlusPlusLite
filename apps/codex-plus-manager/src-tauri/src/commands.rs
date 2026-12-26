@@ -955,11 +955,8 @@ pub fn launch_in_progress() -> bool {
     LAUNCH_IN_PROGRESS.load(Ordering::Acquire)
 }
 
-/// 自动接管发起的启动：走与「点启动」完全相同的 launcher 链路。
-///
-/// 与 `start_embedded_launcher` 的唯一区别是入参由守护线程解析，不接受前端传来的
-/// 临时状态。
-pub fn run_auto_takeover_launch(request: LaunchRequest) -> Result<(), String> {
+/// 补挂时即使目标在复核后退出，也不能退回到启动新窗口。
+pub fn run_auto_takeover_launch(request: LaunchRequest, restarting: bool) -> Result<(), String> {
     if crate::app_is_exiting() {
         return Err("Codex++ 正在退出，未启动 Codex".to_string());
     }
@@ -973,7 +970,14 @@ pub fn run_auto_takeover_launch(request: LaunchRequest) -> Result<(), String> {
     };
     // 自动接管也走常驻 helper：Codex 之后退出时本地代理仍可被外部客户端使用。
     sync_resident_helper();
-    codex_plus_launcher::start(launch_options).map_err(|error| error.to_string())
+    if restarting {
+        return codex_plus_launcher::start(launch_options).map_err(|error| error.to_string());
+    }
+    match codex_plus_launcher::resume_if_running(launch_options) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("恢复后台服务时 Codex 调试连接已断开".to_string()),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 // 界面会轮询 / 聚焦时读：不占主线程。
@@ -2028,10 +2032,9 @@ pub fn query_builtin_model_metadata(slug: String) -> CommandResult<Value> {
             }),
         ),
         None => {
-            // 回退值从 bundled 静态资产首条实时取，不写死——
-            // sync_official_models.py 调整首条后这里自动跟随。
+            // 回退值与生成链保持一致：优先同家族模板，否则取 bundled 静态资产首条。
             let (fallback_slug, fallback_window) =
-                codex_plus_core::model_suffix::fallback_template_info()
+                codex_plus_core::model_suffix::fallback_template_info_for(slug.as_str())
                     .unwrap_or_else(|| ("gpt-5.5".to_string(), 272_000));
             ok(
                 "未命中内置元数据，生成时回退官方模板。",
@@ -6014,6 +6017,23 @@ fn persist_repo_skill_cache(cache: &RepoSkillEntries) {
 }
 
 #[tauri::command]
+pub async fn open_local_project_thread(project: String) -> CommandResult<Value> {
+    match tauri::async_runtime::spawn_blocking(move || {
+        let path = std::path::Path::new(&project);
+        anyhow::ensure!(path.is_absolute() && path.is_dir(), "请选择存在的本地项目目录。");
+        let mut link = tauri::Url::parse("codex://threads/new?mode=codex")?;
+        link.query_pairs_mut().append_pair("path", &project);
+        open_url(link.as_str())
+    })
+    .await
+    {
+        Ok(Ok(())) => ok("", json!({})),
+        Ok(Err(error)) => failed(&error.to_string(), json!({})),
+        Err(error) => failed(&error.to_string(), json!({})),
+    }
+}
+
+#[tauri::command]
 pub fn open_external_url(url: String) -> CommandResult<Value> {
     let trimmed = url.trim();
     if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
@@ -9043,9 +9063,18 @@ fn shortcut_state(shortcut: install::ShortcutState) -> PathState {
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TestVlmRequest {
+    #[serde(default)]
     pub api_key: String,
+    #[serde(default)]
     pub model: String,
+    #[serde(default)]
     pub base_url: String,
+    #[serde(default)]
+    pub provider_id: String,
+    #[serde(default)]
+    pub protocol: String,
+    #[serde(default)]
+    pub image_encoding: String,
     pub image_data_url: String,
 }
 
@@ -9062,13 +9091,18 @@ pub struct TestVlmResult {
     pub raw_response: Option<String>,
 }
 
-/// 用表单当前 VLM 配置 + 用户上传图片（data URL）测试 VLM 可用性。
-/// 用表单当前值（未保存亦可）；失败也返回结构化 payload 供前端渲染诊断。
+/// 用表单当前 VLM 配置 + 用户上传图片（data URL 或 HTTP 图片 URL）测试 VLM 可用性。
+/// 支持复用已配置供应商、指定 VLM 协议（Chat/Anthropic/Responses）与图片编码方式；
+/// 失败也返回结构化 payload 供前端渲染精确诊断。
 #[tauri::command]
 pub async fn test_vlm(request: TestVlmRequest) -> CommandResult<TestVlmResult> {
+    let encoding = codex_plus_core::vision::VlmImageEncoding::parse(&request.image_encoding);
+    let allow_http_url = encoding != codex_plus_core::vision::VlmImageEncoding::DataUrl;
     // 加固 spec §4.1 第二道门：前端校验可被绕过（IPC 直调），类型与大小在
     // 信任边界重新校验；非法输入不发起网络请求。
-    if let Err(reason) = codex_plus_core::vision::validate_image_data_url(&request.image_data_url) {
+    if let Err(reason) =
+        codex_plus_core::vision::validate_vlm_test_image(&request.image_data_url, allow_http_url)
+    {
         return failed(
             "VLM 测试失败：invalid_image",
             TestVlmResult {
@@ -9083,12 +9117,42 @@ pub async fn test_vlm(request: TestVlmRequest) -> CommandResult<TestVlmResult> {
             },
         );
     }
-    let config = codex_plus_core::vision::VlmConfig {
-        api_key: request.api_key,
-        model: request.model.clone(),
-        base_url: request.base_url,
-    };
-    let client = match codex_plus_core::http_client::vlm_http_client() {
+    let config = codex_plus_core::vision::resolve_vlm_config_from_input(
+        codex_plus_core::vision::VlmConfigInput {
+            provider_id: &request.provider_id,
+            protocol: &request.protocol,
+            image_encoding: &request.image_encoding,
+            api_key: &request.api_key,
+            model: &request.model,
+            base_url: &request.base_url,
+        },
+    );
+    let effective_model = config.model.clone();
+    if !config.is_complete() {
+        let reason = config
+            .resolution_error
+            .unwrap_or_else(|| "VLM 配置不完整：请补充模型、地址或复用已配置的供应商".to_string());
+        return failed(
+            "VLM 测试失败：client_error",
+            TestVlmResult {
+                vlm_status: "client_error".to_string(),
+                http_code: None,
+                duration_ms: 0,
+                error: Some(reason),
+                description: None,
+                model: effective_model,
+                raw_request: None,
+                raw_response: None,
+            },
+        );
+    }
+    let user_agent = config.user_agent.as_str();
+    let client = match codex_plus_core::http_client::vlm_http_client_for(
+        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(30),
+        user_agent,
+        config.proxy.as_deref(),
+    ) {
         Ok(c) => c,
         Err(e) => {
             // 加固 spec §4.2：client_error 路径的顶层 message 和 error 字段均过脱敏，全仓库一条规则
@@ -9102,7 +9166,7 @@ pub async fn test_vlm(request: TestVlmRequest) -> CommandResult<TestVlmResult> {
                     duration_ms: 0,
                     error: Some(redacted),
                     description: None,
-                    model: request.model,
+                    model: effective_model,
                     raw_request: None,
                     raw_response: None,
                 },
@@ -9117,7 +9181,7 @@ pub async fn test_vlm(request: TestVlmRequest) -> CommandResult<TestVlmResult> {
         duration_ms: outcome.duration_ms,
         error: outcome.error,
         description: outcome.text,
-        model: request.model,
+        model: effective_model,
         raw_request: outcome.raw_request,
         raw_response: outcome.raw_response,
     };

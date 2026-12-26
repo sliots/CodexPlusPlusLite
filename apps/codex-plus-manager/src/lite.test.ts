@@ -24,7 +24,7 @@ const removedCommands = /\b(?:config_doctor\w*|test_stepwise_settings|refresh_sc
 const retiredClients = /skydive|launch_vscode_claude|opentunnel|Claude Code|Claude Desktop|claudecode-color|配置体检|更多\s*Agent|显示其他 Agent 的供应商|隐藏其他 Agent 的供应商|toggle-others|anthropicImpersonateClaudeCode|claudeDesktopLocal|\.claude-local-|\.cx-cu-page|\.gw-routing-agents|\.ext-host-switch/i;
 const referrals = /bigmodel\.cn\/claude-code\?ic=|siliconflow\.cn\/i\//i;
 // 下线页面即使未被引用，管理器词典和注入页共用的后端消息仍可能单独进入产物。
-const retiredLabels = /\.dsh-import-card|\.ext-community-bar|安装拓展失败|重置图片覆盖层失败|任务面板|下一步建议|Discord 社区|Telegram 频道|拓展市场|我发布的|对话造拓展|导入 ?dsh ?插件|普通推荐|正在找合适的供应商？|还没有体检结果|协作任务|请先保存子 Agent 设置|完整功能模式|3p 模式|codex-plus-cu 设置|安装更新失败：/;
+const retiredLabels = /设置 → 拓展权限|\.dsh-import-card|\.ext-community-bar|安装拓展失败|重置图片覆盖层失败|任务面板|下一步建议|Discord 社区|Telegram 频道|拓展市场|我发布的|对话造拓展|导入 ?dsh ?插件|普通推荐|正在找合适的供应商？|还没有体检结果|协作任务|请先保存子 Agent 设置|完整功能模式|3p 模式|codex-plus-cu 设置|安装更新失败：/;
 
 test("Lite 管理器的静态依赖、懒加载页面和样式都不包含下线模块", () => {
   const { metafile, outputFiles } = buildSync({

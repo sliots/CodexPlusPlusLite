@@ -694,8 +694,8 @@ export function ProviderAdder({
   run: Run;
   notify: Notify;
   onClose: () => void;
-  /** 「import」：引导卡片点进来，直接打开从直连模式导入。 */
-  startWith?: "catalog" | "import";
+  /** 「import」：引导卡片点进来，直接打开从直连模式导入；「paste-auth」：直接打开粘贴/选择 auth.json 导入弹窗。 */
+  startWith?: "catalog" | "import" | "paste-auth";
   scope?: "codex";
   /** 直连模式下打开目录时，不列出只能经本地服务代登录的订阅账号。 */
   directOnly?: boolean;
@@ -707,7 +707,7 @@ export function ProviderAdder({
   const [catalogOpen, setCatalogOpen] = useState(startWith === "catalog");
   const [importOnly, setImportOnly] = useState(startWith === "import");
   const [form, setForm] = useState<FormState | null>(null);
-  const [pasteAuthOpen, setPasteAuthOpen] = useState(false);
+  const [pasteAuthOpen, setPasteAuthOpen] = useState(startWith === "paste-auth");
   const [pasteAuthText, setPasteAuthText] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
   const { login, dialog } = useAccountLogin(payload, run, notify);
@@ -1038,10 +1038,12 @@ function PoolRow({
           <div className="gw-detail-row">
             <span className="gw-detail-label">{entry.account ? t("套餐") : "Key"}</span>
             <div className="gw-detail-value gw-chip-row">
-              {entry.account ? <span>{entry.plan || t("未知")}</span> : linked && entry.keys?.length ? entry.keys.map((key) => <code className="gw-chip" key={key.id}>{key.masked}</code>) : entry.keys?.length ? <ProviderKeyList busy={busy} entry={entry} onTest={(keyId) => setTestKey(keyId)} run={run} /> : <KeyCount count={entry.keyCount} />}
+              {entry.account ? <span>{entry.plan || t("未知")}</span> : entry.keys?.length ? <ProviderKeyList busy={busy} entry={entry} healthKeys={payload?.health.keys} onTest={(keyId) => setTestKey(keyId)} readOnly={linked} run={run} /> : <KeyCount count={entry.keyCount} />}
               {failures.map((key) => (
                 <span className="gw-key-failure" key={key.keyId}>
-                  {`${keyLabel(entry.keys, key.keyId)}${t("：")}${[t(failureLabel(key.lastFailure)) || t(key.state === "disabled" ? "已停用" : "冷却中"), formatRemaining(key.remainingMs)].filter(Boolean).join(" · ")}`}
+                  {key.manuallyDisabled
+                    ? `${keyLabel(entry.keys, key.keyId)}${t("：")}${t("已临时停用（重启后自动恢复）")}`
+                    : `${keyLabel(entry.keys, key.keyId)}${t("：")}${[t(failureLabel(key.lastFailure)) || t(key.state === "disabled" ? "已停用" : "冷却中"), formatRemaining(key.remainingMs)].filter(Boolean).join(" · ")}`}
                 </span>
               ))}
             </div>
@@ -1439,7 +1441,8 @@ function ProviderCatalog({
       added: loggedIn(item.kind),
       onClick: () => onLogin(item.kind),
     }));
-  if (!directOnly && onPasteAuthJson && hit("ChatGPT auth.json", "auth.json", "token", t("粘贴导入"))) {
+  // 与 ChatGPT 官方订阅一致：Codex 直连模式也保留 auth.json 导入（导入后可直接直连或在「Codex 登录身份」切换）；
+  if (onPasteAuthJson && hit("ChatGPT auth.json", "auth.json", "token", "json", t("订阅"), t("粘贴导入"))) {
     subscriptions.push({
       key: "login:paste-auth-json",
       name: "ChatGPT auth.json",
@@ -1751,8 +1754,8 @@ function DeviceCodeDialog({ code, notify, onCancel }: { code: DeviceCode; notify
   );
 }
 
-/** 私有接口订阅登录前的弹窗：选登录方式，粘贴凭据时填内容；附带订阅的说明与风险提示。 */
-function PasteAuthJsonDialog({
+/** 通过粘贴或选择本地 JSON 文件导入已有 ChatGPT 订阅凭据（#2757、#1478、#3936）。 */
+export function PasteAuthJsonDialog({
   busy,
   value,
   onChange,
@@ -1766,21 +1769,59 @@ function PasteAuthJsonDialog({
   onSubmit: () => void;
 }) {
   const titleId = useId();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [fileError, setFileError] = useState("");
   const { backdropProps, dialogProps } = useModalShell<HTMLDivElement>({ onClose, labelledBy: titleId });
+  const handleFileChange = async (file: File | undefined) => {
+    if (!file) return;
+    setFileError("");
+    if (file.size > 1024 * 1024) {
+      setFileError(t("文件超过 1 MB，请选择单个 auth.json 凭据文件。"));
+      return;
+    }
+    try {
+      const content = await file.text();
+      onChange(content);
+    } catch (error) {
+      setFileError(tf("读取文件失败：{0}", [String(error)]));
+    }
+  };
   return createPortal(
     <div className="gw-modal-backdrop gw-portal" {...backdropProps}>
       <div {...dialogProps} className="gw-modal" style={{ maxWidth: 520 }}>
         <header className="pf-head">
           <div>
             <strong id={titleId}>{t("粘贴 auth.json 导入 ChatGPT 账号")}</strong>
-            <small>{t("支持完整 auth.json 或含 access_token / refresh_token 的 JSON")}</small>
+            <small>{t("支持标准 auth.json 或顶层含 access_token / refresh_token / id_token / account_id 的 JSON")}</small>
           </div>
           <button aria-label={t("关闭")} className="gw-icon-button" onClick={onClose} type="button"><X className="h-4 w-4" /></button>
         </header>
         <div className="pf-body" style={{ display: "grid", gap: 10 }}>
-          <p className="pf-note">
-            {t("提示：不要与另一处同时使用同一份 refresh_token 刷新，否则其中一边可能失效。")}
-          </p>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <p className="pf-note" style={{ margin: 0, flex: "1 1 240px" }}>
+              {t("提示：不要与另一处同时使用同一份 refresh_token 刷新，否则其中一边可能失效。")}
+            </p>
+            <input
+              ref={fileInputRef}
+              accept=".json,application/json"
+              hidden
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                void handleFileChange(file);
+              }}
+              type="file"
+            />
+            <button
+              className="cx-secondary"
+              disabled={busy !== null}
+              onClick={() => fileInputRef.current?.click()}
+              type="button"
+            >
+              {t("从文件读取…")}
+            </button>
+          </div>
+          {fileError ? <p className="gw-error" role="alert" style={{ margin: 0 }}>{fileError}</p> : null}
           <textarea
             rows={8}
             className="pf-mono"
@@ -1788,7 +1829,10 @@ function PasteAuthJsonDialog({
             placeholder={'{\n  "auth_mode": "chatgpt",\n  "tokens": {\n    "access_token": "...",\n    "refresh_token": "...",\n    "id_token": "..."\n  }\n}'}
             spellCheck={false}
             value={value}
-            onChange={(event) => onChange(event.currentTarget.value)}
+            onChange={(event) => {
+              if (fileError) setFileError("");
+              onChange(event.currentTarget.value);
+            }}
           />
         </div>
         <footer className="pf-foot">

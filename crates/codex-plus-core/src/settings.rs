@@ -157,6 +157,27 @@ pub struct RelayProfile {
     pub vlm_model: String,
     #[serde(rename = "vlmBaseUrl", default)]
     pub vlm_base_url: String,
+    /// 复用已配置供应商 ID 作为 VLM 上游（支持共享供应商与直连供应商，留空表示自定义连接）。
+    #[serde(
+        rename = "vlmProviderId",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub vlm_provider_id: String,
+    /// VLM 辅助请求协议：`""` / `"auto"` / `"chatCompletions"` / `"anthropicMessages"` / `"responses"`。
+    #[serde(
+        rename = "vlmProtocol",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub vlm_protocol: String,
+    /// VLM 图片编码方式：`""` / `"auto"` / `"dataUrl"` / `"base64"` / `"httpUrl"`。
+    #[serde(
+        rename = "vlmImageEncoding",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub vlm_image_encoding: String,
     /// 图片压缩策略，默认关闭。
     #[serde(rename = "imageCompress", default)]
     pub image_compress: ImageCompression,
@@ -219,6 +240,10 @@ pub struct RelayProfile {
         skip_serializing_if = "is_false"
     )]
     pub local_compaction_prompt_at_end: bool,
+    /// 仅本次转发有效：v2 远程压缩不让上游签发原生加密压缩项，改由 Codex++ 合成明文摘要，
+    /// 供另一家的主模型继续读（#3965）。不写入配置。
+    #[serde(skip)]
+    pub text_compaction: bool,
     /// 只保留用户指定外部目录中的 Lite 声明，不为未知模型猜测能力。
     #[serde(default, skip_serializing_if = "is_false")]
     pub trust_upstream_catalog_lite: bool,
@@ -510,6 +535,9 @@ impl Default for RelayProfile {
             vlm_api_key: String::new(),
             vlm_model: String::new(),
             vlm_base_url: String::new(),
+            vlm_provider_id: String::new(),
+            vlm_protocol: String::new(),
+            vlm_image_encoding: String::new(),
             image_compress: Default::default(),
             zstd_request_compression: false,
             compaction_model: String::new(),
@@ -521,6 +549,7 @@ impl Default for RelayProfile {
             standard_openai_protocol: false,
             web_search_history_compat: false,
             local_compaction_prompt_at_end: false,
+            text_compaction: false,
             trust_upstream_catalog_lite: false,
             strict_responses_reasoning: false,
             strip_image_generation_tool: false,
@@ -1502,6 +1531,9 @@ impl BackendSettings {
                 vlm_api_key: String::new(),
                 vlm_model: String::new(),
                 vlm_base_url: String::new(),
+                vlm_provider_id: String::new(),
+                vlm_protocol: String::new(),
+                vlm_image_encoding: String::new(),
                 image_compress: Default::default(),
             zstd_request_compression: false,
             compaction_model: String::new(),
@@ -1513,6 +1545,7 @@ impl BackendSettings {
                 standard_openai_protocol: false,
                 web_search_history_compat: false,
                 local_compaction_prompt_at_end: false,
+                text_compaction: false,
                 trust_upstream_catalog_lite: false,
                 strict_responses_reasoning: false,
                 strip_image_generation_tool: false,
@@ -1585,6 +1618,9 @@ impl BackendSettings {
             vlm_api_key: String::new(),
             vlm_model: String::new(),
             vlm_base_url: String::new(),
+            vlm_provider_id: String::new(),
+            vlm_protocol: String::new(),
+            vlm_image_encoding: String::new(),
             image_compress: Default::default(),
             zstd_request_compression: false,
             compaction_model: String::new(),
@@ -1596,6 +1632,7 @@ impl BackendSettings {
             standard_openai_protocol: false,
             web_search_history_compat: false,
             local_compaction_prompt_at_end: false,
+            text_compaction: false,
             trust_upstream_catalog_lite: false,
             strict_responses_reasoning: false,
             strip_image_generation_tool: false,
@@ -2297,7 +2334,8 @@ impl SettingsStore {
         Ok(settings)
     }
 
-    pub(crate) fn usage_history_enabled(&self) -> anyhow::Result<bool> {
+    /// 检查本机历史读取权限及其授权记录，不加载或归一化供应商配置。
+    pub fn usage_history_enabled(&self) -> anyhow::Result<bool> {
         match self.read_contents()? {
             Some(contents) => Ok(self.parse_contents(&contents)?.usage_history_enabled),
             None => Ok(BackendSettings::default().usage_history_enabled),
@@ -3307,6 +3345,9 @@ pub(crate) const RELAY_PROFILE_KNOWN_FIELDS: &[&str] = &[
     "vlmApiKey",
     "vlmModel",
     "vlmBaseUrl",
+    "vlmProviderId",
+    "vlmProtocol",
+    "vlmImageEncoding",
     "userAgent",
     "sub2apiEnabled",
     "sub2apiMultiplier",

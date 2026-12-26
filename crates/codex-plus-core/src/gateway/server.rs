@@ -177,6 +177,8 @@ pub(crate) async fn handle(
             let session_id = header_value_from_headers(headers, "session-id");
             // Codex 带自己的会话头和实验特性头，照旧传给上游。
             let thread_id = header_value_from_headers(headers, "thread-id");
+            let opencode_session = header_value_from_headers(headers, "x-opencode-session")
+                .or_else(|| header_value_from_headers(headers, "x-opencode-session-id"));
             let beta_features = header_value_from_headers(headers, "x-codex-beta-features");
             // Codex 的客户端身份头（originator、x-codex-* 等）照原样带给上游（#2783）。
             let client_identity = client_identity_headers(&agent, headers);
@@ -188,7 +190,7 @@ pub(crate) async fn handle(
                 ProxySessionHeaders {
                     session_id: session_id.as_deref(),
                     thread_id: thread_id.as_deref(),
-                    opencode_session: None,
+                    opencode_session: opencode_session.as_deref(),
                     client_identity: &client_identity,
                 },
                 method,

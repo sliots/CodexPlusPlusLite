@@ -38,6 +38,7 @@ pub mod diagnostics;
 pub mod disconnect_preview;
 pub mod drift;
 pub mod dynamic_route;
+pub mod fingerprint;
 pub mod images;
 #[cfg(any(windows, test))]
 pub(crate) mod native_images;

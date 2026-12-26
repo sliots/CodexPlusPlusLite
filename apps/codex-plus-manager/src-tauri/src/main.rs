@@ -5,6 +5,10 @@ fn main() {
     if let Some(code) = codex_plus_core::codex_login_proxy::run_if_invoked() {
         std::process::exit(code);
     }
+    // Windows MSIX 包上下文无控制台启动 helper（issue #3948）：必须在 GUI 与单实例锁之前处理。
+    if let Some(code) = codex_plus_core::packaged_launch::run_packaged_exec_if_invoked() {
+        std::process::exit(code);
+    }
     let args: Vec<_> = std::env::args_os().collect();
     // 上游安装留下的 MCP、worker、更新器和皮肤链接不能回落成一次 GUI 启动。
     if args.iter().skip(1).filter_map(|arg| arg.to_str()).any(|arg| {

@@ -2573,6 +2573,14 @@ input[type="range"]:disabled {
   min-width: 0;
 }
 
+.compact-limit-preview {
+  display: block;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 .relay-model-cell-label {
   display: none;
   color: hsl(var(--muted-foreground));
@@ -3400,6 +3408,16 @@ select {
   gap: 10px;
   margin-bottom: 12px;
   align-items: flex-start;
+}
+.vlm-test-url-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  align-items: center;
+}
+.vlm-test-url-row input {
+  flex: 1;
+  min-width: 0;
 }
 .vlm-test-preview {
   max-width: 100%;

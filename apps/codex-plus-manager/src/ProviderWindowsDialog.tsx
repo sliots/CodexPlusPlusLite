@@ -5,14 +5,15 @@ import { createPortal } from "react-dom";
 import { Check, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { t, tf } from "./i18n";
+import { intlLocale, t, tf } from "./i18n";
+import { autoCompactPercentToTokenLimit } from "./model-metadata";
 import { formatTokens, maskAccountName, parseContextWindow, parseMaxOutputTokens, type GatewayPoolEntry } from "./gateway-model";
 import { parseCompactPercent } from "./gateway-auto-compact-model";
 import { lookupPublicPrices } from "./ProviderExtrasDialog";
 import { Avatar } from "./gateway-ui";
 import { ProviderMetaSyncPanel } from "./ProviderMetaSyncPanel";
 import { filterModels } from "./provider-sync-model";
-import { windowPicks } from "./provider-meta-sync-model";
+import { windowPicks, windowText } from "./provider-meta-sync-model";
 import { useModalShell } from "./use-modal-shell";
 import "./ProviderFormDialog.css";
 
@@ -55,10 +56,10 @@ export function windowSummary(entry: GatewayPoolEntry): string {
   const parts: string[] = [];
   if (own) {
     const values = [...new Set(entry.models.map((model) => ownWindow(entry, model) ?? fallback).filter((value): value is number => Boolean(value)))].sort((a, b) => a - b);
-    const range = values.length > 1 ? `${formatTokens(values[0])}–${formatTokens(values[values.length - 1])}` : formatTokens(values[0]);
+    const range = values.length > 1 ? `${windowText(values[0])}–${windowText(values[values.length - 1])}` : windowText(values[0]);
     parts.push(tf("{0} / {1} 个模型 · {2}", [entry.models.filter((model) => ownWindow(entry, model) ?? fallback).length, entry.models.length, range]));
   } else if (fallback) {
-    parts.push(tf("所有模型 · {0}", [formatTokens(fallback)]));
+    parts.push(tf("所有模型 · {0}", [windowText(fallback)]));
   }
   const outputSummary = maxOutputSummary(entry);
   if (outputSummary) parts.push(outputSummary);
@@ -82,11 +83,6 @@ export function maxOutputSummary(entry: GatewayPoolEntry): string {
 export function withUnlistedWindows(entry: GatewayPoolEntry, shown: string[], windows: Record<string, number>): Record<string, number> {
   const kept = Object.entries(entry.modelWindows ?? {}).filter(([model]) => !shown.some((item) => item.toLowerCase() === model.toLowerCase()));
   return { ...Object.fromEntries(kept), ...windows };
-}
-
-/** 输入框里的写法：1000000 → 1M，200000 → 200K。 */
-function windowText(value: number | null | undefined): string {
-  return value ? formatTokens(value) : "";
 }
 
 export function ProviderWindowsDialog({
@@ -176,6 +172,13 @@ export function ProviderWindowsDialog({
   };
 
   const fromUpstream = (model: string) => filled[model] !== undefined && parseContextWindow(rows[model] ?? "") === filled[model];
+  const compactPreview = (model: string) => {
+    const window = parseContextWindow(rows[model] ?? "") ?? parseContextWindow(rows[FALLBACK] ?? "");
+    const percent = parseCompactPercent(percents[model] ?? "") ?? parseCompactPercent(percents[FALLBACK] ?? "");
+    if (!window || window < 1000 || !percent) return null;
+    const limit = autoCompactPercentToTokenLimit(String(window), String(percent));
+    return limit === null ? null : <small className="compact-limit-preview">{limit.toLocaleString(intlLocale())} tokens</small>;
+  };
   const row = (model: string, label: ReactNode) => (
     <div
       className="pf-price-row pf-window-row"
@@ -207,17 +210,20 @@ export function ProviderWindowsDialog({
         title={t("单次回复最大输出 tokens，如 8192、64k；留空沿用默认")}
         value={maxOutputs[model] ?? ""}
       />
-      <Input
-        aria-label={t("自动压缩阈值")}
-        onChange={(event) => {
-          const text = event.currentTarget.value;
-          setPercents((previous) => ({ ...previous, [model]: text }));
-        }}
-        placeholder={model === FALLBACK ? t("默认") : "—"}
-        spellCheck={false}
-        title={t("窗口的百分比，如 85；留空用 Codex 默认压缩")}
-        value={percents[model] ?? ""}
-      />
+      <div>
+        <Input
+          aria-label={t("自动压缩阈值")}
+          onChange={(event) => {
+            const text = event.currentTarget.value;
+            setPercents((previous) => ({ ...previous, [model]: text }));
+          }}
+          placeholder={model === FALLBACK ? t("默认") : "—"}
+          spellCheck={false}
+          title={t("窗口的百分比，如 85；留空用 Codex 默认压缩")}
+          value={percents[model] ?? ""}
+        />
+        {compactPreview(model)}
+      </div>
     </div>
   );
 
@@ -291,6 +297,9 @@ export function ProviderWindowsDialog({
             ) : (
               <p className="pf-note">{t("留空的模型用「其它模型」那一行；都不填就用模型自带的资料。最大输出 tokens 和自动压缩阈值均可按模型填写，留空沿用默认。")}</p>
             )}
+            {Object.values(percents).some((value) => value.trim()) ? (
+              <p className="pf-note">{t("Codex 额外估算历史推理时可能提前压缩。经本地代理的请求可在「会话 → Codex → 修复与维护」开启「按上报用量判断压缩（实验）」。如在一轮结束时提前压缩，请检查 Codex++ 设置里的「回合结束后压缩」。")}</p>
+            ) : null}
             {entry.models.length >= SEARCH_THRESHOLD ? (
               <Input aria-label={t("搜索模型")} className="pf-table-search" onChange={(event) => setQuery(event.currentTarget.value)} placeholder={t("搜索模型")} value={query} />
             ) : null}

@@ -1214,6 +1214,8 @@
     "中风险": "Medium risk",
     "临时会话不能修改上下文窗口": "Cannot change context window for temporary chats",
     "临时会话不能应用自定义上下文窗口，请先恢复默认": "Cannot apply a custom context window to a temporary session; reset to default first",
+    "临时停用": "Temp disabled",
+    "临时停用这个 Key（仅存内存，重启后自动恢复）": "Temporarily disable this key (in-memory only; auto-restores on restart)",
     "为代理分配独立身份上下文以便追踪权限与来源。": "Assign each agent a distinct identity context for permission and origin tracking.",
     "为会话创建独立 git worktree。": "Create an isolated Git Worktree for a session.",
     "为助手长回复提供逐段聚焦的阅读引导。": "Highlight paragraphs step by step to guide reading in long assistant replies.",
@@ -1370,6 +1372,7 @@
     "全平台": "All platforms",
     "全部填入": "Fill all",
     "全部展开": "Expand all",
+    "全部恢复默认": "Reset All to Default",
     "全部折叠": "Collapse all",
     "全部阶段": "All stages",
     "全部风险": "All risks",
@@ -1888,8 +1891,10 @@
     "总开关：Statsig 界面增强": "Master Switch: Statsig UI Enhancements",
     "恢复 Codex 原始外观，卸载皮肤拓展及已安装的旧版示例壁纸。个人主题和素材会保留。": "Restore the original Codex appearance and uninstall the extension and any installed classic sample wallpaper. Personal themes and media will be kept.",
     "恢复全部侧栏项目": "Restore all sidebar items",
+    "恢复内置插件套件": "Restore Bundled Plugin Suite Defaults",
     "恢复历史会话预热": "Resume Session Warmup",
     "恢复后自动继续": "Auto-continue when recovered",
+    "恢复界面与导航增强": "Restore UI & Navigation Defaults",
     "恢复记录保存中断。": "Saving recovery log was interrupted.",
     "恢复记录保存失败。": "Failed to save recovery log.",
     "恢复默认": "Restore defaults",
@@ -1929,6 +1934,7 @@
     "把命令执行收敛到一个工具里。": "Consolidate command execution into a single tool.",
     "把工具执行推迟到批次末尾统一调度。": "Defer tool execution and schedule calls together at the end of a batch.",
     "把成员模型合并到 Codex 列表，选择模型后固定发送到对应供应商。": "Merge member models into Codex and bind each selected model to its provider.",
+    "把所有 Statsig 开关恢复默认？": "Reset all Statsig flags to default?",
     "把插件分享给他人（plugin/share/*）。": "Share Plugins with others (plugin/share/*).",
     "把模型目录随上下文一起下发，模型按目录选型。": "Include the model catalog in context so the model can pick from available models.",
     "把留言板以 MCP 工具的形式暴露给代理。": "Expose the agent message board as MCP tools.",
@@ -2031,6 +2037,7 @@
     "故障转移": "Failover",
     "整个会话固定": "Whole conversation",
     "整个会话固定（重启保留）": "Keep across restarts",
+    "整个会话固定（长期保留）": "Whole session (long-term, persists across restarts)",
     "文件不存在": "File not found",
     "文件内容无需修改": "No file content changes needed",
     "文件型工具音频传递": "File-Based Tool Audio Transfer",
@@ -2719,6 +2726,7 @@
     "重启 Codex 失败": "Failed to restart Codex",
     "重启 Codex 应用登录选择": "Restart Codex to apply sign-in selection",
     "重启后仍优先使用同一成员。上次回答后 24 小时过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。": "Prefer the same member after a restart. Expires 24 hours after the last answer. Temporary failover lasts up to 10 minutes. The local record contains a hashed session ID, group and member details, and no keys.",
+    "重启后仍优先使用同一成员。上次回答后 30 天过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。": "Prefer the same member after a restart. Expires 30 days after the last answer. Temporary failover lasts up to 10 minutes. The local record contains a hashed session ID, group and member details, and no keys.",
     "重录": "Record again",
     "重新加入 Plus": "Rejoin Plus",
     "重新加载 Codex 页面": "Reload Codex Page",
@@ -3088,6 +3096,8 @@
     [/^features\.(.+) 已写入，但当前版本不接受这个开关（仍为开）。$/, "features.$1 was written, but the current version does not accept this flag (still on)."],
     [/^features\.(.+) 已写入，但当前版本不接受这个开关（仍为关）。$/, "features.$1 was written, but the current version does not accept this flag (still off)."],
     [/^features\.(.+?) 已写入，但当前版本不接受这个开关（仍为(.+)）。$/, "features.$1 was written, but the current version does not accept this flag (still $2)."],
+    [/^已把 (\d+) 项开关恢复为跟随默认，点「重新加载 Codex 页面」后完整生效。$/, "Restored $1 flag(s) to default. Click \"Reload Codex Page\" for full effect."],
+    [/^会清除 (\d+) 项手动选择，包括两个解锁按钮打开的项和你逐项改过的项。总开关保持不变。$/, "This clears $1 manual choice(s), including flags enabled by the two unlock buttons and those you changed one by one. The master toggle stays as is."],
     [/^已开启 (\d+) 项开关并打开总开关，点「重新加载 Codex 页面」后完整生效。$/, "Enabled $1 flag(s) and turned on the master toggle. Click \"Reload Codex Page\" for full effect."],
     [/^已保存「(.+?)」：(.+)。点「重新加载 Codex 页面」后生效。$/, "Saved \"$1\": $2. Click \"Reload Codex Page\" to take effect."],
     [/^已保存「(.+)」。总开关还关着，打开后才生效。$/, "Saved \"$1\". The master toggle is still off; turn it on to take effect."],
@@ -3179,6 +3189,8 @@
     [/^等待额度恢复，之后自动继续（预计 (.+)）$/, "Waiting for quota to recover, then auto-continuing (est. $1)"],
     [/^额度已恢复，已自动继续「(.+)」$/, "Quota recovered; auto-continued \"$1\""],
     [/^「(.+)」连续 3 次继续后额度仍不够，已暂停自动继续$/, "\"$1\" hit the quota limit 3 times in a row after auto-continue; paused"],
+    [/^替换 (.+)？$/, "Replace $1?"],
+    [/^本地拓展 (.+) 可能含有未发布的改动。安装会替换本地文件，原目录将移到备份目录。$/, "Local extension $1 may contain unpublished changes. Installing will replace local files and move the existing folder to the backup directory."],
     [/^保存会话保留策略失败：(.+)$/, "Couldn't save session retention policy: $1"],
     [/^读取会话保留状态失败：(.+)$/, "Couldn't load session retention status: $1"],
     [/^检查撤销记录失败：(.+)$/, "Couldn't inspect undo record: $1"],
@@ -3302,6 +3314,8 @@
     [/^替换 Key 失败：(.+)$/, "Failed to replace key: $1"],
     [/^删除 Key 失败：(.+)$/, "Failed to delete key: $1"],
     [/^测试失败：(.+)$/, "Test failed: $1"],
+    [/^指纹测试失败：(.+)$/, "Fingerprint test failed: $1"],
+    [/^更新指纹参考库失败：(.+)$/, "Failed to update fingerprint reference bank: $1"],
     [/^服务端拒绝了这次重置（HTTP (\d+)），没有扣卡，可以重新发起。$/, "The server rejected this reset (HTTP $1); no voucher was used. You can start a new one."],
     [/^使用重置卡失败：(.+)$/, "Failed to use reset voucher: $1"],
     [/^放弃重置操作失败：(.+)$/, "Failed to abandon reset operation: $1"],
@@ -3607,6 +3621,8 @@
     "中风险": "中風險",
     "临时会话不能修改上下文窗口": "臨時會話不能修改上下文視窗",
     "临时会话不能应用自定义上下文窗口，请先恢复默认": "臨時會話不能應用程式自訂上下文視窗，請先恢復預設",
+    "临时停用": "暫時停用",
+    "临时停用这个 Key（仅存内存，重启后自动恢复）": "暫時停用這個 Key（僅存記憶體，重啟後自動恢復）",
     "为代理分配独立身份上下文以便追踪权限与来源。": "為代理分配獨立身份上下文以便追蹤權限與來源。",
     "为会话创建独立 git worktree。": "為會話建立獨立 git worktree。",
     "为助手长回复提供逐段聚焦的阅读引导。": "為助手長回覆提供逐段聚焦的閱讀引導。",
@@ -3767,6 +3783,7 @@
     "全平台": "全平臺",
     "全部填入": "全部填入",
     "全部展开": "全部展開",
+    "全部恢复默认": "全部恢復預設",
     "全部折叠": "全部摺疊",
     "全部阶段": "全部階段",
     "全部风险": "全部風險",
@@ -4289,8 +4306,10 @@
     "总开关：Statsig 界面增强": "總開關：Statsig 介面增強",
     "恢复 Codex 原始外观，卸载皮肤拓展及已安装的旧版示例壁纸。个人主题和素材会保留。": "還原 Codex 原始外觀，解除安裝主題擴充套件及已安裝的舊版範例桌布。個人主題和素材會保留。",
     "恢复全部侧栏项目": "恢復全部側欄專案",
+    "恢复内置插件套件": "恢復內建外掛套件",
     "恢复历史会话预热": "恢復歷史會話預熱",
     "恢复后自动继续": "恢復後自動繼續",
+    "恢复界面与导航增强": "恢復介面與導航增強",
     "恢复记录保存中断。": "恢復記錄儲存中斷。",
     "恢复记录保存失败。": "恢復記錄儲存失敗。",
     "恢复默认": "恢復預設",
@@ -4330,6 +4349,7 @@
     "把命令执行收敛到一个工具里。": "把命令執行收斂到一個工具裡。",
     "把工具执行推迟到批次末尾统一调度。": "把工具執行推遲到批次末尾統一排程。",
     "把成员模型合并到 Codex 列表，选择模型后固定发送到对应供应商。": "把成員模型合併到 Codex 列表，選擇模型後固定傳送到對應供應商。",
+    "把所有 Statsig 开关恢复默认？": "把所有 Statsig 開關恢復預設？",
     "把插件分享给他人（plugin/share/*）。": "把外掛分享給他人（plugin/share/*）。",
     "把模型目录随上下文一起下发，模型按目录选型。": "把模型目錄隨上下文一起下發，模型按目錄選型。",
     "把留言板以 MCP 工具的形式暴露给代理。": "把留言板以 MCP 工具的形式暴露給代理。",
@@ -4437,6 +4457,7 @@
     "故障转移": "故障轉移",
     "整个会话固定": "整個會話固定",
     "整个会话固定（重启保留）": "整個工作階段固定（重啟保留）",
+    "整个会话固定（长期保留）": "整個工作階段固定（長期保留）",
     "文件不存在": "檔案不存在",
     "文件内容无需修改": "檔案內容無需修改",
     "文件型工具音频传递": "檔案型工具音訊傳遞",
@@ -4926,6 +4947,7 @@
     "覆盖推理强度": "覆蓋推理強度",
     "解锁入口偏好": "解鎖入口偏好",
     "解锁前置开关": "解鎖前置開關",
+    "解锁失败：{0}": "解鎖失敗：{0}",
     "解锁更多入口": "解鎖更多入口",
     "解锁界面与导航增强": "解鎖介面與導航增強",
     "计划模式下约 8.8K 字；去掉后计划模式的行为约束也一起没了": "計劃模式下約 8.8K 字；去掉後計劃模式的行為約束也一起沒了",
@@ -5145,6 +5167,7 @@
     "重启 Codex 失败": "重啟 Codex 失敗",
     "重启 Codex 应用登录选择": "重啟 Codex 應用登入選擇",
     "重启后仍优先使用同一成员。上次回答后 24 小时过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。": "重啟後仍優先使用同一成員。上次回答後 24 小時過期，臨時替代最多 10 分鐘。僅在本機儲存工作階段摘要識別碼、群組和成員資訊，不儲存金鑰。",
+    "重启后仍优先使用同一成员。上次回答后 30 天过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。": "重啟後仍優先使用同一成員。上次回答後 30 天過期，臨時替代最多 10 分鐘。僅在本機儲存工作階段摘要識別碼、群組和成員資訊，不儲存金鑰。",
     "重录": "重錄",
     "重新加入 Plus": "重新加入 Plus",
     "重新加载 Codex 页面": "重新載入 Codex 頁面",
@@ -6264,6 +6287,8 @@
       .codex-plus-provider-key:hover { background: var(--codex-plus-bg-hover); }
       .codex-plus-provider-key label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; cursor: pointer; }
       .codex-plus-provider-key code { color: var(--codex-plus-text-secondary); font-size: 12px; }
+      .codex-plus-provider-key[data-temp-disabled="true"] code { opacity: .55; text-decoration: line-through; }
+      .codex-plus-provider-key-badge { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; color: var(--codex-plus-warning, #d97706); background: color-mix(in srgb, var(--codex-plus-warning, #d97706) 14%, transparent); white-space: nowrap; }
       /* 原生单选框替换为与 Codex 主题一致的圆形指示器；不再使用 appearance: auto 原生控件。 */
       .codex-plus-provider-key input[type="radio"] {
         appearance: none !important;
@@ -7048,6 +7073,10 @@
         background: transparent !important;
       }
       html[data-codex-plus-page-open] [data-app-shell-active-page="true"] {
+        visibility: hidden !important;
+      }
+      /* 旧外壳会把外层标题栏提层。功能页打开期间单独隐藏其中的会话标题和操作。 */
+      html[data-codex-plus-page-open] [data-app-shell-titlebar] [data-app-shell-main-titlebar] {
         visibility: hidden !important;
       }
       /* 新外壳把标题栏也放在活动页内。只露出原生导航，避免同时露出被覆盖的会话标题和操作。 */
@@ -12706,7 +12735,7 @@
     };
     // 这一页自己的分组：右边只显示选中的一组（页面整块重画后，MutationObserver 在绘制前补回 data-active），
     // 选中的组记在同一个 localStorage 键里。
-    const section = sectionNav ? { entry: codexPlusActiveEntry(), nav: sectionNav, active: codexPlusSectionNavActive(sectionNav) } : null;
+    const section = sectionNav ? { entry: codexPlusActiveEntry(), nav: sectionNav, active: codexPlusSectionNavActive(sectionNav), collapsed: false } : null;
     codexPlusEmbeddedSection = section;
     const syncSection = () => {
       if (section && pageBody) {
@@ -12746,6 +12775,13 @@
         return;
       }
       const link = button.getAttribute("data-codex-plus-page-link");
+      // 点的就是开着的这一页：收起 / 展开它下面的分组，右边的内容不动（#3957）。
+      if (section && link === section.entry) {
+        section.collapsed = !section.collapsed;
+        render();
+        nav.querySelector(`[data-codex-plus-page-link="${section.entry}"]`)?.focus?.({ preventScroll: true });
+        return;
+      }
       if (link) return openCodexPlusFoldedPage(link);
       const group = button.getAttribute("data-codex-plus-settings-nav");
       if (!group) return;
@@ -13082,15 +13118,17 @@
   /**
    * 左栏最上面的「页面」一节：收进 Codex++ 入口的页面，点一项打开那一页。
    * 设置页和图标栏悬浮卡片共用；当前开着的那一页标成选中（设置页本身开着时一项都不选）。
-   * 开着的那一页有自己的分组时，分组缩进列在它下面，选中的是分组，页面那一项不再整行高亮。
+   * 开着的那一页有自己的分组时，分组缩进列在它下面，选中的是分组，页面那一项不再整行高亮；
+   * 分组收起后看不到选中项，改回页面那一项高亮。
    */
   function codexPlusFoldedPagesNavHtml() {
     const current = codexPlusActiveEntry();
     return `
       <div class="codex-plus-page-nav-section-title" role="presentation">页面</div>${codexPlusFoldedPages().map((page) => {
       const section = page.entry === current && codexPlusEmbeddedSection?.entry === page.entry ? codexPlusEmbeddedSection : null;
-      const on = page.entry === current && !section;
-      const children = section
+      const expanded = Boolean(section) && !section.collapsed;
+      const on = page.entry === current && !expanded;
+      const children = expanded
         ? `
       <div class="codex-plus-page-nav-children" role="group" aria-label="${escapeHtml(page.label)}分组">${section.nav.groups.map((group) => {
           const active = group.id === section.active;
@@ -13098,7 +13136,7 @@
         }).join("")}</div>`
         : "";
       return `
-      <button type="button" class="codex-plus-page-nav-item" data-codex-plus-page-link="${escapeHtml(page.entry)}" data-active="${String(on)}"${on ? ' aria-current="page"' : ""}${section ? ' data-expanded="true"' : ""}><span class="codex-plus-page-nav-item-icon" aria-hidden="true">${page.icon}</span><span class="codex-plus-page-nav-item-name">${escapeHtml(page.label)}${page.tagHtml || ""}</span></button>${children}`;
+      <button type="button" class="codex-plus-page-nav-item" data-codex-plus-page-link="${escapeHtml(page.entry)}" data-active="${String(on)}"${on ? ' aria-current="page"' : ""}${section ? ` data-expanded="${expanded}" aria-expanded="${expanded}"` : ""}><span class="codex-plus-page-nav-item-icon" aria-hidden="true">${page.icon}</span><span class="codex-plus-page-nav-item-name">${escapeHtml(page.label)}${page.tagHtml || ""}</span></button>${children}`;
     }).join("")}`;
   }
 
@@ -15937,6 +15975,9 @@ ${key} = ${value}`]);
       vlmApiKey: "",
       vlmModel: "",
       vlmBaseUrl: "",
+      vlmProviderId: "",
+      vlmProtocol: "",
+      vlmImageEncoding: "",
       imageCompress: false,
       zstdRequestCompression: false,
       compactionModel: "",
@@ -15984,6 +16025,9 @@ ${key} = ${value}`]);
         vlmApiKey: "",
         vlmModel: "",
         vlmBaseUrl: "",
+        vlmProviderId: "",
+        vlmProtocol: "",
+        vlmImageEncoding: "",
         imageCompress: false,
         zstdRequestCompression: false,
         compactionModel: "",
@@ -16512,6 +16556,7 @@ ${key} = ${value}`]);
     dispatchStatus: () => dispatchStatus,
     draftFromBinding: () => draftFromBinding,
     failureLabel: () => failureLabel,
+    findKeyHealth: () => findKeyHealth,
     foreignCompactionDropped: () => foreignCompactionDropped,
     formatElapsed: () => formatElapsed,
     formatMoney: () => formatMoney,
@@ -16968,6 +17013,12 @@ ${count + 1}`;
     const query = normalize(text);
     return !query || normalize(agent.agent).includes(query) || normalize(agent.name).includes(query);
   }
+  function findKeyHealth(healthKeys, relayId, keyId, totalKeys) {
+    if (!healthKeys?.length) return void 0;
+    return healthKeys.find(
+      (item) => item.relayId === relayId && (item.keyId === keyId || totalKeys === 1 && item.keyId === "primary")
+    );
+  }
   function codexWebsocketPresentation(gatewayEnabled, status, relayProfilesEnabled) {
     const state = !gatewayEnabled ? "off" : status ? status.effectiveState : "legacyEnabled";
     switch (state) {
@@ -17336,6 +17387,8 @@ ${count + 1}`;
   }
   function failureLabel(value) {
     switch (value) {
+      case "manually_disabled":
+        return "临时停用";
       case "rate_limited":
         return "被限流";
       case "quota_exhausted":
@@ -17546,6 +17599,8 @@ ${count + 1}`;
   }
   function groupStickyLabel(sticky) {
     switch (sticky) {
+      case "sessionPersistentLong":
+        return "整个会话固定（长期保留）";
       case "sessionPersistent":
         return "整个会话固定（重启保留）";
       case "session":
@@ -17558,6 +17613,8 @@ ${count + 1}`;
   }
   function groupStickyDescription(sticky) {
     switch (sticky) {
+      case "sessionPersistentLong":
+        return "重启后仍优先使用同一成员。上次回答后 30 天过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。";
       case "sessionPersistent":
         return "重启后仍优先使用同一成员。上次回答后 24 小时过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。";
       case "session":
@@ -17676,7 +17733,10 @@ ${count + 1}`;
     const unhealthy = (payload?.health.keys ?? []).filter((key) => key.relayId === relayId && key.state !== "ok");
     if (unhealthy.length >= keyCount && unhealthy.length > 0) {
       const cooling = unhealthy.filter((key) => key.state === "cooling");
-      if (!cooling.length) return { state: "cooling", text: "Key 都已停用", args: [] };
+      if (!cooling.length) {
+        const allManual = unhealthy.every((key) => key.manuallyDisabled);
+        return { state: "cooling", text: allManual ? "Key 已全部临时停用" : "Key 都已停用", args: [] };
+      }
       const waits = cooling.map((key) => key.remainingMs ?? 0).filter((ms) => ms > 0);
       const left = waits.length ? formatRemaining(Math.min(...waits)) : "";
       const quota = cooling.some((key) => key.lastFailure === "quota_exhausted");
@@ -17700,10 +17760,24 @@ ${count + 1}`;
     const answered = activity.filter((agent) => agent.last?.result === "answered" && agent.last.steps.at(-1)?.relayId === relayId && nowMs - agent.last.finishedAtMs < RECENT_USE_MS).sort((left, right) => (right.last?.finishedAtMs ?? 0) - (left.last?.finishedAtMs ?? 0))[0];
     if (answered) return { state: "answered", text: "{0} 刚用过", args: [agentName(answered.agent)] };
     if (unhealthy.length) {
-      const disabled = unhealthy.filter((key) => key.state === "disabled").length;
+      const disabledKeys = unhealthy.filter((key) => key.state === "disabled");
+      const disabled = disabledKeys.length;
       const cooling = unhealthy.length - disabled;
-      if (disabled && !cooling) return { state: "idle", text: "{0} 个 Key · {1} 个已停用", args: [keyCount, disabled] };
-      if (disabled && cooling) return { state: "idle", text: "{0} 个 Key · {1} 个已停用 · {2} 个冷却中", args: [keyCount, disabled, cooling] };
+      const allManualDisabled = disabled > 0 && disabledKeys.every((key) => key.manuallyDisabled);
+      if (disabled && !cooling) {
+        return {
+          state: "idle",
+          text: allManualDisabled ? "{0} 个 Key · {1} 个临时停用" : "{0} 个 Key · {1} 个已停用",
+          args: [keyCount, disabled]
+        };
+      }
+      if (disabled && cooling) {
+        return {
+          state: "idle",
+          text: allManualDisabled ? "{0} 个 Key · {1} 个临时停用 · {2} 个冷却中" : "{0} 个 Key · {1} 个已停用 · {2} 个冷却中",
+          args: [keyCount, disabled, cooling]
+        };
+      }
       return { state: "idle", text: "{0} 个 Key · {1} 个冷却中", args: [keyCount, unhealthy.length] };
     }
     return { state: "idle", text: "{0} 个 Key", args: [Math.max(keyCount, 1)] };
@@ -17808,8 +17882,7 @@ ${count + 1}`;
       section: "vendor",
       apiKeyUrl: "https://console.x.ai"
     },
-    // OpenCode 的模型网关：Go 是按月订阅的开源编码模型，Zen 按量计费。每个模型只在一种协议上提供，
-    // 网关按 models.dev 目录逐个模型选协议，这里的协议只是占位。
+    // Go 按月订阅，Zen 按量计费。网关按目录逐模型选协议，OpenAI 兼容模型会保留用户选定的 Responses。
     {
       key: "opencode-go",
       name: "OpenCode Go",
@@ -21144,9 +21217,17 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     }
     const draft = state.draft;
     const keys = entry?.keys || [];
-    const keyRows = keys.map((key) => `<div class="codex-plus-provider-key"><label>${escapeHtml(key.id)}</label><code>${escapeHtml(key.masked)}</code>
+    const healthKeys = state.payload?.health?.keys || [];
+    const keyRows = keys.map((key) => {
+      const keyHealth = healthKeys.find(
+        (item) => item.relayId === entry.id && (item.keyId === key.id || (keys.length === 1 && item.keyId === "primary")),
+      );
+      const tempDisabled = Boolean(keyHealth?.manuallyDisabled);
+      return `<div class="codex-plus-provider-key" data-temp-disabled="${tempDisabled ? "true" : "false"}"><label>${escapeHtml(key.id)}</label><code>${escapeHtml(key.masked)}</code>${tempDisabled ? '<span class="codex-plus-provider-key-badge">临时停用</span>' : ""}
+        <button type="button" data-codex-gateway-key-temp-toggle="${escapeHtml(key.id)}" data-temp-disabled="${tempDisabled ? "true" : "false"}" title="${tempDisabled ? "重新启用这个 Key" : "临时停用这个 Key（仅存内存，重启后自动恢复）"}" ${busy ? "disabled" : ""}>${tempDisabled ? "重新启用" : "临时停用"}</button>
         <button type="button" data-codex-gateway-key-replace="${escapeHtml(key.id)}">替换</button>
-        ${keys.length > 1 ? `<button type="button" data-codex-gateway-key-delete="${escapeHtml(key.id)}">删除</button>` : ""}</div>`).join("");
+        ${keys.length > 1 ? `<button type="button" data-codex-gateway-key-delete="${escapeHtml(key.id)}">删除</button>` : ""}</div>`;
+    }).join("");
     const fetched = state.fetchedModels.length
       ? `上游有 ${state.fetchedModels.length} 个模型：${escapeHtml(state.fetchedModels.slice(0, 12).join("、"))}${state.fetchedModels.length > 12 ? "…" : ""} <button type="button" class="codex-plus-provider-link" data-codex-gateway-action="fill-models">全部填入</button>`
       : "";
@@ -21237,6 +21318,17 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       const label = removeAccount.dataset.label || "";
       const answer = await codexPlusAsk({ title: "移除账号？", message: `从「${entry.name}」移除账号「${label}」。`, options: [{ value: "remove", label: "移除" }] });
       if (answer) await codexPlusGatewayMutate("remove_gateway_provider_account", { id: entry.id, credentialId: removeAccount.dataset.codexGatewayAccountRemove }, { success: `已移除「${label}」。` });
+      return true;
+    }
+    const tempToggleKey = target.closest("[data-codex-gateway-key-temp-toggle]");
+    if (tempToggleKey && entry) {
+      if (tempToggleKey.disabled) return true;
+      const keyId = tempToggleKey.dataset.codexGatewayKeyTempToggle;
+      const disabled = tempToggleKey.dataset.tempDisabled !== "true";
+      await codexPlusGatewayMutate("set_gateway_key_temporarily_disabled", { relayId: entry.id, keyId, disabled }, {
+        busy: `key-temp:${keyId}`,
+        success: disabled ? "已临时停用该 Key（重启后自动恢复）。" : "已重新启用该 Key。",
+      });
       return true;
     }
     const replaceKey = target.closest("[data-codex-gateway-key-replace]");
@@ -25591,6 +25683,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     patchMcp: patchMcpModelResponseData,
     resetAgentDefault: handleGatewayAgentReset,
     refresh: () => loadCodexModelCatalog(true),
+    installAppServerClientPrototypePatch: () => installCodexAppServerClientPrototypePatch(),
   };
   window.__codexPlusModelCatalogRuntime = codexModelCatalogRuntime;
   let codexModelWhitelistRefreshTimer = 0;
@@ -25771,6 +25864,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       if (!Array.isArray(key) || !key.some((part) => typeof part === "string"
           && /^(models|model-list|list-models-for-host|available-models)$/u.test(part))) continue;
       if (!key.some((part) => part === "local" || part?.hostId === "local")) continue;
+      if (key[0] === "models" && key[1] === "list" && key[3] === "team") continue;
       try {
         Promise.resolve(client.invalidateQueries({ queryKey: key, exact: true }))
           .catch(() => {});
@@ -25851,7 +25945,8 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
         const previousMetadata = previousCatalog.modelMetadata || previousCatalog.model_metadata || {};
         const nextMetadata = nextCatalog.modelMetadata || nextCatalog.model_metadata || {};
         const groupNamesChanged = Object.entries(nextMetadata).some(([model, metadata]) =>
-          model.startsWith("group/") && metadata?.displayName !== previousMetadata[model]?.displayName);
+          codexPlusIsModelGroup(model, metadata?.codex_plus_group_id)
+            && metadata?.displayName !== previousMetadata[model]?.displayName);
         window.__codexPlusModelPickerGroupsRuntime?.catalogChanged?.(previousCatalog, nextCatalog);
         codexModelCatalog = codexModelCatalogRuntime.catalog = nextCatalog;
         codexModelCatalogRuntime.catalogIdentity = identity;
@@ -25918,6 +26013,11 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     return value && typeof value === "object" ? value : null;
   }
 
+  // 含中文的路由会编码为 cpx-route-*，供应商也可能有这种别名。用目录的组标识区分，兼容旧目录。
+  function codexPlusIsModelGroup(slug, groupId) {
+    return groupId === "codex-plus-gateway-groups" || slug?.startsWith("group/");
+  }
+
   function syncCodexPlusGroupModelQueries() {
     if (!codexPlusModelUnlockEnabled()) return;
     const client = findCodexQueryClient();
@@ -25928,7 +26028,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     });
     for (const query of queries) {
       const response = query.state.data;
-      if (!Array.isArray(response?.data)) continue;
+      if (!modelArrayLooksPatchable(response?.data, true)) continue;
       const models = [...response.data];
       const previous = codexPlusModelCollectionSnapshots.get(response.data);
       if (previous) codexPlusModelCollectionSnapshots.set(models, { ...previous });
@@ -25937,9 +26037,8 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       // 与包装路径的结果一致。patchModelArray 只替换元素、不改原生对象，重复执行不再变化。
       let changed = patchModelArray(models, true, "local");
       models.forEach((model, index) => {
-        if (!model.model.startsWith("group/")) return;
         const metadata = codexPlusModelMetadata(model.model);
-        if (!metadata) return;
+        if (!metadata || !codexPlusIsModelGroup(model.model, metadata.codex_plus_group_id)) return;
         const next = { ...model };
         for (const key of ["displayName", "description"]) {
           if (typeof metadata[key] === "string" && metadata[key]) next[key] = metadata[key];
@@ -26359,14 +26458,15 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     let changed = prepareModelCollection(models, allowed, hostId, agentDefault);
     const customModels = codexPlusModelNames();
     if (!customModels.length) return changed;
+    const existing = new Map(models.map((item) => [item.model, item]));
     if (allowed) {
-      const retained = models.filter((item) => allowed.has(item.model));
+      // 翻页客户端会把补齐的首页与后续原生页拼在一起。同一路由保留后页的原生描述符和首次出现的顺序。
+      const retained = [...existing.values()].filter((item) => allowed.has(item.model));
       if (retained.length !== models.length) {
         models.splice(0, models.length, ...retained);
         changed = true;
       }
     }
-    const existing = new Map(models.map((item) => [item.model, item]));
     models.forEach((item, index) => {
       if (customModels.includes(item.model)) {
         const next = { ...item };
@@ -26643,7 +26743,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
   function modelResponseIsComplete(result, params) {
     if (!params || typeof params !== "object") return false;
     if (modelRequestCursor(params) !== null) return false;
-    // Codex 原生模型菜单只请求首页（cursor=null、limit=100），即使网关目录
+    // 部分 Codex 原生模型菜单只请求首页（cursor=null、limit=100），即使网关目录
     // 超过 100 条带有 nextCursor，也要把本机目录补进这一页，避免后面的
     // 供应商和模型组被整页截掉。分页游标仍由 Codex 自己继续处理。
     return true;
@@ -28984,7 +29084,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       const model = codexPlusModelPickerRowModel(row) || codexPlusModelPickerRowSlug(row)
         || (remembered?.label === identity.text ? remembered.slug : "");
       const current = model ? exact.get(`model\u0000${model}`) : null;
-      const label = model.startsWith("group/") && current ? current.displayName : identity.text;
+      const label = current && codexPlusIsModelGroup(model, current.groupId) ? current.displayName : identity.text;
       let split = codexPlusModelPickerSplitLabel(label);
       if (split.provider && !providerIds.has(split.provider)
           && ![...codexPlusModelPickerGroupsState.providerNames.values()]
@@ -29147,7 +29247,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
   }
 
   function codexPlusModelPickerMemberGroup(group) {
-    return group.entries?.some((entry) => entry.slug?.startsWith("group/"));
+    return group.entries?.some((entry) => codexPlusIsModelGroup(entry.slug, entry.groupId));
   }
 
   /** 自定义供应商没有品牌资源时，用稳定的名称头像区分不同账号。 */
@@ -29529,7 +29629,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       const entry = item.slug ? bySlug.get(item.slug)
         : byKey.get(item.k) || byKey.get(codexPlusModelPickerNormalizeLoose(item.name));
       // 旧记录没存路由身份时，同名路由组可能已被删除重建，不能猜成当前这一组。
-      if (!item.slug && entry?.slug.startsWith("group/")) continue;
+      if (!item.slug && entry && codexPlusIsModelGroup(entry.slug, entry.groupId)) continue;
       if (entry && !matched.includes(entry)) matched.push(entry);
       if (matched.length >= 2) break;
     }
@@ -44347,10 +44447,12 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
   const codexPlusStatsigLabPresets = {
     ui: {
       label: "解锁界面与导航增强",
+      undoLabel: "恢复界面与导航增强",
       gates: ["2631421850", "1485025891", "505458", "183803860", "2635985366"],
     },
     bundled: {
       label: "一键解锁内置插件套件",
+      undoLabel: "恢复内置插件套件",
       gates: [
         "1506311413",
         "2791276931",
@@ -44376,6 +44478,21 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     for (const rawId of gateIds || []) {
       const id = String(rawId || "").trim();
       if (/^\d{1,12}$/.test(id)) next[id] = "on";
+    }
+    return next;
+  }
+
+  /** 一批开关是否都已强制打开（预设按钮据此在「解锁」和「恢复」之间切换）。 */
+  function codexPlusFeatureLabGateIdsAllOn(overrides, gateIds) {
+    const ids = (gateIds || []).map((id) => String(id));
+    return ids.length > 0 && ids.every((id) => overrides?.[id] === "on");
+  }
+
+  /** 把一批被强制打开的开关恢复成「跟随默认」，返回新的覆盖表。手动选的「强制关闭 / 不覆盖」保留。不改入参。 */
+  function codexPlusFeatureLabRemoveGateIdsOn(overrides, gateIds) {
+    const next = codexPlusFeatureLabMergeGateIdsOn(overrides, []);
+    for (const id of gateIds || []) {
+      if (next[String(id)] === "on") delete next[String(id)];
     }
     return next;
   }
@@ -45407,6 +45524,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       <div class="cpl-toolbar">
         <button type="button" class="cpl-preset-ui">${codexPlusStatsigLabPresets.ui.label}</button>
         <button type="button" class="cpl-preset-bundled">${codexPlusStatsigLabPresets.bundled.label}</button>
+        <button type="button" class="cpl-reset-all">全部恢复默认</button>
         <button type="button" class="cpl-page-reload">重新加载 Codex 页面</button>
       </div>
       <div class="cpl-status" role="status"></div>
@@ -45432,6 +45550,7 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
     const masterDesc = root.querySelector(".cpl-master-desc");
     const presetUiBtn = root.querySelector(".cpl-preset-ui");
     const presetBundledBtn = root.querySelector(".cpl-preset-bundled");
+    const resetAllBtn = root.querySelector(".cpl-reset-all");
     const status = root.querySelector(".cpl-status");
     const gateSearch = root.querySelector(".cpl-gate-search");
     const riskMenuSlot = root.querySelector(".cpl-risk-menu-slot");
@@ -45483,6 +45602,20 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
       masterDesc.textContent = on
         ? "已打开：下面的覆盖在页面重新加载后生效。"
         : "已关闭：下面的选择会保存，但打开总开关前都不生效（原值照常显示）。";
+    };
+
+    /** 预设已全部打开时按钮变成「恢复：…」，再点一次撤回；没有逐项覆盖时「全部恢复默认」不可点（#3957）。 */
+    const drawPresets = () => {
+      const overrides = userOverrides();
+      for (const [button, preset] of [
+        [presetUiBtn, codexPlusStatsigLabPresets.ui],
+        [presetBundledBtn, codexPlusStatsigLabPresets.bundled],
+      ]) {
+        const applied = codexPlusFeatureLabGateIdsAllOn(overrides, preset.gates);
+        button.textContent = applied ? preset.undoLabel : preset.label;
+        button.setAttribute("aria-pressed", applied ? "true" : "false");
+      }
+      resetAllBtn.disabled = Object.keys(overrides).length === 0;
     };
 
     const buildRow = ({ id, title, description, note, risk, defaultLabel, native, extra }) => {
@@ -45592,11 +45725,33 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
 
     const drawAll = () => {
       drawMaster();
+      drawPresets();
       drawKnown();
       drawUnknown();
     };
 
+    /** 保存恢复后的覆盖表。总开关不动：它可能还管着用户自己选的其他项。 */
+    const restoreOverrides = async (nextOverrides, button) => {
+      const count = Object.keys(userOverrides()).length - Object.keys(nextOverrides).length;
+      button.disabled = true;
+      setStatus("正在保存…");
+      try {
+        await codexPlusStatsigLabSave("codexAppStatsigGateOverrides", nextOverrides);
+        if (typeof codexPlusStatsigOverridesTick === "function") codexPlusStatsigOverridesTick();
+        setStatus(`已把 ${count} 项开关恢复为跟随默认，点「重新加载 Codex 页面」后完整生效。`, "ok");
+      } catch (error) {
+        setStatus(`保存失败：${error?.message || error}`, "error");
+      } finally {
+        button.disabled = false;
+        drawAll();
+      }
+    };
+
     const applyPreset = async (preset, button) => {
+      if (codexPlusFeatureLabGateIdsAllOn(userOverrides(), preset.gates)) {
+        await restoreOverrides(codexPlusFeatureLabRemoveGateIdsOn(userOverrides(), preset.gates), button);
+        return;
+      }
       button.disabled = true;
       setStatus(`正在应用「${preset.label}」…`);
       try {
@@ -45665,6 +45820,16 @@ ${entry.proxy ?? ""}${access}${active}`)}`;
 
     presetUiBtn.addEventListener("click", () => void applyPreset(codexPlusStatsigLabPresets.ui, presetUiBtn));
     presetBundledBtn.addEventListener("click", () => void applyPreset(codexPlusStatsigLabPresets.bundled, presetBundledBtn));
+    resetAllBtn.addEventListener("click", async () => {
+      const count = Object.keys(userOverrides()).length;
+      if (!count) return;
+      const answer = await ctx.ask({
+        title: "把所有 Statsig 开关恢复默认？",
+        message: `会清除 ${count} 项手动选择，包括两个解锁按钮打开的项和你逐项改过的项。总开关保持不变。`,
+        options: [{ value: "reset", label: "全部恢复默认" }],
+      });
+      if (answer?.value === "reset") await restoreOverrides({}, resetAllBtn);
+    });
 
     let searchTimer = null;
     gateSearch.addEventListener("input", () => {

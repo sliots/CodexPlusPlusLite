@@ -777,17 +777,18 @@ fn check_profile(profile: &RelayProfile, is_active: bool, findings: &mut Vec<Fin
 
     let vlm_model = profile.vlm_model.trim();
     let vlm_base = profile.vlm_base_url.trim();
-    if vlm_model.is_empty() && !vlm_base.is_empty() {
+    let vlm_provider = profile.vlm_provider_id.trim();
+    if vlm_model.is_empty() && !vlm_base.is_empty() && vlm_provider.is_empty() {
         findings.push(
             finding(Level::Warn, "profile.vlm.half", "只填了图片识别的地址", "没填模型名，识图请求发不出去。")
                 .fix("补上 vlmModel，或把地址清空。")
                 .scope(&scope),
         );
     }
-    if !vlm_model.is_empty() && vlm_base.is_empty() {
+    if !vlm_model.is_empty() && vlm_base.is_empty() && vlm_provider.is_empty() {
         findings.push(
             finding(Level::Warn, "profile.vlm.half", "只填了图片识别的模型", "没填地址时会复用主供应商地址，识图能力依赖主地址是否支持该模型。")
-                .fix("确认主供应商支持这个模型，或补上 vlmBaseUrl。")
+                .fix("确认主供应商支持这个模型，或补上 vlmBaseUrl / vlmProviderId。")
                 .scope(&scope),
         );
     }
@@ -1218,16 +1219,22 @@ pub fn snapshot_prompt_text(snapshot: &Value) -> String {
 }
 
 pub fn ai_request_body(settings: &DoctorSettings, snapshot: &Value) -> Value {
-    json!({
-        "model": settings.model.trim(),
-        "temperature": 0.2,
+    let model = settings.model.trim();
+    let limit_field = crate::protocol_proxy::chat_output_limit_field(model);
+    let mut body = json!({
+        "model": model,
         "stream": false,
-        "max_tokens": 1200,
         "messages": [
             { "role": "system", "content": ai_system_prompt() },
             { "role": "user", "content": snapshot_prompt_text(snapshot) },
         ],
-    })
+    });
+    body[limit_field] = json!(1200);
+    if limit_field == "max_tokens" {
+        // 只认 max_completion_tokens 的推理模型同样不接受自定义 temperature（#3962）。
+        body["temperature"] = json!(0.2);
+    }
+    body
 }
 
 /// 从模型回复里抠出 `{summary, items}`。模型经常裹一层 ```json，这里两种都认；

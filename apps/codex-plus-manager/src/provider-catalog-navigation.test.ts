@@ -37,17 +37,107 @@ function codex(aggregate: boolean) {
   return { commands, saved, catalog, custom };
 }
 
-test("Codex 直连目录保留 ChatGPT，隐藏代理登录及全局勾选，取消自定义表单返回目录", () => {
+test("Codex 直连目录保留 ChatGPT 与 ChatGPT auth.json，隐藏代理登录及全局勾选，取消自定义表单返回目录 (#3936)", async () => {
   const { catalog, custom, commands } = codex(false);
   const direct = catalog();
-  assert.doesNotMatch(text(direct), /GitHub Copilot|SuperGrok|粘贴 auth.json/);
+  assert.doesNotMatch(text(direct), /GitHub Copilot|SuperGrok/);
+  assert.match(text(direct), /ChatGPT auth\.json/);
+  assert.match(text(direct), /粘贴 auth\.json \/ Token/);
   assert.ok(!nodes(direct).some(n => n.type === "footer"));
   const form = custom();
   assert.equal(form.submitLabel, "添加供应商");
   assert.equal(form.agentPicks, null);
   form.onCancel();
-  find(catalog(), p => p.onClick && text(p.children).startsWith("ChatGPT")).props.onClick();
+  find(catalog(), p => p.onClick && text(p.children).startsWith("ChatGPT") && !text(p.children).includes("auth.json")).props.onClick();
   assert.equal(commands[0][0], "login_gateway_chatgpt");
+});
+
+test("Codex 直连目录点击 ChatGPT auth.json 以及从「Codex 登录身份」直达导入弹窗均可提交 import_gateway_chatgpt_auth_json (#3936)", async () => {
+  const commands: any[] = [];
+  const ui = gatewayUI(async (command, args) => {
+    commands.push([command, args]);
+    return { status: "ok", message: "" };
+  });
+  ui.publishGatewayPayload(gatewayData());
+  const view = ui.mount(ui.RelayScreen, {
+    form: {
+      activeRelayId: "pure-api",
+      relayProfiles: [{
+        id: "pure-api",
+        name: "Pure API",
+        relayMode: "pureApi",
+        protocol: "responses",
+        baseUrl: "https://relay.example/v1",
+        apiKey: "sk-test",
+        configContents: "",
+        authContents: "",
+      }],
+      relayProfilesEnabled: true,
+    },
+    actions: { showMessage: async () => {}, saveSettingsValue: async () => ({}) },
+  });
+  // 从「添加供应商」直连目录点 ChatGPT auth.json
+  action(view(), "添加供应商").onClick();
+  const catalogProps = find(view(), p => p.onSubmitDraft).props;
+  assert.equal(catalogProps.directOnly, true);
+  assert.equal(catalogProps.startWith, "catalog");
+  const adder = ui.mount(ui.ProviderAdder, catalogProps);
+  const catalog = ui.mount(find(adder(), p => p.onCustom))();
+  find(catalog, p => p.onClick && text(p.children).includes("ChatGPT auth.json")).props.onClick();
+  const pasteDialog = find(adder(), p => p.onSubmit && typeof p.value === "string").props;
+  const sample = JSON.stringify({ access_token: "at-sample", refresh_token: "rt-sample", account_id: "acct-sample" });
+  pasteDialog.onChange(sample);
+  find(adder(), p => p.onSubmit && typeof p.value === "string").props.onSubmit();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(commands[0][0], "import_gateway_chatgpt_auth_json");
+  assert.equal(commands[0][1].authJson, sample);
+
+  // 从「Codex 登录身份」的 onImportAuthJson 回调直接以 paste-auth 模式打开弹窗
+  find(view(), p => typeof p.onImportAuthJson === "function").props.onImportAuthJson();
+  const directPasteProps = find(view(), p => p.onSubmitDraft).props;
+  assert.equal(directPasteProps.startWith, "paste-auth");
+  const directAdder = ui.mount(ui.ProviderAdder, directPasteProps);
+  assert.ok(find(directAdder(), p => p.onSubmit && typeof p.value === "string"), "startWith=paste-auth 应直接打开粘贴 auth.json 弹窗");
+
+  assert.equal(catalogProps.scope, "codex");
+  assert.equal(directPasteProps.scope, "codex");
+  assert.doesNotMatch(text(catalog), /Claude Code|Claude Desktop|Skydive/);
+});
+
+test("账号聚合从本地项目新建 Codex 对话，取消选择不启动也不改登录身份", async () => {
+  const calls: unknown[] = [];
+  let project: string | null = null;
+  let effect: (() => void) | undefined;
+  const ui = gatewayUI(async (command, args) => {
+    if (command === "get_native_auth_state") {
+      return { status: "ok", selection: { mode: "account", accountRef: "fixture" }, accounts: [] };
+    }
+    calls.push([command, args]);
+    return { status: "failed", message: "打开失败" };
+  }, {
+    pickDirectory: async () => project,
+    useEffect: (run) => { effect = run; },
+  });
+  ui.publishGatewayPayload(gatewayData());
+  const form = {
+    ...ui.defaultSettings, relayProfilesEnabled: true, activeRelayId: ui.CODEX_GATEWAY_RELAY_ID,
+    relayProfiles: [{ ...ui.defaultSettings.relayProfiles[0], id: ui.CODEX_GATEWAY_RELAY_ID }],
+  };
+  const view = ui.mount(ui.RelayScreen, { form, actions: {} });
+  const auth = ui.mount(find(view(), p => typeof p.onImportAuthJson === "function"));
+  auth();
+  assert.ok(effect);
+  effect();
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  await flush();
+  action(auth(), "选择项目并新建").onClick();
+  await flush();
+  assert.deepEqual(calls, []);
+  project = "/tmp/项目 一";
+  action(auth(), "选择项目并新建").onClick();
+  await flush();
+  assert.deepEqual(calls, [["open_local_project_thread", { project }]]);
+  assert.match(text(auth()), /打开失败/);
 });
 
 test("空池切到聚合后自定义供应商写入共享池；直连按协议决定落点", async () => {

@@ -14,7 +14,7 @@ export type UnknownModelPolicy = "mapToDefault" | "passthrough";
 export type KeyRotationMode = "sticky" | "roundRobin";
 export type GroupMode = "inOrder" | "rotate" | "weighted" | "usage" | "fast" | "manual";
 /** 同一会话在组里固定用哪个成员：缓存有效期内（默认）/ 整个会话 / 不固定。 */
-export type GroupSticky = "cache" | "session" | "sessionPersistent" | "off";
+export type GroupSticky = "cache" | "session" | "sessionPersistent" | "sessionPersistentLong" | "off";
 
 
 export type DefaultModelSelection = { providerId: string; upstreamModel: string; providerSource: string; providerRemoved?: boolean };
@@ -461,7 +461,21 @@ export type KeyHealthView = {
   remainingMs?: number | null;
   lastFailure?: string | null;
   lastFailureAtMs?: number | null;
+  manuallyDisabled?: boolean;
 };
+
+/** 查找某个供应商下指定 Key 的运行时健康状态（单 Key 供应商兼容 `primary` 标识）。 */
+export function findKeyHealth(
+  healthKeys: KeyHealthView[] | undefined,
+  relayId: string,
+  keyId: string,
+  totalKeys: number,
+): KeyHealthView | undefined {
+  if (!healthKeys?.length) return undefined;
+  return healthKeys.find(
+    (item) => item.relayId === relayId && (item.keyId === keyId || (totalKeys === 1 && item.keyId === "primary")),
+  );
+}
 
 export type ProviderHealthView = {
   relayId: string;
@@ -1087,6 +1101,8 @@ export function protocolLabel(protocol: GatewayPoolEntry["protocol"]): string {
 /** Key 健康状态里的失败分类 → 中文说明。 */
 export function failureLabel(value: string | null | undefined): string {
   switch (value) {
+    case "manually_disabled":
+      return "临时停用";
     case "rate_limited":
       return "被限流";
     case "quota_exhausted":
@@ -1370,6 +1386,8 @@ export function groupModeDescription(mode: string): string {
 
 export function groupStickyLabel(sticky: string | undefined): string {
   switch (sticky) {
+    case "sessionPersistentLong":
+      return "整个会话固定（长期保留）";
     case "sessionPersistent":
       return "整个会话固定（重启保留）";
     case "session":
@@ -1383,6 +1401,8 @@ export function groupStickyLabel(sticky: string | undefined): string {
 
 export function groupStickyDescription(sticky: string | undefined): string {
   switch (sticky) {
+    case "sessionPersistentLong":
+      return "重启后仍优先使用同一成员。上次回答后 30 天过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。";
     case "sessionPersistent":
       return "重启后仍优先使用同一成员。上次回答后 24 小时过期，临时顶替最多 10 分钟。仅在本机保存会话摘要标识、组和成员信息，不保存密钥。";
     case "session":
@@ -1547,7 +1567,10 @@ export function memberStatus(payload: GatewayPayload | null, relayId: string, no
   const unhealthy = (payload?.health.keys ?? []).filter((key) => key.relayId === relayId && key.state !== "ok");
   if (unhealthy.length >= keyCount && unhealthy.length > 0) {
     const cooling = unhealthy.filter((key) => key.state === "cooling");
-    if (!cooling.length) return { state: "cooling", text: "Key 都已停用", args: [] };
+    if (!cooling.length) {
+      const allManual = unhealthy.every((key) => key.manuallyDisabled);
+      return { state: "cooling", text: allManual ? "Key 已全部临时停用" : "Key 都已停用", args: [] };
+    }
     // 只看还有剩余时间的 Key：剩余时间为 null / 0 的不该把「最快恢复」拉成 0。
     const waits = cooling.map((key) => key.remainingMs ?? 0).filter((ms) => ms > 0);
     const left = waits.length ? formatRemaining(Math.min(...waits)) : "";
@@ -1580,10 +1603,24 @@ export function memberStatus(payload: GatewayPayload | null, relayId: string, no
     .sort((left, right) => (right.last?.finishedAtMs ?? 0) - (left.last?.finishedAtMs ?? 0))[0];
   if (answered) return { state: "answered", text: "{0} 刚用过", args: [agentName(answered.agent)] };
   if (unhealthy.length) {
-    const disabled = unhealthy.filter((key) => key.state === "disabled").length;
+    const disabledKeys = unhealthy.filter((key) => key.state === "disabled");
+    const disabled = disabledKeys.length;
     const cooling = unhealthy.length - disabled;
-    if (disabled && !cooling) return { state: "idle", text: "{0} 个 Key · {1} 个已停用", args: [keyCount, disabled] };
-    if (disabled && cooling) return { state: "idle", text: "{0} 个 Key · {1} 个已停用 · {2} 个冷却中", args: [keyCount, disabled, cooling] };
+    const allManualDisabled = disabled > 0 && disabledKeys.every((key) => key.manuallyDisabled);
+    if (disabled && !cooling) {
+      return {
+        state: "idle",
+        text: allManualDisabled ? "{0} 个 Key · {1} 个临时停用" : "{0} 个 Key · {1} 个已停用",
+        args: [keyCount, disabled],
+      };
+    }
+    if (disabled && cooling) {
+      return {
+        state: "idle",
+        text: allManualDisabled ? "{0} 个 Key · {1} 个临时停用 · {2} 个冷却中" : "{0} 个 Key · {1} 个已停用 · {2} 个冷却中",
+        args: [keyCount, disabled, cooling],
+      };
+    }
     return { state: "idle", text: "{0} 个 Key · {1} 个冷却中", args: [keyCount, unhealthy.length] };
   }
   return { state: "idle", text: "{0} 个 Key", args: [Math.max(keyCount, 1)] };
@@ -1736,8 +1773,7 @@ const GATEWAY_EXTRA_PRESETS: GatewayPreset[] = [
     section: "vendor",
     apiKeyUrl: "https://console.x.ai",
   },
-  // OpenCode 的模型网关：Go 是按月订阅的开源编码模型，Zen 按量计费。每个模型只在一种协议上提供，
-  // 网关按 models.dev 目录逐个模型选协议，这里的协议只是占位。
+  // Go 按月订阅，Zen 按量计费。网关按目录逐模型选协议，OpenAI 兼容模型会保留用户选定的 Responses。
   {
     key: "opencode-go",
     name: "OpenCode Go",

@@ -23,12 +23,12 @@
     {
       "name": "01-i18n-en.generated.js",
       "description": "注入页英文词典与模式表（由 assemble-inject-i18n.mjs 生成）",
-      "lines": 2385
+      "lines": 2399
     },
     {
       "name": "01-i18n-tw.generated.js",
       "description": "注入页繁体中文词典（由 assemble-inject-i18n-tw.mjs 生成）",
-      "lines": 1969
+      "lines": 1978
     },
     {
       "name": "01-registry.js",
@@ -43,7 +43,7 @@
     {
       "name": "10-style.js",
       "description": "样式注入、默认设置、后端设置映射、梦皮主题变量与持久化",
-      "lines": 2227
+      "lines": 2233
     },
     {
       "name": "20-menu.js",
@@ -93,12 +93,12 @@
     {
       "name": "40-backend-settings.js",
       "description": "后端设置读写、心跳同步、按清单生成的设置页、用户脚本与市场状态、拓展 UI",
-      "lines": 2978
+      "lines": 2987
     },
     {
       "name": "42-provider-editing.generated.js",
       "description": "生成文件：与管理器共用的供应商编辑纯函数（relay-profile-editing.ts，scripts/assemble-provider-editing.mjs 打包）",
-      "lines": 3999
+      "lines": 4034
     },
     {
       "name": "43-provider-page.js",
@@ -108,7 +108,7 @@
     {
       "name": "44-provider-gateway.js",
       "description": "「供应商」页的网关页签：在 Codex 里管理网关供应商池、接入 / 断开网关（经 /providers/gateway 走管理器的网关命令）",
-      "lines": 873
+      "lines": 892
     },
     {
       "name": "46-service-settings.js",
@@ -133,7 +133,7 @@
     {
       "name": "70-model-catalog.js",
       "description": "全局状态、模型目录、模型白名单与解锁",
-      "lines": 2375
+      "lines": 2383
     },
     {
       "name": "71-model-picker-groups.js",
@@ -233,7 +233,7 @@
     {
       "name": "96-feature-lab.js",
       "description": "内置拓展 Feature Lab：原生实验开关列表与启停",
-      "lines": 2675
+      "lines": 2740
     },
     {
       "name": "96-hooks-editor.js",
