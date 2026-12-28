@@ -192,7 +192,10 @@ test("Lite 注入产物不包含隐藏入口、推荐请求或旧版同步任务
 test("Lite 后端不编译下线模块，也不注册相关命令和安装协议", () => {
   const core = read("../../crates/codex-plus-core/src/lib.rs");
   const host = read("src-tauri/src/lib.rs");
-  excludes(core + "\n" + host, /^\s*(?:pub(?:\(crate\))?\s+)?mod (?:config_doctor\w*|claude_\w+|grok_config|extension_claude|agent_mcp|management_agents|image_mcp|computer_use\w*|cu_pip\w*|ads|agent_collaboration\w*|connect|dream_skin\w*|multi_worker|remote_control\w*|update|weixin_connect\w*)\s*;/m, "Rust");
+  for (const file of ["launcher.rs", "watcher.rs"]) {
+    excludes(read("../../crates/codex-plus-core/src/" + file), /crate::cu_activity\b/, file);
+  }
+  excludes(core + "\n" + host, /^\s*(?:pub(?:\(crate\))?\s+)?mod (?:config_doctor\w*|claude_\w+|grok_config|extension_claude|agent_mcp|management_agents|image_mcp|computer_use\w*|cu_activity|cu_pip\w*|ads|agent_collaboration\w*|connect|dream_skin\w*|multi_worker|remote_control\w*|update|weixin_connect\w*)\s*;/m, "Rust");
   const data = read("../../crates/codex-plus-data/src/lib.rs");
   excludes([core, host, data].join("\n"), /^\s*(?:pub(?:\(crate\))?\s+)?mod (?:agent_pet|task_board|stepwise|script_market|dsh_plugins?|managed_mcp|whale(?:_full)?|extension_(?:discovery|install_link|community|curation|publish|creator))(?:_commands)?\s*;/m, "Rust");
   excludes(host, removedCommands, "Tauri");

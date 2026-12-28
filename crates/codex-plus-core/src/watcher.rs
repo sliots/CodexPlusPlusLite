@@ -2849,6 +2849,21 @@ pub(crate) fn macos_main_process(
 
 #[cfg(target_os = "macos")]
 impl MacosMainProcess {
+    pub(crate) fn activate(&self) -> anyhow::Result<()> {
+        use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+
+        objc2::rc::autoreleasepool(|_| {
+            let app = NSRunningApplication::runningApplicationWithProcessIdentifier(self.pid as i32);
+            // 取到应用对象后再核对进程代际。系统拒绝抢占焦点时仍可复用已连接的实例。
+            anyhow::ensure!(!self.exited()?, "Codex 主实例已更换，请重试");
+            if let Some(app) = app {
+                #[allow(deprecated)]
+                let _ = app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
+            }
+            Ok(())
+        })
+    }
+
     pub(crate) fn request_quit(&self, app_dir: &Path, args: &[String]) -> anyhow::Result<()> {
         anyhow::ensure!(
             macos_main_process(app_dir, args)?.as_ref() == Some(self),

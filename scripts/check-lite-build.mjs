@@ -28,7 +28,7 @@ for (const required of [
 }
 const retired = [
   /^(?:gateway\/)?(?:skydive|vscode_claude|opentunnel|chatgpt_history_commands)[_.\/]/,
-  /^(?:ads|update|agent_collaboration|connect|dream_skin|multi_worker|remote_control|weixin_connect|config_doctor|computer_use)[_.\/]/,
+  /^(?:ads|update|agent_collaboration|connect|dream_skin|multi_worker|remote_control|weixin_connect|config_doctor|computer_use|cu_activity|cu_pip)[_.\/]/,
   /^(?:management_agents|agent_launch_commands|agent_mcp(?:_commands)?|claude_\w+|extension_claude|grok_config|image_mcp|tools\/(?:claude|grok))\.rs$/,
   /^(?:agent_pet|task_board|stepwise|script_market|dsh_plugins?|managed_mcp|whale|extension_(?:discovery|install_link|community|curation|publish|creator))[_.\/]/,
   /^gateway\/(?:agents\/|(?:claude_direct|sessions|chat_inbound|gemini_inbound|anthropic_outbound)\.rs$)/,

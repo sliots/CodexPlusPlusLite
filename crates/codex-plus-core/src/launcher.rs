@@ -1959,8 +1959,7 @@ impl LaunchHooks for DefaultLaunchHooks {
             if let Some(main) = main {
                 if launch_action == MacosDebugLaunchAction::ReuseRunningDebugApp {
                     // 复用时只激活核验过的 PID，避免 open -a 激活同一 bundle 的隔离窗口。
-                    anyhow::ensure!(!main.exited()?, "Codex 主实例已更换，请重试");
-                    crate::cu_activity::activate_pid(main.pid as i32);
+                    main.activate()?;
                     return Ok(CodexLaunch::Process {
                         command: Vec::new(),
                         wait_strategy: ProcessWaitStrategy::ExternalWaitCommand,
