@@ -1,4 +1,4 @@
-// 只在Windows x64 两个构建产物齐备后更新 Release。先在本地准备完整校验信息，再逐项替换，出错则恢复原附件。
+// 只在 Windows x64 和 macOS ARM64 产物齐备后更新 Release。先在本地准备完整校验信息，再逐项替换，出错则恢复原附件。
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -26,7 +26,7 @@ function prepareMetadata(release, repo, hashes, directory) {
 
 export function buildReleasePayload(release, repo, hashes) {
   const tag = release.tagName;
-  // 旧标签可能还有其他平台的历史附件，Lite 只列出本轮验证过的两个包和校验清单。
+  // 旧标签可能还有其他平台的历史附件，Lite 只列出本轮验证过的包和校验清单。
   const assets = [...hashes.keys(), sums]
     .map((name) => ({
       name,
@@ -43,8 +43,8 @@ export function buildReleasePayload(release, repo, hashes) {
 }
 
 function validateBuilds(staged, tag) {
-  const prefix = "CodexPlusPlus-" + tag.slice(1) + "-windows-x64";
-  const required = [prefix + "-setup.exe", prefix + ".zip"];
+  const prefix = "CodexPlusPlus-" + tag.slice(1) + "-";
+  const required = [prefix + "macos-arm64.dmg", prefix + "windows-x64-setup.exe", prefix + "windows-x64.zip"];
   for (const name of required) {
     const file = staged.get(name);
     const stat = file && lstatSync(file);

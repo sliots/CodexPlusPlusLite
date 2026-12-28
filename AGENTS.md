@@ -110,4 +110,4 @@ node scripts/relaunch-local.mjs
 - 发版前在 `CHANGELOG.md` 顶部准备 `## X.Y.Z - YYYY-MM-DD`。用 `node scripts/release.mjs X.Y.Z --dry-run` 预览，再用 `node scripts/release.mjs X.Y.Z` 执行版本更新、提交、打 tag 和原子推送。
 - 版本文件清单以 `scripts/release-meta.mjs` 中的 `VERSION_FILES` 为准。新增带版本号的文件时同步登记。
 - 普通提交不触发 CI。同步上游时按 [Lite 指南](docs/LITE.md#跟进上游) 完成本地验证后直接提交推送，不等待 GitHub CI。
-- 推送 `v*` 标签触发 `.github/workflows/release-assets.yml`，执行 Windows x64 测试与发布。Scoop 清单随正式版更新。macOS ARM64 仅通过 `macos-manual.yml` 手动构建，同步上游时不触发也不重试。
+- 推送 `v*` 标签触发 `.github/workflows/release-assets.yml`，并行执行 Windows x64 CI、Windows x64 打包和 macOS ARM64 打包。EXE、ZIP、DMG 校验通过后一起发布，Scoop 跟随正式版 ZIP 更新。保留 `macos-manual.yml` 独立手动入口，同步上游时不触发也不重试。

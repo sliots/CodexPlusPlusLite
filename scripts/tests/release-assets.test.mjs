@@ -11,7 +11,8 @@ const prefix = `CodexPlusPlus-${tag.slice(1)}-`;
 const setup = prefix + "windows-x64-setup.exe";
 const zip = prefix + "windows-x64.zip";
 const arm = prefix + "windows-arm64-setup.exe";
-const dmg = prefix + "macos-universal.dmg";
+const dmg = prefix + "macos-arm64.dmg";
+const universal = prefix + "macos-universal.dmg";
 const deb = prefix + "linux-amd64.deb";
 const sums = "SHA256SUMS.txt";
 const latest = "latest.json";
@@ -23,7 +24,7 @@ function fixture(context, incoming, { fail, corrupt, draft, restoreFailure, badD
   const stagedDir = path.join(workDir, "staged");
   mkdirSync(stagedDir);
   for (const name of incoming) writeFileSync(path.join(stagedDir, name), `new ${name}`);
-  const original = new Map(draft ? [] : [arm, setup, zip, dmg, sums, latest].map((name) => [name, `old ${name}`]));
+  const original = new Map(draft ? [] : [arm, universal, dmg, setup, zip, sums, latest].map((name) => [name, `old ${name}`]));
   const remote = new Map(original);
   const uploads = [];
   function cli(command, action, releaseTag, ...args) {
@@ -73,9 +74,9 @@ function fixture(context, incoming, { fail, corrupt, draft, restoreFailure, badD
   };
 }
 
-for (const missing of [setup, zip]) {
+for (const missing of [dmg, setup, zip]) {
   test("补包缺少 " + missing + " 时不改公开附件", async (context) => {
-    const f = fixture(context, [setup, zip].filter((name) => name !== missing));
+    const f = fixture(context, [dmg, setup, zip].filter((name) => name !== missing));
     await assert.rejects(f.sync(), (error) => error.message.includes(missing));
     assert.deepEqual(f.uploads, []);
     assert.deepEqual(f.remote, f.original);
@@ -83,43 +84,43 @@ for (const missing of [setup, zip]) {
 }
 
 test("拒绝混入其他平台或架构的附件", async (context) => {
-  for (const extra of [dmg, arm, deb]) {
-    const f = fixture(context, [setup, zip, extra]);
+  for (const extra of [universal, arm, deb]) {
+    const f = fixture(context, [dmg, setup, zip, extra]);
     await assert.rejects(f.sync(), /发布附件无效/);
     assert.deepEqual(f.remote, f.original);
   }
 });
 
 test("原附件备份与服务端摘要不符时在首次覆盖前中止", async (context) => {
-  const f = fixture(context, [setup, zip], { badDigest: setup });
+  const f = fixture(context, [dmg, setup, zip], { badDigest: setup });
   await assert.rejects(f.sync(), /备份校验失败/);
   assert.deepEqual(f.uploads, []);
   assert.deepEqual(f.remote, f.original);
 });
 
 for (const draft of [true, false]) {
-  test((draft ? "首次发布" : "补跑") + "只列出 Windows x64 和校验清单", async (context) => {
-    const f = fixture(context, [setup, zip], { draft });
+  test((draft ? "首次发布" : "补跑") + "只列出 macOS ARM64、Windows x64 和校验清单", async (context) => {
+    const f = fixture(context, [dmg, setup, zip], { draft });
     await f.sync();
-    assert.deepEqual(f.uploads, [setup, zip, sums, latest]);
+    assert.deepEqual(f.uploads, [dmg, setup, zip, sums, latest]);
     const payload = JSON.parse(f.remote.get(latest));
     assert.equal(payload.version, tag);
     assert.equal(payload.prerelease, true);
     assert.equal(payload.url, "https://github.com/fixture/repo/releases/tag/" + tag);
-    assert.deepEqual(payload.assets.map((asset) => asset.name), [setup, zip, sums]);
-    assert.equal(f.remote.get(sums), [setup, zip].map(name => hash(f.remote.get(name)) + "  " + name + "\n").join(""));
-    for (const asset of payload.assets.slice(0, 2)) {
+    assert.deepEqual(payload.assets.map((asset) => asset.name), [dmg, setup, zip, sums]);
+    assert.equal(f.remote.get(sums), [dmg, setup, zip].map(name => hash(f.remote.get(name)) + "  " + name + "\n").join(""));
+    for (const asset of payload.assets.slice(0, -1)) {
       assert.equal(asset.sha256, hash(f.remote.get(asset.name)));
     }
-    assert.equal(f.remote.get(dmg), f.original.get(dmg));
-    if (draft) assert.deepEqual(new Set(f.remote.keys()), new Set([setup, zip, sums, latest]));
+    assert.equal(f.remote.get(universal), f.original.get(universal));
+    if (draft) assert.deepEqual(new Set(f.remote.keys()), new Set([dmg, setup, zip, sums, latest]));
   });
 }
 
-for (const fail of [setup, zip, sums, latest]) {
+for (const fail of [dmg, setup, zip, sums, latest]) {
   test("上传中断后恢复原包、原元数据或撤回草稿新增附件 " + fail, async (context) => {
     for (const draft of [false, true]) {
-      const f = fixture(context, [setup, zip], { fail, draft });
+      const f = fixture(context, [dmg, setup, zip], { fail, draft });
       await assert.rejects(f.sync(), /模拟上传中断/);
       assert.deepEqual(f.remote, f.original);
     }
@@ -127,13 +128,13 @@ for (const fail of [setup, zip, sums, latest]) {
 }
 
 test("上传后读回内容不一致会还原原有附件", async (context) => {
-  const f = fixture(context, [setup, zip], { corrupt: zip });
+  const f = fixture(context, [dmg, setup, zip], { corrupt: zip });
   await assert.rejects(f.sync(), /上传后校验失败/);
   assert.deepEqual(f.remote, f.original);
 });
 
 test("回滚时短暂断网会重新恢复原附件", async (context) => {
-  const f = fixture(context, [setup, zip], { fail: latest, restoreFailure: setup });
+  const f = fixture(context, [dmg, setup, zip], { fail: latest, restoreFailure: setup });
   await assert.rejects(f.sync(), /模拟上传中断/);
   assert.deepEqual(f.remote, f.original);
 });

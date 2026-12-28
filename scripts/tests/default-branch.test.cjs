@@ -9,17 +9,17 @@ const read = (file) => readFileSync(join(directory, file), "utf8").replaceAll("\
 const builds = read("pr-build.yml");
 const cache = read("release-cache.yml");
 
-test("Lite 发版、Windows CI 与预热仅包含 Windows x64", () => {
+test("Lite 只发布 Windows x64 和 macOS ARM64，Windows CI 与预热只构建 x64", () => {
   const release = read("release-assets.yml");
   for (const source of [builds, cache, release]) {
     assert.match(source, /runs-on: windows-latest/);
-    assert.doesNotMatch(source, /windows-11-arm|windows-arm64|apple-darwin|macos|\.dmg|\blinux\b/i);
+    assert.doesNotMatch(source, /windows-11-arm|windows-arm64|apple-darwin|runs-on: macos-|\.dmg|\blinux\b/i);
   }
   for (const source of [builds, release]) {
     assert.match(source, /\/DARCH=x64/);
   }
   assert.doesNotMatch(release, /inputs\.platform|^\s+platform:/m);
-  assert.match(release, /needs:\n      - prepare\n      - windows-installer\n    steps:/);
+  assert.match(release, /\n  latest-json:\n[\s\S]+?needs: prepare\n    steps:/);
   assert.match(release, /dist\/windows\/\*-windows-x64-setup\.exe\s+dist\/windows\/\*-windows-x64\.zip/);
   for (const file of ["release-meta", "release-assets"]) {
     assert.ok(builds.includes("/" + file + ".test.mjs"), "未运行 " + file);
@@ -30,9 +30,13 @@ test("Lite 发版、Windows CI 与预热仅包含 Windows x64", () => {
   }
 });
 
-test("macOS ARM64 仅手动打包，检查 Lite 产物后交付 DMG 和校验清单", () => {
+test("macOS ARM64 复用同一打包流程，发版暂存 DMG，手动打包另附校验清单", () => {
   const source = read("macos-manual.yml");
-  assert.match(source, /^on:\n  workflow_dispatch:\n\npermissions:\n  contents: read$/m);
+  assert.match(source, /^on:\n  workflow_call:\n    inputs:\n      release_tag:\n        required: true\n        type: string\n  workflow_dispatch:\n\npermissions:\n  contents: read$/m);
+  assert.ok(source.includes("format('refs/tags/{0}', inputs.release_tag)"));
+  assert.ok(source.includes('node scripts/release-meta.mjs check "${RELEASE_TAG:-v$version}"'));
+  assert.match(source, /if: inputs.release_tag\n        uses: actions\/upload-artifact[\s\S]+name: release-macos-arm64\n          path: dist\/macos\/\*-macos-arm64\.dmg/);
+  assert.ok(source.includes("if: ${{ !inputs.release_tag }}"));
   assert.match(source, /runs-on: ubuntu-24\.04-arm/);
   assert.match(source, /uses: owngoal-dev\/xcodebuild-linux-action-arm64@[a-f0-9]{40}\n/);
   assert.match(source, /toolchain-sha256: [a-f0-9]{64}/);
@@ -105,18 +109,21 @@ test("普通提交和 PR 均不触发工作流，只有发版监听版本标签"
   assert.match(cache, /^  schedule:/m);
 });
 
-test("发布和补包先对目标标签执行只读 CI，测试通过后才准备草稿", () => {
+test("发布和补包校验标签后并行测试和打包，全部通过才准备草稿", () => {
   const release = read("release-assets.yml");
-  const ci = release.split("\n  ci:\n")[1].split("\n  prepare:")[0];
-  assert.match(ci, /permissions:\n      contents: read/);
-  assert.ok(ci.includes("uses: ./.github/workflows/pr-build.yml"));
-  assert.ok(ci.includes("release_tag: ${{ inputs.tag || github.ref_name }}"));
-  const condition = ci.match(/if: (.+)/)[1];
+  const jobBody = (job) => release.split("\n  " + job + ":\n")[1].split(/\n  [\w-]+:\n/)[0];
+  const condition = jobBody("validate").match(/if: (.+)/)[1];
   assert.equal(matches(condition, "refs/tags/v1.0.0", { deleted: true }), false);
   assert.equal(matches(condition, "refs/tags/v1.0.0"), true);
   assert.equal(matches(condition, "refs/heads/dev", { event: "workflow_dispatch" }), true);
-  assert.match(release, /\n  prepare:\n    needs: ci\n/);
-  assert.match(release, /\n  windows-installer:\n    name: .+\n    needs: prepare\n/);
+  for (const job of ["ci", "macos", "windows-installer"]) {
+    assert.match(jobBody(job), /needs: validate\n    permissions:\n      contents: read/);
+  }
+  for (const [job, file] of [["ci", "pr-build"], ["macos", "macos-manual"]]) {
+    assert.ok(jobBody(job).includes("uses: ./.github/workflows/" + file + ".yml"));
+    assert.ok(jobBody(job).includes("release_tag: ${{ inputs.tag || github.ref_name }}"));
+  }
+  assert.ok(jobBody("prepare").includes("needs: [ci, windows-installer, macos]"));
   assert.equal(release.split("ref: refs/tags/${{ env.RELEASE_TAG }}").length - 1, 2);
   assert.match(builds, /workflow_call:\n    inputs:\n      release_tag:\n        required: true/);
   assert.ok(builds.includes("format('refs/tags/{0}', inputs.release_tag)"));

@@ -57,8 +57,8 @@ test("发版与更新器按完整的预发布标识排序", () => {
 });
 
 test("本地版本规则与工作流取出 tag 前的校验一致", () => {
-  const workflow = readFileSync(new URL("../../.github/workflows/pr-build.yml", import.meta.url), "utf8");
-  const gate = workflow.match(/- name: Validate release tag format\n +if: inputs\.release_tag\n +env:\n +RELEASE_TAG: .+\n +shell: bash\n +run: \|\n([\s\S]+?)\n +\- name: Checkout/);
+  const workflow = readFileSync(new URL("../../.github/workflows/release-assets.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const gate = workflow.match(/- name: Validate release tag format\n +shell: bash\n +run: \|\n([\s\S]+?)\n\n  ci:/);
   assert.ok(gate, "未找到 tag 格式校验步骤");
   const check = (version, valid) => {
     assert.equal(VERSION_PATTERN.test(version), valid, version);

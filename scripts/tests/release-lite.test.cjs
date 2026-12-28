@@ -27,10 +27,14 @@ test("所有版本文件都能在当前检出环境更新，包含 npm 锁文件
   }
 });
 
-test("Windows x64 两个附件一并暂存，读回校验后才发布和更新 Scoop", () => {
+test("Windows x64 和 macOS ARM64 三个附件一并暂存，读回校验后才发布和更新 Scoop", () => {
   const stage = workflow.split("  latest-json:")[0];
   assert.match(stage, /dist\/windows\/\*-windows-x64-setup\.exe\s+dist\/windows\/\*-windows-x64\.zip/);
   assert.doesNotMatch(stage, /gh release upload/);
+  for (const name of ["release-windows-x64", "release-macos-arm64"]) {
+    assert.ok(workflow.split("  latest-json:")[1].split("run: node scripts/release-assets.mjs")[0]
+      .includes("name: " + name + "\n          path: staged"));
+  }
   assert.match(workflow, /actions\/download-artifact@v\d+[\s\S]+path: staged[\s\S]+run: node scripts\/release-assets\.mjs[\s\S]+- name: Publish Release/);
   assert.ok(workflow.includes('node scripts/update-scoop.mjs "$RUNNER_TEMP/release-assets/next/latest.json" "$latest"'));
 });

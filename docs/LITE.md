@@ -48,9 +48,11 @@ Lite 是 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的精简�
 
 ## 安装
 
-在 [Lite 最新正式版](https://github.com/sliots/CodexPlusPlusLite/releases/latest) 选择 Windows x64 安装版 `*-windows-x64-setup.exe` 或免安装版 `*-windows-x64.zip`，同时下载该版本的 [SHA-256 校验清单](https://github.com/sliots/CodexPlusPlusLite/releases/latest/download/SHA256SUMS.txt)。
+在 [Lite 最新正式版](https://github.com/sliots/CodexPlusPlusLite/releases/latest) 选择 Windows x64 安装版 `*-windows-x64-setup.exe`、免安装版 `*-windows-x64.zip` 或 macOS Apple Silicon 版 `*-macos-arm64.dmg`，同时下载该版本的 [SHA-256 校验清单](https://github.com/sliots/CodexPlusPlusLite/releases/latest/download/SHA256SUMS.txt)。
 
-从原版或其他版本迁移时，先看[版本切换](#版本切换)。下载 EXE 或 ZIP 后，在下载目录打开 PowerShell，运行以下命令，将输出的 `Hash` 与校验清单中同名文件的摘要对照。
+**macOS**　在下载目录运行 `shasum -a 256 CodexPlusPlus-*-macos-arm64.dmg`，核对清单中的同名摘要后打开 DMG。应用使用临时签名，未经 Apple 公证。
+
+**Windows**　从原版或其他版本迁移时，先看[版本切换](#版本切换)。下载 EXE 或 ZIP 后，在下载目录打开 PowerShell，运行以下命令，将输出的 `Hash` 与校验清单中同名文件的摘要对照。
 
 ```powershell
 Get-ChildItem -File -Filter 'CodexPlusPlus-*-windows-x64*' |
@@ -168,12 +170,11 @@ node --test apps/codex-plus-manager/src/lite.test.ts
 
 ## GitHub Actions
 
-普通分支推送和 PR 不触发 GitHub Actions。正式发版和缓存预热仅面向 **Windows x64**。同步上游时，保持 macOS 打包独立且仅可手动触发。
+普通分支推送和 PR 不触发 GitHub Actions。同步上游时无需等待 CI 或重试 macOS 打包。
 
-- **macOS ARM64**　在 [macOS ARM64 DMG](https://github.com/sliots/CodexPlusPlusLite/actions/workflows/macos-manual.yml) 选择 Run workflow，使用 `codex/lite` 分支。工作流在 Ubuntu ARM64 上构建前端，通过 [iDroid](https://github.com/owngoal-dev/xcodebuild-linux-action-arm64) 在 macOS 环境编译管理器和兼容启动器，回到 Linux 完成 Lite 检查、临时签名和 DMG 打包。完成后从 Artifacts 下载并解压，在解压目录运行 `shasum -a 256 -c SHA256SUMS.txt`。应用未经 Apple 公证。此流程不发布 Release，也不更新 Scoop。
+- **发版和补包**　推送 `v*` 标签或手动运行 [Release assets](../.github/workflows/release-assets.yml)，校验标签后并行执行 Windows x64 CI、Windows x64 打包和 macOS ARM64 打包。Windows CI 覆盖前端、注入脚本、工作流、类型检查和 Rust 测试。三个任务均成功后才创建或核对 Release。两个平台均须通过 Lite 检查，且 EXE、ZIP、DMG 齐备后才上传三个包和统一的校验信息。下载复核通过后发布。补包时先备份原附件，上传或复核失败则尝试恢复。
+- **macOS ARM64**　发版复用 [macOS ARM64 DMG](https://github.com/sliots/CodexPlusPlusLite/actions/workflows/macos-manual.yml)。工作流在 Ubuntu ARM64 上构建前端，通过 [iDroid](https://github.com/owngoal-dev/xcodebuild-linux-action-arm64) 编译管理器和兼容启动器，回到 Linux 完成 Lite 检查、临时签名和 DMG 打包。也可选择 `codex/lite` 单独手动运行，从 Artifacts 下载 DMG 和校验清单。单独运行不发布 Release，也不更新 Scoop。
   - 维护时，升级 iDroid 需核对工作流中的 Action 提交、Xcode 归档摘要和 `cross_macos` 打包接口。升级 `sherpa-onnx-sys` 后，在 `scripts/installer/macos/prepare-idroid.sh` 更新对应 macOS ARM64 静态库的 SHA-256。
-
-- **发版和补包**　推送 `v*` 标签或手动运行 [Release assets](../.github/workflows/release-assets.yml) 时，先对目标标签运行完整 Windows CI，包括前端、注入脚本、工作流、类型检查和 Rust 测试。通过后创建或核对 Release，构建 EXE 和 ZIP，再执行 Lite 检查。两个包齐备后才上传附件和校验信息，下载复核通过后发布。补包时先备份原附件，若上传或复核失败则尝试恢复。
 - **临时打包**　手动运行 [Windows CI and manual build](../.github/workflows/pr-build.yml) 可测试并生成临时安装包，不发布 Release。此入口可按名称筛选 Rust 测试。
 - **维护**　[发布缓存](../.github/workflows/release-cache.yml)每周预热一次，也可手动运行。[站点部署](../.github/workflows/pages.yml)仅手动触发。
 
@@ -194,13 +195,13 @@ node scripts/release.mjs X.Y.Z --dry-run
 
 ### 发布后核对
 
-- [Release assets](../.github/workflows/release-assets.yml) 校验附件后发布。在 [Latest](https://github.com/sliots/CodexPlusPlusLite/releases/latest) 核对版本、Windows 安装程序、ZIP、`SHA256SUMS.txt` 和 `latest.json`。
+- [Release assets](../.github/workflows/release-assets.yml) 校验附件后发布。在 [Latest](https://github.com/sliots/CodexPlusPlusLite/releases/latest) 核对版本、Windows 安装程序、ZIP、macOS ARM64 DMG、`SHA256SUMS.txt` 和 `latest.json`。
 - 工作流依据正式版的 `latest.json` 更新 [Scoop 清单](../bucket/codexplusplus-lite.json)中的 ZIP 地址和 SHA-256。草稿、预发布和旧版补包不会使清单回退。运行 `git pull --ff-only origin codex/lite` 取回清单提交。
 - 更新本指南的[运行范围](#运行范围)，核对[下载链接](#安装)。本指南和两份 README 始终指向 Latest。
 
 ### 补包
 
-如需补发 Windows 附件，将下面的 `vX.Y.Z` 替换为已存在的 Lite 标签。无需重新打标签。
+如需重新构建并补发两个平台的附件，将下面的 `vX.Y.Z` 替换为已存在的 Lite 标签。无需重新打标签。
 
 ```powershell
 gh workflow run release-assets.yml --repo sliots/CodexPlusPlusLite --ref codex/lite -f tag=vX.Y.Z

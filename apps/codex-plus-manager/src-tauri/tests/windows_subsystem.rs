@@ -360,7 +360,7 @@ fn macos_packager_builds_one_visible_native_gui_with_legacy_update_shim() {
 }
 
 #[test]
-fn github_release_workflow_only_packages_windows_x64() {
+fn github_release_workflow_packages_windows_x64_and_macos_arm64() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let workflow = manifest_dir
         .parent()
@@ -373,8 +373,9 @@ fn github_release_workflow_only_packages_windows_x64() {
     assert!(workflow.contains("windows-installer:"));
     assert!(workflow.contains("-windows-x64-setup.exe"));
     assert!(workflow.contains("-windows-x64.zip"));
-    assert!(!workflow.to_lowercase().contains("macos"));
-    assert!(!workflow.contains(".dmg"));
+    assert!(workflow.contains("uses: ./.github/workflows/macos-manual.yml"));
+    assert!(workflow.contains("name: release-macos-arm64"));
+    assert!(workflow.contains("name: release-windows-x64"));
 }
 
 #[test]
