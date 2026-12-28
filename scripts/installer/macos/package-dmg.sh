@@ -210,11 +210,28 @@ verify_app() {
   fi
 }
 
-prepare_icon
+# Linux 上用同一套应用目录和 Info.plist，只有图标、签名与镜像工具不同。
+if [ "${3:-}" = "--linux" ]; then
+  if [ "$ARCH" != arm64 ] || [ -n "$SIGNING_IDENTITY$NOTARY_PROFILE" ]; then
+    echo "Linux 打包仅支持 ARM64 临时签名" >&2
+    exit 1
+  fi
+  python3 -c 'import sys; from cross_macos.icns import build_icns; build_icns(*sys.argv[1:])' "$ICON_SOURCE" "$ICON_ICNS"
+else
+  prepare_icon
+fi
 create_app "Codex++" "CodexPlusPlus" "$BINARY_DIR/codex-plus-plus" "com.bigpizzav3.codexplusplus" "false"
 # 旧版 1.7.x 更新器要求第二个 manager bundle。它使用独立的小型兼容壳，
 # 启动后立即退出；新版启动主 app 后会把这个壳归档到 legacy-migrations。
 create_app "Codex++ 管理工具" "CodexPlusPlusManager" "$BINARY_DIR/codex-plus-legacy-shim" "com.bigpizzav3.codexplusplus.manager" "true"
+
+# Finder 隐藏兼容壳；旧更新器按精确路径读取它，不能改名或放入子目录。
+printf '%s\n' "Codex++ 管理工具.app" > "$STAGE/.hidden"
+ln -s /Applications "$STAGE/Applications"
+
+if [ "${3:-}" = "--linux" ]; then
+  exec python3 "$ROOT/scripts/installer/macos/linux-dmg.py" "$STAGE" "$DMG"
+fi
 
 sign_app "$STAGE/Codex++.app"
 sign_app "$STAGE/Codex++ 管理工具.app"
@@ -222,11 +239,7 @@ sign_app "$STAGE/Codex++ 管理工具.app"
 verify_app "$STAGE/Codex++.app"
 verify_app "$STAGE/Codex++ 管理工具.app"
 
-# Finder 隐藏兼容壳；旧更新器按精确路径读取它，不能改名或放入子目录。
-printf '%s\n' "Codex++ 管理工具.app" > "$STAGE/.hidden"
 chflags hidden "$STAGE/Codex++ 管理工具.app"
-
-ln -s /Applications "$STAGE/Applications"
 
 DMG_WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/codex-plus-plus-dmg.XXXXXX")"
 DMG_WORK_PATH="$DMG_WORK_DIR/$(basename "$DMG")"

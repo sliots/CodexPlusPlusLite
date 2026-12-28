@@ -33,9 +33,15 @@ test("Lite 发版、Windows CI 与预热仅包含 Windows x64", () => {
 test("macOS ARM64 仅手动打包，检查 Lite 产物后交付 DMG 和校验清单", () => {
   const source = read("macos-manual.yml");
   assert.match(source, /^on:\n  workflow_dispatch:\n\npermissions:\n  contents: read$/m);
-  assert.match(source, /runs-on: macos-/);
-  assert.match(source, /cargo build --locked --release --target aarch64-apple-darwin/);
-  assert.match(source, /check-lite-build\.mjs[\s\S]+package-dmg\.sh[\s\S]+hdiutil verify[\s\S]+shasum -a 256[\s\S]+actions\/upload-artifact/);
+  assert.match(source, /runs-on: ubuntu-24\.04-arm/);
+  assert.match(source, /uses: owngoal-dev\/xcodebuild-linux-action-arm64@[a-f0-9]{40}\n/);
+  assert.match(source, /toolchain-sha256: [a-f0-9]{64}/);
+  assert.match(source, /if: always\(\) && steps\.xcode\.outputs\.cleanup/);
+  assert.match(source, /cargo fetch --locked --target aarch64-apple-darwin/);
+  assert.match(source, /cargo build --locked --release --target aarch64-apple-darwin -p codex-plus-manager --bins/);
+  assert.match(source, /check-lite-build\.mjs[\s\S]+package-dmg\.sh "\$VERSION" arm64 --linux[\s\S]+7z t[\s\S]+sha256sum[\s\S]+actions\/upload-artifact/);
+  assert.match(source, /dist\/macos\/\*\.dmg\s+dist\/macos\/SHA256SUMS\.txt/);
+  assert.doesNotMatch(source, /runs-on: macos-|hdiutil|codesign --|gh workflow run/);
   assert.doesNotMatch(source, /gh release|contents: write|release-assets\.yml/);
 });
 

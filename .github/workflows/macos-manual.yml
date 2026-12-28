@@ -8,11 +8,10 @@ permissions:
 
 jobs:
   dmg:
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
     env:
-      MACOSX_DEPLOYMENT_TARGET: "12.0"
-      BINARY_DIR: target/aarch64-apple-darwin/release
+      BINARY_DIR: target-idroid/aarch64-apple-darwin/release
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,13 +20,10 @@ jobs:
         with:
           node-version: "24"
           package-manager-cache: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
 
       - name: Check version and build frontend
         run: |
-          test "$(uname -m)" = arm64
+          set -euo pipefail
           version="$(node -p "require('./apps/codex-plus-manager/package.json').version")"
           node scripts/release-meta.mjs check "v$version"
           echo "VERSION=$version" >> "$GITHUB_ENV"
@@ -35,25 +31,84 @@ jobs:
           node --test apps/codex-plus-manager/src/lite.test.ts
           npm --prefix apps/codex-plus-manager run vite:build
 
-      - name: Build manager and launcher shim
+      - name: Provision Xcode via iDroid
+        id: xcode
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef
+        with:
+          work-dir: /tmp/idroid-work
+          mount-workspace: "true"
+          enable-network: "true"
+          prepare-swiftpm: "false"
+          toolchain-tag: toolchain-xcode-27.3
+          toolchain-sha256: c04a30720cd197c880d288b67346fccc023b634e8106d0053c4f115c22db745d
+          toolchain-extras-asset: ""
+
+      - name: Install verified Darwin Rust toolchain
+        id: rust
+        env:
+          GUEST_ROOT: ${{ steps.xcode.outputs.root }}
+        run: bash scripts/installer/macos/prepare-idroid.sh
+
+      - name: Cache Darwin dependencies and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            .cargo-idroid/registry/index
+            .cargo-idroid/registry/cache
+            .cargo-idroid/git/db
+            target-idroid
+          key: lite-idroid-arm64-v1-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.github/workflows/macos-manual.yml') }}
+
+      - name: Fetch locked dependencies on Linux
+        env:
+          CARGO_HOME: ${{ github.workspace }}/.cargo-idroid
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target-idroid
         run: |
+          node scripts/prepare-sherpa-cache.mjs
+          cargo fetch --locked --target aarch64-apple-darwin
+
+      - name: Build manager and launcher shim in macOS
+        shell: bash
+        env:
+          GUEST_ROOT: ${{ steps.xcode.outputs.root }}
+          IKERNEL: ${{ steps.xcode.outputs.ikernel }}
+          GUEST_RUNNER: ${{ steps.xcode.outputs.runner }}
+        run: |
+          set -euo pipefail
+          cat > "$GUEST_ROOT/work/build-lite.sh" <<'GUEST'
+          set -euo pipefail
+          cd /work/workspace
+          export PATH="/opt/rust/bin:$PATH" TMPDIR=/tmp
+          export CARGO_HOME="$PWD/.cargo-idroid" CARGO_TARGET_DIR="$PWD/target-idroid"
+          export SHERPA_ONNX_ARCHIVE_DIR=/work/sherpa
+          export MACOSX_DEPLOYMENT_TARGET=12.0 CARGO_INCREMENTAL=0
+          SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          export SDKROOT
+          rustc -vV
           cargo build --locked --release --target aarch64-apple-darwin -p codex-plus-manager --bins
+          GUEST
+          "$GUEST_RUNNER" --root "$GUEST_ROOT" --ikernel "$IKERNEL" \
+            --timeout 3300 -- /bin/bash /work/build-lite.sh
           node scripts/check-lite-build.mjs "$BINARY_DIR"
 
-      - name: Package and verify ad-hoc signed DMG
+      - name: Unmount workspace
+        if: always() && steps.xcode.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.xcode.outputs.cleanup }}
+        run: bash "$CLEANUP"
+
+      - name: Package and verify ad-hoc signed DMG on Linux
+        env:
+          GUEST_RUNNER: ${{ steps.xcode.outputs.runner }}
         run: |
-          bash scripts/installer/macos/package-dmg.sh "$VERSION" arm64
+          set -euo pipefail
+          # 直接复用已固定版本的 Action 中与 scripts/ 同级的 cross_macos。
+          export PYTHONPATH="$(dirname "$(dirname "$GUEST_RUNNER")")"
+          bash scripts/installer/macos/package-dmg.sh "$VERSION" arm64 --linux
           cd dist/macos
-          for app in "stage/Codex++.app" "stage/Codex++ 管理工具.app"; do
-            plist="$app/Contents/Info.plist"
-            plutil -lint "$plist"
-            executable="$(plutil -extract CFBundleExecutable raw "$plist")"
-            test "$(lipo -archs "$app/Contents/MacOS/$executable")" = arm64
-            codesign --verify --deep --strict "$app"
-          done
           dmg="CodexPlusPlus-${VERSION}-macos-arm64.dmg"
-          hdiutil verify "$dmg"
-          shasum -a 256 "$dmg" > SHA256SUMS.txt
+          7z t "$dmg"
+          sha256sum "$dmg" > SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v7
         with:

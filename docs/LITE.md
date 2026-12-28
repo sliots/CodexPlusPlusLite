@@ -170,7 +170,8 @@ node --test apps/codex-plus-manager/src/lite.test.ts
 
 普通分支推送和 PR 不触发 GitHub Actions。正式发版和缓存预热仅面向 **Windows x64**。同步上游时，保持 macOS 打包独立且仅可手动触发。
 
-- **macOS ARM64**　在 [macOS ARM64 DMG](https://github.com/sliots/CodexPlusPlusLite/actions/workflows/macos-manual.yml) 选择 Run workflow，使用 `codex/lite` 分支。完成后从 Artifacts 下载并解压，在解压目录运行 `shasum -a 256 -c SHA256SUMS.txt`。应用使用临时签名，未经 Apple 公证。此流程不发布 Release，也不更新 Scoop。
+- **macOS ARM64**　在 [macOS ARM64 DMG](https://github.com/sliots/CodexPlusPlusLite/actions/workflows/macos-manual.yml) 选择 Run workflow，使用 `codex/lite` 分支。工作流在 Ubuntu ARM64 上构建前端，通过 [iDroid](https://github.com/owngoal-dev/xcodebuild-linux-action-arm64) 在 macOS 环境编译管理器和兼容启动器，回到 Linux 完成 Lite 检查、临时签名和 DMG 打包。完成后从 Artifacts 下载并解压，在解压目录运行 `shasum -a 256 -c SHA256SUMS.txt`。应用未经 Apple 公证。此流程不发布 Release，也不更新 Scoop。
+  - 维护时，升级 iDroid 需核对工作流中的 Action 提交、Xcode 归档摘要和 `cross_macos` 打包接口。升级 `sherpa-onnx-sys` 后，在 `scripts/installer/macos/prepare-idroid.sh` 更新对应 macOS ARM64 静态库的 SHA-256。
 
 - **发版和补包**　推送 `v*` 标签或手动运行 [Release assets](../.github/workflows/release-assets.yml) 时，先对目标标签运行完整 Windows CI，包括前端、注入脚本、工作流、类型检查和 Rust 测试。通过后创建或核对 Release，构建 EXE 和 ZIP，再执行 Lite 检查。两个包齐备后才上传附件和校验信息，下载复核通过后发布。补包时先备份原附件，若上传或复核失败则尝试恢复。
 - **临时打包**　手动运行 [Windows CI and manual build](../.github/workflows/pr-build.yml) 可测试并生成临时安装包，不发布 Release。此入口可按名称筛选 Rust 测试。
