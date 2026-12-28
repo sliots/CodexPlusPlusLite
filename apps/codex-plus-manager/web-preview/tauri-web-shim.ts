@@ -1,3 +1,5 @@
+import { matchesManagementQuery } from "../src/management-model.ts";
+
 type CommandResult = {
   status: string;
   message: string;
@@ -439,6 +441,12 @@ const demoRequestFlow = (limit: number) => {
 };
 
 // Codex 本地会话。
+function demoSessionPage<Row>(rows: Row[], request: { limit?: unknown; offset?: unknown }) {
+  const limit = Math.max(1, Number(request.limit) || 50);
+  const offset = Math.max(0, Number(request.offset) || 0);
+  return { sessions: rows.slice(offset, offset + limit), offset, limit, totalCount: rows.length, hasMore: offset + limit < rows.length };
+}
+
 const demoCodexSessions = () => [
   { id: "c1", title: L("重构网关的路由面板", "Refactor the gateway routing panel"), cwd: "/Users/demo/Projects/codex-plus", modelProvider: "codex_plus_gateway", archived: false, updatedAtMs: Date.now() - 30_000, rolloutPath: "", dbPath: "" },
   { id: "c2", title: L("修复托盘余额显示", "Fix tray balance display"), cwd: "/Users/demo/Projects/codex-plus", modelProvider: "codex_plus_gateway", archived: false, updatedAtMs: Date.now() - 21 * 60_000, rolloutPath: "", dbPath: "" },
@@ -707,6 +715,33 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "fetch_relay_profile_models":
       // 「从上游获取」先列出来勾选：演示上游比列表多几个模型。
       return ok({ models: ["deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4.1-flash", "deepseek-reasoner", "deepseek-chat"] }) as T;
+    case "list_skill_installers": return [] as T;
+    case "inspect_skill_installer": return null as T;
+    case "cloud_sync_request": {
+      if (args.action === "listSkillResources") return { resources: [] } as T;
+      if (args.action !== "load") throw new Error(L("演示模式不连接云端。", "Cloud sync is unavailable in the preview."));
+      return {
+        config: {
+          enabled: false, backend: "webDav", deviceId: "web-preview", deviceName: "Web preview",
+          webdav: { url: "", username: "", password: "", remotePath: "codex-plus/sync-v1.enc.json" },
+          s3: { endpoint: "", region: "auto", bucket: "", prefix: "codex-plus", accessKeyId: "", secretAccessKey: "", forcePathStyle: true },
+          scope: { includeSettings: true, includeGateway: true, includeRelaySidecars: true, includePromptPresets: true, preserveLocalPaths: true },
+          lastPushAtMs: null, lastPullAtMs: null, lastRemoteSha256: null, lastRemoteDevice: null,
+        },
+        hasWebdavPassword: false, hasS3Secret: false,
+      } as T;
+    }
+    case "prompt_presets_request": {
+      if (args.action !== "load") throw new Error(L("演示模式不写入提示词。", "Prompts are read-only in the preview."));
+      return ok({
+        presets: [],
+        agents: [{
+          agent: "codex", label: "Codex", fileName: "AGENTS.md", filePath: "~/.codex/AGENTS.md",
+          fileExists: false, hasManagedBlock: false, activePresetId: null, managedContent: null,
+          userContentPreview: "", fullContent: "",
+        }],
+      }) as T;
+    }
     case "load_settings":
     case "save_settings":
     case "set_active_tool":
@@ -736,14 +771,14 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
     case "load_ccs_providers": return ok({ providers: [] }) as T;
     case "load_local_sessions":
     case "list_local_sessions": {
-      const request = (args.request ?? {}) as { sourceGroupKey?: string; query?: string; archived?: boolean };
+      const request = (args.request ?? {}) as { sourceGroupKey?: string; query?: string; archived?: boolean; offset?: number; limit?: number };
       const sessions = demoCodexSessions().map((row, i) => {
         const source = i < 3 ? "vscode" : "cli";
         return { ...row, source, sourceGroupKey: JSON.stringify(["auto", source, null]) };
-      }).filter(row => request.archived !== true && (!request.query || row.title.includes(request.query)));
+      }).filter(row => request.archived !== true && matchesManagementQuery([row.id, row.title, row.cwd, row.modelProvider], request.query ?? ""));
       const sourceGroups = ["vscode", "cli"].map(source => ({ key: JSON.stringify(["auto", source, null]), kind: "auto", source, label: source, count: sessions.filter(row => row.source === source).length }));
       const filtered = sessions.filter(row => !request.sourceGroupKey || row.sourceGroupKey === request.sourceGroupKey);
-      return ok({ dbPath: "演示模式", dbPaths: [], sessions: filtered, sourceGroups, sourceGroupKey: request.sourceGroupKey ?? null, sourceRulesRevision: "demo", query: request.query ?? "", archived: request.archived, offset: 0, limit: 50, hasMore: false, totalCount: filtered.length }) as T;
+      return ok({ dbPath: "演示模式", dbPaths: [], ...demoSessionPage(filtered, request), sourceGroups, sourceGroupKey: request.sourceGroupKey ?? null, sourceRulesRevision: "demo", query: request.query ?? "", archived: request.archived }) as T;
     }
     case "load_relay_environment":
     case "check_relay_environment": return ok({ clashVergeTun: { enabled: false, configPath: null }, proxyEnvironment: { variables: [] }, codexEnvFile: { exists: false, path: "" } }) as T;

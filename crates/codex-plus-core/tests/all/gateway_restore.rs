@@ -4,7 +4,8 @@
 
 use codex_plus_core::gateway::apply::{
     ApplyContext, ProviderInput, create_provider, disable_binding, enable_binding, reapply_enabled,
-    reapply_if_port_changed, refresh_enabled, restore_all_for_exit, sync_codex_identity,
+    reapply_if_port_changed, refresh_enabled, restore_all_for_exit, restore_for_update,
+    sync_codex_identity,
 };
 use codex_plus_core::gateway::store::{AgentBinding, GatewayStore};
 use codex_plus_core::settings::{BackendSettings, RelayMode, RelayProfile, RelayProtocol};

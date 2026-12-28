@@ -367,7 +367,7 @@ fn parent_rollout_model(
     bail!("找不到父回合的模型身份，拒绝回退到默认供应商")
 }
 
-fn patch_spawn_tools(tools: &mut Value, model: &str, native: bool) {
+fn patch_spawn_tools(tools: &mut Value, guidance: &str, native: bool) {
     let Some(tools) = tools.as_array_mut() else {
         return;
     };
@@ -379,7 +379,7 @@ fn patch_spawn_tools(tools: &mut Value, model: &str, native: bool) {
                 "multi_agent_v1" | "multi_agent_v2" | "multi_agent"
             );
         if tool["type"] == "namespace" {
-            patch_spawn_tools(&mut tool["tools"], model, native);
+            patch_spawn_tools(&mut tool["tools"], guidance, native);
         } else if (native && name == "spawn_agent")
             || matches!(
                 name.as_str(),
@@ -392,9 +392,7 @@ fn patch_spawn_tools(tools: &mut Value, model: &str, native: bool) {
                 .next()
                 .unwrap_or("")
                 .trim_end();
-            tool["description"] = Value::String(format!(
-                "{original}\n{POLICY_MARKER} 原生 spawn_agent 不要传 model；子智能体默认继承父回合完整模型身份 {model}，包括 group/ 聚合组，不要按当前默认模型改写供应商。"
-            ));
+            tool["description"] = Value::String(format!("{original}\n{POLICY_MARKER} {guidance}"));
         }
     }
 }
@@ -570,7 +568,8 @@ fn decide_at(
     }
     // 请求模型优先时只尝试沿用父供应商，不能用登记过的父模型覆盖本次请求。
     let explicit = identity.child
-        && ((gateway.subagent_model_follow_request && gateway.subagent_prefer_parent_provider)
+        && (super::native_models::is_pinned(gateway, agent, requested)
+            || (gateway.subagent_model_follow_request && gateway.subagent_prefer_parent_provider)
             || (!identity.native_spawn && route::has_explicit_model_identity(gateway, binding, requested)));
     let key = identity_key(path, home, sqlite_home, &identity.thread, &identity.turn);
     let pending = (!identity.child || explicit).then(|| begin_record(&key));
@@ -869,10 +868,18 @@ fn record_decision(
         bail!("父回合模型登记在请求期间发生变化");
     }
     maybe_cleanup(&database, now, report);
+    let guidance = (!prefer_parent && route::has_explicit_model_identity(gateway, binding, &model))
+        .then(|| {
+            let instruction = if binding.native_model_defaults.is_empty() {
+                "原生 spawn_agent 不要传 model；"
+            } else {
+                "原生 spawn_agent 默认省略 model，用户明确要求使用已固定的原生模型 ID 时传入该 ID；未指定原生 ID 时"
+            };
+            format!("{instruction}继承父回合完整模型身份 {model}，包括 group/ 聚合组，不要按当前默认模型改写供应商。")
+        });
     Ok(Decision {
-        replacement: (rewrite && requested != model).then(|| model.clone()),
-        guidance: (!prefer_parent && route::has_explicit_model_identity(gateway, binding, &model))
-            .then_some(model),
+        replacement: (rewrite && requested != model).then_some(model),
+        guidance,
     })
 }
 

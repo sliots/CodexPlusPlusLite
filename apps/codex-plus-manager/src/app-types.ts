@@ -1,3 +1,4 @@
+import type { McpSaveOptions } from "./agent-mcp-model";
 // 管理器主界面（App 与各页面）共用的后端载荷与设置类型。
 import type { ManagerPageSummary } from "./extension-manager-pages";
 import type { CodexContextEntries, ContextKind } from "./context-config-text";
@@ -61,7 +62,6 @@ export type BackendSettings = {
   revision?: string;
   sessionSourceRules?: SessionSourceRule[];
   sessionRetentionPolicies?: SessionRetentionPolicy[];
-  importPreviewRevision?: string;
   codexAppPath: string;
   /** 自动接管官方 App（与 Rust `codex_app_auto_takeover` 对应）。 */
   codexAppAutoTakeover: boolean;
@@ -260,7 +260,7 @@ export type RelayProfile = {
   pureApiImageGeneration?: boolean;
   /** Anthropic 上游的认证字段：`x-api-key`（默认）或 `authorization`。 */
   anthropicAuthHeader?: string;
-  /** Anthropic 的 `max_tokens` 兜底值，0/缺省表示用内置 8192；填了则优先于请求值。 */
+  /** Anthropic 的 `max_tokens` 兜底值，同时供聚合模式的直连引用读取默认最大输出。 */
   anthropicMaxTokens?: number;
   /** 注入 Anthropic 提示缓存断点，默认开启。 */
   anthropicPromptCache?: boolean;
@@ -359,6 +359,10 @@ export type BuiltinExtension = {
 };
 
 export type UserScriptInventory = {
+  /** 读取失败时开关未知；之前成功读取的列表仅供查看。 */
+  error?: string;
+  /** 开关和配置已落盘，Codex 资源仍需重试同步。 */
+  sync_error?: string;
   enabled?: boolean;
   skip_next_start?: boolean;
   builtins?: BuiltinExtension[];
@@ -405,6 +409,8 @@ type RequestLogUsage = {
   inputTokens: number;
   outputTokens: number;
   cachedTokens?: number;
+  /** 上游明确上报的零命中与旧记录里补的零值分开显示。 */
+  cachedTokensKnown?: boolean;
   reasoningTokens?: number;
   serviceTier?: string;
 };
@@ -417,6 +423,7 @@ type RequestLogAttemptDetail = {
 };
 
 export type RequestLogEntry = {
+  accountIdentity?: string;
   purpose?: "memoryExtract" | "memoryConsolidation" | "threadTitle" | "memory_extract" | "memory_consolidation" | "title" | null;
   route?: import("./gateway-model").RouteRecordView | null;
   locallyRejected?: boolean;
@@ -453,6 +460,8 @@ export type RequestLogEntry = {
   upstreamStartedAtMs?: number | null;
   /** 运行中按流式增量粗估的输出 token。 */
   estimatedOutputTokens?: number | null;
+  /** 请求进行中的阶段，其他窗口发起的取消也会标记为 cancelling。 */
+  phase?: string | null;
   error?: string | null;
   streamOutcome?: string | null;
   usage?: RequestLogUsage | null;
@@ -601,16 +610,16 @@ type CcsProviderImport = {
   sourceId: string;
   name: string;
   baseUrl: string;
-  apiKey: string;
+  hasKey: boolean;
   protocol: RelayProtocol;
-  configContents: string;
-  authContents: string;
 };
 
 export type CcsProvidersResult = CommandResult<{
   dbPath: string;
   configuredDbPath: string;
   fallbackReason?: string | null;
+  previewRevision: string;
+  skipped: number;
   providers: CcsProviderImport[];
   /** 已经导入过的条目（`sourceId`）；旧版后端没有这一项。 */
   imported?: string[];
@@ -825,7 +834,9 @@ export type AutoTakeoverResult = CommandResult<{
 
 export type Theme = "dark" | "light";
 
-export type AutoSaveOutcome = { status: "saved" } | { status: "invalid" | "failed"; message: string };
+export type AutoSaveOutcome =
+  | { status: "saved"; settings: BackendSettings; observed?: BackendSettings }
+  | { status: "invalid" | "failed"; message: string };
 
 export type Actions = {
   refreshCurrent: () => Promise<void>;
@@ -834,7 +845,7 @@ export type Actions = {
   stopCodex: () => Promise<boolean>;
   repairShortcuts: () => Promise<void>;
   saveSettings: () => Promise<void>;
-  saveSettingsValue: (settings: BackendSettings, silent?: boolean) => Promise<BackendSettings | null>;
+  saveSettingsValue: (settings: BackendSettings, silent?: boolean, expectedRevision?: string) => Promise<BackendSettings | null>;
   autoSaveSettings: (settings: BackendSettings) => Promise<AutoSaveOutcome>;
   /// 乐观写入表单（不落盘）：拖拽排序松手时先让列表立即重排，落位动画才连贯。
   previewSettingsForm: (settings: BackendSettings) => void;
@@ -857,9 +868,8 @@ export type Actions = {
   refreshRelayEnvironment: (silent?: boolean) => Promise<RelayEnvironmentResult | null>;
   removeEnvConflicts: (names: string[]) => Promise<void>;
   refreshCcsProviders: (silent?: boolean) => Promise<CcsProvidersResult | null>;
-  /** `only` 是导入对话框里勾选的条目（`sourceId`）；不传就是全部。 */
-  importCcsProviders: (bindings?: Record<string, string>, only?: string[]) => Promise<void>;
-  importMagpieProviders: (ids: string[]) => Promise<void>;
+  importCcsProviders: (bindings: Record<string, string>, only: string[], previewRevision: string) => Promise<boolean>;
+  importMagpieProviders: (ids: string[]) => Promise<boolean>;
   refreshLiveContextEntries: () => Promise<LiveContextEntriesResult | null>;
   syncLiveContextEntries: (settings: BackendSettings, silent?: boolean) => Promise<LiveContextEntriesResult | null>;
   refreshUserScriptInventory: () => Promise<SettingsResult | null>;
@@ -874,16 +884,16 @@ export type Actions = {
   deleteUserScript: (key: string) => Promise<void>;
   refreshLocalSessions: (silent?: boolean, offset?: number, filter?: LocalSessionFilter) => Promise<LocalSessionsResult | null>;
   listProjectSessions: (cwd: string) => Promise<LocalSession[]>;
-  // 返回是否真正执行（用户取消时为 false），调用方据此决定是否清空选择。
+  // 批量操作部分完成时只返回成功的 ID，未完成的项保留选择。
   deleteLocalSession: (session: LocalSession) => Promise<boolean>;
-  deleteLocalSessions: (sessions: LocalSession[]) => Promise<boolean>;
-  archiveLocalSessions: (sessions: LocalSession[], archived?: boolean) => Promise<boolean>;
+  deleteLocalSessions: (sessions: LocalSession[]) => Promise<boolean | string[]>;
+  archiveLocalSessions: (sessions: LocalSession[], archived?: boolean) => Promise<boolean | string[]>;
   openExternalUrl: (url: string) => Promise<void>;
   applyRelayInjection: () => Promise<boolean>;
   applyPureApiInjection: () => Promise<boolean>;
   clearRelayInjection: () => Promise<boolean>;
   saveRelayFile: (kind: "config" | "auth", contents: string, silent?: boolean) => Promise<void>;
-  applyContextEntry: (settings: BackendSettings, kind: ContextKind, id: string, tomlBody: string | null) => Promise<boolean>;
+  applyContextEntry: (settings: BackendSettings, kind: ContextKind, id: string, tomlBody: string | null, options?: McpSaveOptions) => Promise<boolean>;
   previewMcpServersJson: (json: string) => Promise<McpImportPreviewResult | null>;
   importMcpServersJson: (settings: BackendSettings, json: string) => Promise<BackendSettings | null>;
   extractRelayCommonConfig: (configContents: string) => Promise<ExtractRelayCommonConfigResult | null>;

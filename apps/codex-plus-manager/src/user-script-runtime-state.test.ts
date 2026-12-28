@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
@@ -28,7 +27,7 @@ function declaration(name: string): string {
 const transpile = (source: string) => ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 
 type Script = { key: string; enabled: boolean; status: string; error: string; manifestError: string };
-type Result = { status: string; message: string; settings: { revision: string }; user_scripts: { enabled: boolean; skip_next_start?: boolean; scripts: Script[] } };
+type Result = { status: string; message: string; settings: { revision: string }; user_scripts: { enabled?: boolean; skip_next_start?: boolean; scripts: Script[]; error?: string } };
 
 const script = (key: string, status: string, error = ""): Script => ({ key, enabled: status !== "disabled", status, error, manifestError: "" });
 const result = (scripts: Script[], extra: Partial<Result["user_scripts"]> = {}): Result => ({
@@ -40,7 +39,7 @@ function harness(actionNames: string[] = [], health?: { app: string; debugger: s
   const state: { settings: Result | null } = { settings: null };
   const responses = new Map<string, unknown>();
   const requests: string[] = [];
-  const notices: string[] = [];
+  const notices: Result[] = [];
   const context = vm.createContext({
     overview: health ? { runtime_health: { codex_app: { status: health.app }, debugger: { status: health.debugger } } } : null,
     useCallback: (callback: unknown) => callback,
@@ -57,11 +56,13 @@ function harness(actionNames: string[] = [], health?: { app: string; debugger: s
     },
     t: (value: string) => value,
     isSuccessStatus: (status: string) => status === "ok",
-    showResultNotice: (_title: string, value: Result) => notices.push(value.status),
+    showResultNotice: (_title: string, value: Result) => notices.push(value),
   });
   vm.runInContext(transpile([
     declaration("setSettings"),
     declaration("codexStopped"),
+    declaration("extensionChangeSaved"),
+    declaration("reportInventoryError"),
     ...actionNames.map(declaration),
     `Object.assign(globalThis, { ${["setSettings", ...actionNames].join(", ")} });`,
   ].join("\n")), context);
@@ -83,7 +84,7 @@ test("Codex 已停止且调试端点断开时，启停和配置只保存到本�
   assert.equal(await h.actions.setExtensionConfig("user:a", { color: "red" }), true);
   h.responses.set("set_user_script_enabled", { ...saved, status: "failed" });
   await h.actions.setUserScriptEnabled("user:a", true);
-  assert.deepEqual(h.notices, ["ok", "ok", "ok", "failed"]);
+  assert.deepEqual(h.notices.map(value => value.status), ["ok", "ok", "ok", "failed"]);
   assert.deepEqual(h.requests, ["set_user_script_enabled", "set_user_scripts_enabled", "set_extension_config", "set_user_script_enabled"]);
 });
 
@@ -97,7 +98,7 @@ test("运行中、调试端点可用或状态未知时照常重载，不掩盖�
     h.responses.set("refresh_user_script_inventory", failed);
     await h.actions.setUserScriptEnabled("user:a", true);
     assert.deepEqual(h.requests, ["set_user_script_enabled", "reload_user_scripts", "refresh_user_script_inventory"]);
-    assert.deepEqual(h.notices, ["failed"]);
+    assert.deepEqual(h.notices.map(value => value.status), ["failed"]);
     assert.deepEqual(statuses(h.state.settings), { "user:a": "failed" });
   }
 });
@@ -141,6 +142,16 @@ test("切「下次启动跳过拓展」、保存拓展配置且原地生效：�
   assert.deepEqual(statuses(h.state.settings), { "user:a": "loaded", "user:b": "loaded", "user:off": "disabled" });
 });
 
+test("拓展配置保存后资源同步失败时仍热更新页面并保留重试提示", async () => {
+  const h = harness(["setExtensionConfig"]);
+  const saved = { ...result([script("user:a", "not_loaded")]), status: "warning", message: "资源同步未完成" };
+  h.responses.set("set_extension_config", { ...saved, user_scripts: { ...saved.user_scripts, sync_error: "同步失败" } });
+  h.responses.set("update_extension_config_live", "applied");
+  assert.equal(await h.actions.setExtensionConfig("user:a", { color: "green" }, { silent: true }), true);
+  assert.deepEqual(h.requests, ["set_extension_config", "update_extension_config_live"]);
+  assert.equal(h.notices.at(-1)?.status, "warning");
+});
+
 test("带运行状态的刷新与热重载整份替换，不被合并挡住", async () => {
   const h = harness(["refreshUserScriptInventory", "reloadUserScripts"]);
   h.state.settings = result([script("user:a", "loaded"), script("user:b", "failed", "TypeError: boom")]);
@@ -177,4 +188,44 @@ test("外部变更通知只更新拓展清单，晚到的旧刷新不能覆盖�
   finish(result([script("user:a", "loaded")]));
   await old;
   assert.equal(h.state.settings, saved);
+});
+
+test("读取失败保留上次有效清单，标明未知并允许下一次刷新恢复", async () => {
+  const h = harness(["refreshUserScriptInventory", "reloadUserScripts"]);
+  const saved = result([script("user:a", "loaded")], { skip_next_start: true });
+  h.state.settings = saved;
+  const invalid = result([], { error: "模拟损坏" });
+  h.responses.set("refresh_user_script_inventory", invalid);
+  await h.actions.refreshUserScriptInventory();
+  assert.equal(h.state.settings.user_scripts.scripts, saved.user_scripts.scripts);
+  assert.equal(h.state.settings.user_scripts.enabled, undefined);
+  assert.equal(h.state.settings.user_scripts.skip_next_start, undefined);
+  assert.equal(h.state.settings.user_scripts.error, "模拟损坏");
+  assert.equal(h.notices.at(-1)?.status, "failed");
+  assert.equal(h.notices.at(-1)?.message, "模拟损坏");
+  h.responses.set("reload_user_scripts", invalid);
+  assert.equal(await h.actions.reloadUserScripts(), "failed");
+  assert.equal(h.state.settings.user_scripts.scripts, saved.user_scripts.scripts);
+  h.responses.set("refresh_user_script_inventory", saved);
+  await h.actions.refreshUserScriptInventory(true);
+  assert.equal(h.state.settings.user_scripts, saved.user_scripts);
+});
+
+test("热重载中切换下次启动跳过，旧回执不能覆盖刚保存的开关", async () => {
+  const h = harness(["setUserScriptsSkipNextStart", "reloadUserScripts"]);
+  const earlier = result([script("user:a", "loaded")], { skip_next_start: false });
+  h.state.settings = earlier;
+  let finish!: (value: Result) => void;
+  h.responses.set("reload_user_scripts", new Promise<Result>((resolve) => { finish = resolve; }));
+  const pending = h.actions.reloadUserScripts();
+  h.responses.set("set_user_scripts_skip_next_start", result([script("user:a", "not_loaded")], { skip_next_start: true }));
+  await h.actions.setUserScriptsSkipNextStart(true);
+  finish(earlier);
+  await pending;
+  assert.equal(h.state.settings.user_scripts.skip_next_start, true);
+  assert.equal(h.state.settings.user_scripts.scripts[0].status, "loaded");
+});
+
+test("Lite 只管理本地拓展，不接受网页安装队列", () => {
+  assert.doesNotMatch(text, /pendingExtensionBusyRef|pendingExtensionPrepared|extension_install_link|extension_community_request/);
 });

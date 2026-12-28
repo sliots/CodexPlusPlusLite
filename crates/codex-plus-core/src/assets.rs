@@ -9,8 +9,11 @@ const NATIVE_FAST_UNLOCK_SCRIPT: &str = concat!(
     "\n",
     include_str!("../../../assets/inject/native-fast-rspack.js"),
 );
-const NATIVE_PREDICTIONS_SCRIPT: &str =
-    include_str!("../../../assets/inject/native-predictions.js");
+const NATIVE_PREDICTIONS_SCRIPT: &str = concat!(
+    include_str!("../../../assets/inject/native-predictions.js"),
+    "\n",
+    include_str!("../../../assets/inject/native-predictions-rspack.js"),
+);
 pub(crate) const NATIVE_THREAD_GOAL_SCRIPT: &str =
     include_str!("../../../assets/inject/native-thread-goal.js");
 const FLOATING_PANEL_SCRIPT: &str = concat!(
@@ -166,6 +169,8 @@ pub fn injection_script_with_settings(helper_port: u16, settings: &BackendSettin
     } else {
         "window.__codexPlusFloatingPanel?.destroy?.();".to_owned()
     };
+    let local_api =
+        crate::native_fast::local_api_modes(&crate::codex_home::default_codex_home_dir());
     format!(
         "window.__CODEX_SESSION_DELETE_HELPER__ = {};\nwindow.__CODEX_PLUS_VERSION__ = {};\nwindow.__CODEX_PLUS_BUILD__ = {};\nwindow.__CODEX_PLUS_PASTE_FIX__ = {};\nwindow.__CODEX_PLUS_FORCE_CHINESE_LOCALE__ = {};\nwindow.__CODEX_PLUS_STATSIG_OVERRIDES__ = {};\nwindow.__CODEX_PLUS_HIDE_OFFICIAL_USAGE_ALERT__ = {};\n{}\n{}",
         serde_json::to_string(&helper_url).expect("helper URL should serialize"),
@@ -184,9 +189,11 @@ pub fn injection_script_with_settings(helper_port: u16, settings: &BackendSettin
             format!(
                 "{}\nwindow.__codexPlusNativeFastUnlock.runtime.update({});\n{}\nwindow.__codexPlusNativePredictions.runtime.update({});",
                 native_fast_unlock_script(),
-                json!(crate::native_fast::runtime_settings(settings)),
+                json!(crate::native_fast::runtime_settings(settings, &local_api)),
                 native_predictions_script(),
-                json!(crate::native_predictions::runtime_settings(settings)),
+                json!(crate::native_predictions::runtime_settings(
+                    settings, &local_api
+                )),
             ),
             format!(
                 "{}\nwindow.__codexStepwisePanel?.destroy?.();\n{}",

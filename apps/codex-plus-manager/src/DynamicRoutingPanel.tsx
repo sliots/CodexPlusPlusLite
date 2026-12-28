@@ -277,11 +277,8 @@ function ModelTargetPicker({
   size?: "sm" | "md";
 }) {
   const knownSet = useMemo(() => new Set(availableModels.map((item) => item.value)), [availableModels]);
-  const [customMode, setCustomMode] = useState(() => Boolean(value) && !knownSet.has(value));
-
-  useEffect(() => {
-    if (value && !knownSet.has(value)) setCustomMode(true);
-  }, [value, knownSet]);
+  const [customInput, setCustomInput] = useState(false);
+  const customMode = customInput || (Boolean(value) && !knownSet.has(value));
 
   const options = useMemo<AppSelectOption<string>[]>(() => {
     const list: AppSelectOption<string>[] = availableModels.map((item) => ({
@@ -320,9 +317,9 @@ function ModelTargetPicker({
         menuWidth={300}
         onChange={(picked) => {
           if (picked === CUSTOM_MODEL_SENTINEL) {
-            setCustomMode(true);
+            setCustomInput(true);
           } else {
-            setCustomMode(false);
+            setCustomInput(false);
             onChange(picked);
           }
         }}
@@ -685,7 +682,7 @@ export function DynamicRoutingPanel({ availableModels, notify, onSaved }: Dynami
   }, [load]);
 
   const persist = useCallback(
-    async (next: DynamicRoutingSettings, key: string, successTitle?: string) => {
+    async (next: DynamicRoutingSettings, key: string, successTitle?: string, submittedIntent?: IntentRouterConfig) => {
       setBusy(key);
       try {
         const response = await invoke<LoadResponse>("dynamic_route_request", {
@@ -694,7 +691,10 @@ export function DynamicRoutingPanel({ availableModels, notify, onSaved }: Dynami
         });
         const saved = normalizeLoadedSettings(response?.dynamicRouting ?? next);
         setSettings(saved);
-        setIntentDraft(saved.intent);
+        // 规则和主开关只提交已保存的意图配置。意图提交期间的后续编辑也应保留。
+        if (submittedIntent) {
+          setIntentDraft((current) => current === submittedIntent ? saved.intent : current);
+        }
         onSaved?.();
         if (successTitle) await notify?.(successTitle, t("动态路由配置已保存"), "ok");
         return true;
@@ -789,7 +789,7 @@ export function DynamicRoutingPanel({ availableModels, notify, onSaved }: Dynami
       ),
     };
     setIntentDraft(nextIntent);
-    void persist({ ...settings, intent: nextIntent }, "intent-toggle");
+    void persist({ ...settings, intent: nextIntent }, "intent-toggle", undefined, nextIntent);
   };
 
   const saveIntentConfig = () => {
@@ -812,7 +812,7 @@ export function DynamicRoutingPanel({ availableModels, notify, onSaved }: Dynami
         }))
         .filter((entry) => entry.intent || entry.description || entry.targetModel),
     };
-    void persist({ ...settings, intent: cleaned }, "intent-save", t("已保存意图分类配置"));
+    void persist({ ...settings, intent: cleaned }, "intent-save", t("已保存意图分类配置"), intentDraft);
   };
 
   const addIntentRoute = () => {

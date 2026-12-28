@@ -6,6 +6,7 @@ mod cloud_sync_commands;
 pub mod commands;
 mod codex_wsl_sync_commands;
 mod dynamic_route_commands;
+mod extension_panel;
 mod fingerprint_commands;
 mod gateway_commands;
 mod gateway_extras_commands;
@@ -126,8 +127,8 @@ fn extension_debug_ports(state_dir: &std::path::Path) -> Vec<u16> {
 }
 
 /// 卸载清理：把走网关的 Agent 恢复成直连（见 [`gateway_commands::restore_for_uninstall`]）。
-pub fn restore_gateway_for_uninstall() {
-    gateway_commands::restore_for_uninstall();
+pub fn restore_gateway_for_uninstall() -> anyhow::Result<()> {
+    gateway_commands::restore_for_uninstall()
 }
 
 pub fn run() {
@@ -172,6 +173,11 @@ pub fn run() {
     let start_codex_at_login = autostart && codex_plus_core::watcher::watcher_start_codex();
     let start_codex_on_open = !autostart && codex_plus_core::watcher::watcher_start_codex_on_open();
     let app_result = tauri::Builder::default()
+        .manage(extension_panel::PanelDocuments::default())
+        .register_uri_scheme_protocol("cpp-panel", |context, request| {
+            context.app_handle().state::<extension_panel::PanelDocuments>()
+                .serve(context.webview_label(), &request)
+        })
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             lightweight::install_ready_listener(app.handle());
@@ -186,7 +192,10 @@ pub fn run() {
             // Codex 钩子的分发条目里写的是程序绝对路径：程序换了位置（更新、换安装目录）后
             // 旧条目会指向不存在的路径，启动时按当前程序与拓展同步一次。没有拓展钩子时只读不写。
             tauri::async_runtime::spawn_blocking(|| {
-                codex_plus_core::extension_hooks::sync_default(&commands::default_user_script_manager());
+                let report = codex_plus_core::extension_hooks::sync_default(&commands::default_user_script_manager());
+                if report["error"].is_string() {
+                    codex_plus_core::user_scripts::notify_user_scripts_changed();
+                }
             });
             codex_plus_core::settings::set_external_settings_change_listener(
                 || {
@@ -301,6 +310,7 @@ pub fn run() {
             gateway_commands::save_gateway_port,
             gateway_commands::save_gateway_subagent_model_policy,
             gateway_commands::save_gateway_context_preset,
+            gateway_commands::save_gateway_native_model_default,
             gateway_commands::save_gateway_subscription_reset_priority,
             gateway_commands::reset_gateway_key_health,
             gateway_commands::reset_all_gateway_key_health,
@@ -313,6 +323,7 @@ pub fn run() {
             gateway_commands::set_codex_login_identity,
             gateway_commands::add_gateway_provider_key,
             gateway_commands::remove_gateway_provider_account,
+            gateway_commands::save_gateway_credentials,
             gateway_commands::set_gateway_provider_rotation,
             gateway_commands::set_gateway_credential_settings,
             gateway_commands::set_gateway_credential_order,
@@ -429,6 +440,7 @@ pub fn run() {
             commands::set_extension_config,
             commands::update_extension_config_live,
             commands::extension_manager_page,
+            extension_panel::discard_extension_panel,
             commands::extension_manager_asset,
             commands::extension_manager_preview,
             commands::extension_manager_readme,

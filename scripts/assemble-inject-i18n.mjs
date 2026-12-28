@@ -15,6 +15,7 @@
 import { createRequire } from "node:module";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { collectInjectReferences } from "../tools/i18n-scan.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const managerDir = path.join(root, "apps/codex-plus-manager");
@@ -40,44 +41,6 @@ function loadManagerEnPack(source) {
   return mod.exports;
 }
 
-const zhRe = /[\u4e00-\u9fff]/;
-
-function collectReferencedZhTexts(source, fileName, out) {
-  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const addText = (raw) => {
-    const trimmed = String(raw || "").trim();
-    if (!trimmed || !zhRe.test(trimmed)) return;
-    out.add(trimmed);
-    if (/<[a-zA-Z][^>]*>/.test(trimmed)) {
-      for (const match of trimmed.matchAll(/\b(?:placeholder|title|aria-label|alt)="([^"]+)"/g)) {
-        const attrVal = match[1].trim();
-        if (attrVal && zhRe.test(attrVal)) out.add(attrVal);
-      }
-      const stripped = trimmed
-        .replace(/<script[\s\S]*?<\/script>/gi, "")
-        .replace(/<style[\s\S]*?<\/style>/gi, "");
-      for (const seg of stripped.split(/<[^>]+>/)) {
-        const clean = seg.replace(/\s+/g, " ").trim();
-        if (clean && zhRe.test(clean)) out.add(clean);
-      }
-    }
-  };
-  const visit = (node) => {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-      addText(node.text);
-    } else if (ts.isTemplateExpression(node)) {
-      let full = node.head.text;
-      let idx = 0;
-      for (const span of node.templateSpans) {
-        full += `{${idx++}}${span.literal.text}`;
-      }
-      addText(full);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-}
-
 const managerPack = loadManagerEnPack(await readFile(managerDictPath, "utf8"));
 const injectPack = JSON.parse(await readFile(injectDictPath, "utf8"));
 // enhancement-settings.json 是设置项长说明的唯一真源（自带 descriptionEn，由 /settings/catalog 下发），
@@ -89,18 +52,7 @@ const catalogForbiddenDescriptions = new Set(
     .filter(Boolean),
 );
 
-const manifest = JSON.parse(await readFile(path.join(fragmentDir, "manifest.json"), "utf8"));
-const fragmentFiles = manifest.fragments
-  .map(({ name }) => name)
-  .filter((name) => !name.startsWith("01-i18n-"))
-  .sort();
-
-const referenced = new Set();
-for (const fileName of fragmentFiles) {
-  const src = await readFile(path.join(fragmentDir, fileName), "utf8");
-  collectReferencedZhTexts(src, fileName, referenced);
-}
-
+const referenced = collectInjectReferences(fragmentDir);
 const mergedPlain = {};
 const managerPlainSources = [
   managerPack.EN_PLAIN || {},

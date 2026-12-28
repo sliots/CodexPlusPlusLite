@@ -50,6 +50,7 @@ function harness() {
         },
       };
       if (name === "./gateway-model") return { glanceAgents };
+      if (name === "./provider-balances") return { syncProviderBalancePool: () => {} };
       if (name === "./window-visibility") return {
         isWindowVisible: () => document.visibilityState === "visible",
         subscribeWindowVisibility: (listener: (visible: boolean) => void) => {

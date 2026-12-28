@@ -210,12 +210,16 @@ jobs:
             Pop-Location
           }
 
-      - name: Upload Windows installer
-        # Release（含草稿）已由 prepare 建好，这里只按 tag 上传。
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$RELEASE_TAG" dist/windows/*.exe dist/windows/*.zip --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Stage Windows installer and ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-windows-x64
+          path: |
+            dist/windows/*-windows-x64-setup.exe
+            dist/windows/*-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
 
   latest-json:
     name: Upload checksums, latest.json and publish
@@ -224,81 +228,32 @@ jobs:
       - prepare
       - windows-installer
     steps:
-      - name: Upload SHA256SUMS.txt
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ env.RELEASE_TAG }}
-          REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # 从 Release 下载本次发布的两个 Windows 附件。
-          base="CodexPlusPlus-${TAG#v}"
-          patterns=(--pattern "$base-windows-x64-setup.exe" --pattern "$base-windows-x64.zip")
-          gh release download "$TAG" --repo "$REPO" "${patterns[@]}" --dir assets --clobber
-          (cd assets && sha256sum CodexPlusPlus-* | sort -k2 > ../SHA256SUMS.txt)
-          cat SHA256SUMS.txt
-          gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$REPO"
+      # 手动补包旧标签时，沿用本轮工作流版本的上传与回滚逻辑。
+      - name: Checkout release tools
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
 
-      - name: Generate latest.json
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ env.RELEASE_TAG }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh release view "$TAG" --repo "$REPO" --json assets,body,tagName,url > release.json
-          node <<'NODE'
-          const fs = require("fs");
-          const release = JSON.parse(fs.readFileSync("release.json", "utf8"));
-          const repo = process.env.REPO;
-          const tag = release.tagName || process.env.TAG;
-          const version = tag.replace(/^v/i, "");
-          const required = [
-            "CodexPlusPlus-" + version + "-windows-x64-setup.exe",
-            "CodexPlusPlus-" + version + "-windows-x64.zip"
-          ];
-          for (const name of required) {
-            if (!(release.assets || []).some((asset) => asset.name === name && asset.size > 0)) {
-              throw new Error("发布附件缺失或为空：" + name);
-            }
-          }
-          const baseUrl = `https://github.com/${repo}/releases/download/${tag}`;
-          // 从本轮刚生成的 SHA256SUMS.txt 读取权威摘要写入 latest.json，客户端无需多发一次请求即可校验安装包（#3567）。
-          const checksums = new Map();
-          if (fs.existsSync("SHA256SUMS.txt")) {
-            for (const line of fs.readFileSync("SHA256SUMS.txt", "utf8").split(/\r?\n/)) {
-              const match = line.trim().match(/^([0-9a-fA-F]{64})\s+\*?(.+)$/);
-              if (match) checksums.set(match[2].trim(), match[1].toLowerCase());
-            }
-          }
-          const assets = [...required, "SHA256SUMS.txt"]
-            .filter((name) => release.assets.some((asset) => asset.name === name))
-            .map((name) => ({
-              name,
-              url: `${baseUrl}/${encodeURIComponent(name)}`,
-              ...(checksums.has(name) ? { sha256: checksums.get(name) } : {}),
-            }));
-          const payload = {
-            version: `v${version}`,
-            prerelease: version.includes("-"),
-            // 草稿的 release.url 是临时 untagged 地址，静态元数据必须使用正式 tag 链接。
-            url: `https://github.com/${repo}/releases/tag/${tag}`,
-            body: release.body || "",
-            assets
-          };
-          fs.writeFileSync("latest.json", `${JSON.stringify(payload, null, 2)}\n`);
-          NODE
-          cat latest.json
+      - name: Collect Windows x64 builds
+        uses: actions/download-artifact@v8
+        with:
+          name: release-windows-x64
+          path: staged
 
-      - name: Upload latest.json
+      - name: Upload and verify Windows builds and metadata
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ env.RELEASE_TAG }}
-          REPO: ${{ github.repository }}
-        shell: bash
-        run: gh release upload "$TAG" latest.json --clobber --repo "$REPO"
+        run: node scripts/release-assets.mjs
+
+      - name: Save original assets if replacement failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-backup
+          path: ${{ runner.temp }}/release-assets/original
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Publish Release
         id: publish
@@ -357,7 +312,7 @@ jobs:
         run: |
           set -euo pipefail
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          node scripts/update-scoop.mjs ../latest.json "$latest"
+          node scripts/update-scoop.mjs "$RUNNER_TEMP/release-assets/next/latest.json" "$latest"
           file=bucket/codexplusplus-lite.json
           if git diff --quiet -- "$file"; then exit 0; fi
           git config user.name 'github-actions[bot]'

@@ -5,9 +5,9 @@ import {
 } from "lucide-react";
 import { AgentGlyph, useGatewayPayload, useTodayUsage } from "./hub-shared";
 import { TodayStats } from "./TodayStats";
-import { providerEnabled } from "./gateway-model";
-import { t, tf } from "@/i18n";
-import { CxSection, CxStatusIcon } from "./cx-layout";
+import { providerEnabled, type UsageRange } from "./gateway-model";
+import { intlLocale, t, tf } from "@/i18n";
+import { CxBanner, CxSection, CxStatusIcon } from "./cx-layout";
 import type { Actions, AutoTakeoverResult, ToolEntry } from "./app-types";
 import { autoTakeoverView, enhancementPlatform, StatusBadge, ToggleVisual } from "./app-shared";
 import { type Route, type ToolId } from "./routes";
@@ -32,7 +32,7 @@ export function HomeScreen({
   codexRunning: boolean;
   launchPending: boolean;
   onLaunchCodex: () => void;
-  onNavigate: (route: Route) => void;
+  onNavigate: (route: Route, usageRange?: UsageRange) => void;
   onOpenAgent: (agent: ToolId, destination?: Route) => void;
   autoTakeover: AutoTakeoverResult | null;
   /** 设置还没读到时为 null，开关先禁用。 */
@@ -185,14 +185,25 @@ export function HomeScreen({
 
       <CxSection
         aside={(
-          <button className="home-service-link" onClick={() => onNavigate("gatewayUsage")} type="button">
-            {t("用量明细")}
-            <ChevronRight aria-hidden="true" />
-          </button>
+          <span className="home-section-aside">
+            {usage.updatedAt !== null ? <span>{t("更新时间")} {new Date(usage.updatedAt).toLocaleTimeString(intlLocale())}</span> : null}
+            <button className="home-service-link" onClick={() => onNavigate("gatewayUsage", "today")} type="button">
+              {t("用量明细")}
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </span>
         )}
         title={t("今日")}
       >
-        <TodayStats usage={usage} />
+        {usage.error ? (
+          <CxBanner tone="warn" title={usage.summary ? t("刷新失败，当前显示上次读取的用量。") : t("读取失败")}
+            detail={usage.error === t("读取失败") ? undefined : t(usage.error)}>
+            <button className="home-refresh-btn" disabled={usage.loading} onClick={() => void usage.retry()} type="button">
+              {usage.loading ? t("刷新中…") : t("重试")}
+            </button>
+          </CxBanner>
+        ) : null}
+        {usage.summary || !usage.error ? <TodayStats usage={usage.summary} /> : null}
       </CxSection>
     </div>
   );

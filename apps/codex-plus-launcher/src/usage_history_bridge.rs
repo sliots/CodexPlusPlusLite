@@ -32,7 +32,9 @@ fn utc_iso(secs: u64) -> String {
 async fn settled(ctx: &BridgeContext, query: Value) -> Result<Value> {
     tokio::time::timeout(Duration::from_secs(25), async {
         loop {
-            let result = handle_bridge_request(ctx.clone(), "/usage/history", query.clone()).await;
+            // 与启动器分发路由时一样，将完整桥接请求放到堆上，避免超时轮询嵌套大状态机。
+            let result =
+                Box::pin(handle_bridge_request(ctx.clone(), "/usage/history", query.clone())).await;
             assert_ne!(result["enabled"], false, "用量历史未获授权");
             if result["scan"]["processing"] == false && result["complete"] == true {
                 return result;

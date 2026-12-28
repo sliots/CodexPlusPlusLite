@@ -46,7 +46,7 @@ export function HubOverview({
   onNavigate: (target: "gateway" | "gatewayProviders" | "requestLog") => void;
 }) {
   const { payload, error } = useGatewayState(LIVE_REFRESH_MS);
-  const usage = useTodayUsage();
+  const { summary: usage } = useTodayUsage();
   const callsByProvider = useMemo(
     () => (usage ? new Map(usage.byProvider.map((group) => [group.key, group.calls])) : null),
     [usage],

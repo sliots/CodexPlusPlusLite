@@ -293,15 +293,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
-  padding-right: 16px;
   border-radius: var(--cx-radius);
   background: hsl(var(--card));
 }
 
 :root .shell .cx-cache-summary .cx-stats {
   flex: 1 1 auto;
-  background: transparent;
+}
+
+:root .shell .cx-cache-summary > button {
+  margin: 12px 14px 12px auto;
 }
 
 :root .shell .cx-cache-app {

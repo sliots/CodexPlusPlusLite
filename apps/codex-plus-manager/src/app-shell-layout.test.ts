@@ -39,7 +39,7 @@ test("本地服务在主侧栏只占一个入口，页内三个页签（总览�
   assert.match(sidebar, /\{ key: "localService", route: "hub", label: t\("本地服务"\), icon: Waypoints, match: \["gatewaySettings", \.\.\.localServiceRoutes\] \}/);
   assert.match(text, /export const localServiceRoutes: Route\[\] = \["hub", "gateway", "gatewayRouting"\];/);
   assert.match(text, /export const isLocalServiceRoute = \(route: Route\) => route === "gatewaySettings" \|\| localServiceRoutes\.includes\(route\);/);
-  assert.match(functionSource("App"), /isLocalServiceRoute\(route\) \? <LocalServiceTabs onChange=\{\(next\) => void navigate\(next\)\} value=\{route\} \/> : null/);
+  assert.match(functionSource("App"), /isLocalServiceRoute\(route\) \? <LocalServiceTabs onChange=\{navigateFromTab\} value=\{route\} \/> : null/);
   // 旧深链跳到 gatewayProviders 时直接导向对应 Agent 的供应商页，不再进独立共享供应商页。
   assert.match(functionSource("App"), /if \(target === "gatewayProviders"\) \{/);
   assert.doesNotMatch(functionSource("settingsNavEntries"), /group: "service"/);
@@ -298,7 +298,7 @@ test("「Codex 连接」页顶部是连接方式（经网关 / 直连）：没�
   assert.match(readSource("./codex-unified-providers.ts"), /return item\.profile !== null \|\| item\.poolEntry\?\.account === "chatgpt";/);
   assert.match(readSource("./codex-unified-providers.ts"), /if \(isPureOfficial && hasChatgptAccount && options\?\.activeOfficialExternalId !== profile\.id\)/);
   assert.match(readSource("./CodexConnectionMode.tsx"), /from "\.\/codex-unified-providers";/);
-  assert.match(app, /invoke<NativeAuthResult>\("set_codex_login_identity", \{ kind: "account", accountRef \}\)/);
+  assert.match(app, /invoke<NativeAuthResult>\("set_codex_login_identity", \{ kind: "account", accountRef, accountRevision \}\)/);
   assert.doesNotMatch(unifiedList, /在「本地服务」里管理/);
   assert.match(app, /if \(result\.status === "ok"\) await switchAfterDisconnect\(\);/);
   // 直连供应商默认就在共享供应商里（引用），不再有「加入共享供应商」的提醒和「不再提示」。
@@ -432,7 +432,7 @@ test("首页保留状态和常用入口，不加载推荐内容", () => {
   assert.doesNotMatch(app, /refreshAds|setSponsorAds|featuredAds/);
   assert.doesNotMatch(text.slice(text.indexOf("const settingsModeRoutes"), text.indexOf("const customizeRoutes")), /"recommendations"/);
   const home = functionSource("HomeScreen");
-  const order = ['title={t("状态")}', 'title={t("今日")}', '<TodayStats usage={usage} />'].map((needle) => home.indexOf(needle));
+  const order = ['title={t("状态")}', 'title={t("今日")}', '<TodayStats usage={usage.summary} />'].map((needle) => home.indexOf(needle));
   assert.ok(order.every((index, position) => index > 0 && (position === 0 || index > order[position - 1])), String(order));
   assert.match(home, /className="home-agent-grid"/);
   assert.match(home, /const gatewayInUse = connected\.size > 0;/);
@@ -582,7 +582,7 @@ test("「关于」并进「设置」：侧栏底部只留齿轮，设置模式�
   // 日志与诊断在分类显示时才读；切分类不再整页重读。
   assert.match(app, /const settingsLogsShown = route === "settings" && settingsSections\.includes\("app-settings-logs"\);/);
   assert.match(app, /if \(next !== route\) void navigate\(next\);/);
-  assert.match(app, /if \(settingsFocus\) setSettingsSections\(settingsSectionsFor\(settingsFocus\)\);/);
+  assert.match(app, /if \(typeof settingsFocus === "string"\) setSettingsSections\(settingsSectionsFor\(settingsFocus\)\);/);
   const entries = appDeclarationSource("settingsNavEntries");
   for (const id of ["app-settings-general", "app-settings-config", "app-settings-logs", "app-settings-diagnostics", "app-settings-about"]) {
     assert.ok(entries.includes(`"${id}"`), `${id} 要归到某个设置分类`);
@@ -810,7 +810,7 @@ test("Codex 页的登录卡叫「Codex 登录身份」：和各供应商绑定�
   assert.match(auth, /title=\{t\("解锁更多入口"\)\}/);
   assert.match(auth, /Boolean\(state\.localLoginBlockedReason\) && !unlocked/);
   assert.match(auth, /save\(unlocked \? "none" : "local"\)/);
-  assert.match(auth, /invoke<NativeAuthResult>\("set_codex_login_identity", loginIdentityArgs\(target\)\)/);
+  assert.match(auth, /invoke<NativeAuthResult>\("set_codex_login_identity", loginIdentityArgs\(target, state\.accounts\)\)/);
   assert.match(auth, /unlocked && form && onSave \? <LocalAccountProfile/);
   assert.doesNotMatch(readSource("./RelayScreen.tsx"), /ChatgptCompatRows/);
   assert.match(readSource("../src-tauri/src/lib.rs"), /gateway_commands::set_codex_login_identity,/);

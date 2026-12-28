@@ -15,10 +15,10 @@ Lite 是 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的精简�
 
 插件和 Skills 仍可单独更新。Lite 只加载 Codex 的活动绑定，保留其他客户端已有的配置与路由组。历史用量按 Codex 过滤，跳过无法区分客户端的小时汇总。
 
-### v2.9.20 功能入口
+### v2.9.22 功能入口
 
 - **首页与本地服务**　首页显示 Codex 状态和今日用量。「本地服务」包含「总览」「服务与接入」「路由」三个页签。请求日志在「用量」中。
-- **原生输入预测（实验）**　在管理器「设置 → Codex → 高级」或 Codex 内「Codex++ 设置 → 输入与发送」打开，同一开关默认关闭。改动后重启 Codex。使用 API Key 或自定义供应商的本机会话每轮结束会多发一次请求，消耗供应商额度。按 Tab 将灰字填入草稿，可编辑后再发送。若没有灰字，请检查 Codex「常规」里的显示预测开关。ChatGPT 登录和远程会话保持原样。
+- **原生输入预测（实验）**　在管理器「设置 → Codex → 高级」或 Codex 内「Codex++ 设置 → 输入与发送」打开，同一开关默认关闭。改动后重启 Codex。每次自动预测都会消耗一次供应商请求额度。仅适用于使用 API Key 或自定义供应商的本机会话。已登录 ChatGPT 时，当前会话须使用具有独立凭据的自定义 Responses 供应商。按 Tab 将灰字填入草稿，不会自动发送。开始输入、切换会话或供应商时会取消旧预测。若没有灰字，请检查 Codex「常规」里的显示预测开关。
 - **本机会话（含直连）**　在「用量」中展开，按日期、主会话或子代理、模型查看。需先在 Codex 的「Codex++ 设置 → 本地数据权限」开启「本机用量历史」。这也会允许拓展读取工具记录，原文可能含敏感信息，请仅启用可信拓展。
 - **共享供应商**　在供应商测试中选择「数字指纹」。采样会向所选模型发请求并消耗额度，评分在本地完成，结果仅供参考。Key 列表可临时停用单个 Key，重启服务后恢复。
 - **会话压缩**　在「会话」页预览模型阈值，按需开启「按上报用量判断压缩（实验）」。仅对已经过本地代理的请求生效。
@@ -28,8 +28,10 @@ Lite 是 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的精简�
 - **额度恢复后自动继续**　默认关闭。开启后，在目标会话的「…」菜单中选择「恢复后自动继续」，并保持 Codex 打开。仅在确认额度恢复后自动发送继续消息，消耗相应额度。连续三次仍因额度不足失败时会暂停。
 - **自动组排序**　在「本地服务 → 路由 → 自动组」选择「按供应商顺序同步」。确认后会清除所有自动组的自定义成员顺序，包括当前未显示的记录。手动创建的组保持原样。
 - **界面语言**　管理器支持简体中文、繁体中文和英文。Codex 界面可选择不修改、跟随系统、简体中文或繁体中文，修改后请重启 Codex。
+- **原生模型 ID**　在「连接与供应商」的聚合模式下，按模型固定供应商或登录账号。带供应商前缀的模型仍可单独选择。
 - **网关连接**　在「本地服务 → 服务与接入 → 连接与接入地址」查看 WebSocket 状态。模型组固定策略可选「整个会话固定（重启保留）」或「整个会话固定（长期保留）」。后者在上次回答后的 30 天内优先使用同一成员。
 - **SSH 供应商转发**　在「连接与供应商」按需开启。只向已登记且受信任的 Linux 主机转发模型请求，费用计入本机供应商。退出管理器后转发停止。
+- **导入设置**　在「设置 → 配置文件」导入备份，核对供应商数量和覆盖范围再确认。若预览后配置发生变化，请重新预览。
 - **工具与提示词**　管理 Codex 的 MCP、Skills 和全局提示词预设。通过链接导入时，先核对命令、地址和仓库，再确认写入。应用提示词会备份已有文件，只更新托管段落。
 - **动态路由**　在「本地服务 → 路由 → 动态路由」设置和试跑 Codex 规则。其他客户端的专属规则保留在本机。开启意图分类后，部分请求内容会发送给指定的分类模型。
 - **请求检查**　在「本地服务 → 服务与接入 → 诊断与导出」开启抓包，在「用量 → 请求日志」查看报文。抓包默认关闭。报文可能包含敏感内容，重放会重新发送请求，可能产生费用。
@@ -92,7 +94,7 @@ node scripts/assemble-inject-i18n-tw.mjs --check
 node scripts/assemble-renderer-inject.mjs --check
 node scripts/assemble-native-browser-inspector.mjs --check
 node --test 'assets/inject/*.test.cjs' scripts/tests/check-native-fast.test.cjs
-node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs scripts/tests/prepare-sherpa-cache.test.cjs
+node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs scripts/tests/release-meta.test.mjs scripts/tests/release-assets.test.mjs scripts/tests/prepare-sherpa-cache.test.cjs
 npm --prefix apps/codex-plus-manager run check
 npm --prefix apps/codex-plus-manager test
 npm --prefix apps/codex-plus-manager run vite:build
@@ -107,7 +109,7 @@ node scripts/check-lite-build.mjs
 ./scripts/relaunch-lite.ps1 -SkipBuild
 ```
 
-Lite 检查会核对 Rust 模块清单、前端文件和程序内嵌的注入脚本，排查已移除的命令和入口。使用自定义目标目录时，向检查脚本传入包含 `codex-plus-plus.d` 和可执行文件的目录。
+Lite 检查会核对 Rust 模块清单、前端文件和程序内嵌的注入脚本，确认原生输入预测脚本及其 Rspack 适配都已打包，并排查已移除的命令和入口。使用自定义目标目录时，向检查脚本传入包含 `codex-plus-plus.d` 和可执行文件的目录。
 
 ### 本地启动验收
 
@@ -170,7 +172,7 @@ node --test apps/codex-plus-manager/src/lite.test.ts
 
 - **macOS ARM64**　在 [macOS ARM64 DMG](https://github.com/sliots/CodexPlusPlusLite/actions/workflows/macos-manual.yml) 选择 Run workflow，使用 `codex/lite` 分支。完成后从 Artifacts 下载并解压，在解压目录运行 `shasum -a 256 -c SHA256SUMS.txt`。应用使用临时签名，未经 Apple 公证。此流程不发布 Release，也不更新 Scoop。
 
-- **发版和补包**　推送 `v*` 标签或手动运行 [Release assets](../.github/workflows/release-assets.yml) 时，先对目标标签运行完整 Windows CI，包括前端、注入脚本、工作流、类型检查和 Rust 测试。全部通过后才准备 Release、构建 EXE 和 ZIP、执行 Lite 检查并上传附件。测试失败时不会创建草稿或覆盖已有附件。
+- **发版和补包**　推送 `v*` 标签或手动运行 [Release assets](../.github/workflows/release-assets.yml) 时，先对目标标签运行完整 Windows CI，包括前端、注入脚本、工作流、类型检查和 Rust 测试。通过后创建或核对 Release，构建 EXE 和 ZIP，再执行 Lite 检查。两个包齐备后才上传附件和校验信息，下载复核通过后发布。补包时先备份原附件，若上传或复核失败则尝试恢复。
 - **临时打包**　手动运行 [Windows CI and manual build](../.github/workflows/pr-build.yml) 可测试并生成临时安装包，不发布 Release。此入口可按名称筛选 Rust 测试。
 - **维护**　[发布缓存](../.github/workflows/release-cache.yml)每周预热一次，也可手动运行。[站点部署](../.github/workflows/pages.yml)仅手动触发。
 
@@ -183,7 +185,7 @@ Lite 跟随[上游正式版](https://github.com/BigPizzaV3/CodexPlusPlus/release
 3. 将 `X.Y.Z` 替换为目标版本，先运行预览。核对分支、版本文件和说明后，再执行正式命令。
 
 ```powershell
-node --test scripts/tests/release-lite.test.cjs
+node --test scripts/tests/release-lite.test.cjs scripts/tests/release-meta.test.mjs scripts/tests/release-assets.test.mjs
 node scripts/release.mjs X.Y.Z --dry-run
 ```
 

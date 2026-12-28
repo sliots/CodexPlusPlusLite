@@ -37,15 +37,19 @@ fn main() {
         return;
     }
     // 卸载器在删除主程序前调用：config.toml 仍指向本机代理时恢复官方配置（issue #406）。
-    // 结果只写诊断日志，失败也以 0 退出，不能让卸载器卡住。
+    // Linux 的用户级卸载前检查需要明确的退出码。Windows 卸载器仍按原有约定尽力清理。
     if args.get(1).is_some_and(|arg| arg == "--codex-plus-uninstall-cleanup") {
         // 卸载前把走网关的 Codex 恢复成直连。
         // 失败只记日志，万一 panic 也接住，不影响下面的清理。
         let _ = std::panic::catch_unwind(codex_plus_manager_lib::restore_gateway_for_uninstall);
         let home = codex_plus_core::codex_home::default_codex_home_dir();
-        let detail = match codex_plus_core::relay_config::clear_managed_proxy_config_for_uninstall(
-            &home,
-        ) {
+        let result = codex_plus_core::relay_config::clear_managed_proxy_config_for_uninstall(&home);
+        #[cfg(target_os = "linux")]
+        let result = result.and_then(|changed| {
+            verify_uninstall_proxy_config(&home)?;
+            Ok(changed)
+        });
+        let detail = match &result {
             Ok(changed) => serde_json::json!({
                 "home": home.to_string_lossy(),
                 "changed": changed,
@@ -59,6 +63,13 @@ fn main() {
             "uninstall.proxy_config_cleanup",
             detail,
         );
+        if cfg!(target_os = "linux") {
+            if result.is_err() {
+                eprintln!("清理 Codex 本机代理配置失败，请检查 Codex++ 诊断日志，修复后再卸载。");
+                std::process::exit(1);
+            }
+            println!("当前用户的 Agent 直连恢复与 Codex 本机代理清理已完成。");
+        }
         return;
     }
     // Codex 钩子分发：拓展在 codexpp.json 里声明的 hooks 都经这一条命令运行，stdout 写合并后的决定。
@@ -90,6 +101,22 @@ fn main() {
         }
     }
     codex_plus_manager_lib::run();
+}
+
+// 常驻代理检测会把读取或解析失败当作未启用，卸载前必须能确认配置可用。
+#[cfg(any(target_os = "linux", test))]
+fn verify_uninstall_proxy_config(home: &std::path::Path) -> anyhow::Result<()> {
+    let contents = match std::fs::read_to_string(home.join("config.toml")) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    // 解析错误可能带有原始配置行，诊断日志中只记录错误类型。
+    contents
+        .trim_start_matches('\u{feff}')
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|_| anyhow::anyhow!("卸载前无法解析 Codex 配置文件"))?;
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]

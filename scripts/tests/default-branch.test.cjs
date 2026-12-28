@@ -20,7 +20,10 @@ test("Lite 发版、Windows CI 与预热仅包含 Windows x64", () => {
   }
   assert.doesNotMatch(release, /inputs\.platform|^\s+platform:/m);
   assert.match(release, /needs:\n      - prepare\n      - windows-installer\n    steps:/);
-  assert.match(release, /--pattern "\$base-windows-x64-setup\.exe" --pattern "\$base-windows-x64\.zip"/);
+  assert.match(release, /dist\/windows\/\*-windows-x64-setup\.exe\s+dist\/windows\/\*-windows-x64\.zip/);
+  for (const file of ["release-meta", "release-assets"]) {
+    assert.ok(builds.includes("/" + file + ".test.mjs"), "未运行 " + file);
+  }
   assert.ok(builds.includes('node --test "assets/inject/*.test.cjs" scripts/tests/check-native-fast.test.cjs'), "运行全部注入回归测试");
   for (const file of ["default-branch", "release-lite"]) {
     assert.ok(builds.includes("/" + file + ".test.cjs"), "未运行 " + file);

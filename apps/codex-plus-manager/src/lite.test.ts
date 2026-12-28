@@ -97,10 +97,10 @@ function loadComponent(file: string, name: string) {
 
 test("Lite 万物皆拓展只管理本地项目，保留启用状态、搜索和空列表提示", () => {
   const UserScriptsScreen = loadComponent("ExtensionsPage", "UserScriptsScreen");
-  const render = (names: string[]) => {
+  const render = (names: string[], inventory: { error?: string; sync_error?: string } = {}) => {
     const scripts = names.map((name, index) => ({ name, key: "user:" + name, source: "user", enabled: index === 0 }));
     const builtins = [{ id: "dictation", name: "语音听写", enabled: true }];
-    const settings = { user_scripts: { enabled: true, scripts, builtins } };
+    const settings = { user_scripts: { enabled: true, scripts, builtins, ...inventory } };
     const html = renderToStaticMarkup(createElement(UserScriptsScreen, { settings, actions: {} }));
     assert.match(html, />本地</);
     assert.match(html, /搜索拓展/);
@@ -108,6 +108,18 @@ test("Lite 万物皆拓展只管理本地项目，保留启用状态、搜索和
     return html;
   };
   assert.match(render([]), /还没有本地拓展/);
+  const unreadable = render([], { error: "read failed" });
+  assert.match(unreadable, /拓展配置读取失败，开关状态未知/);
+  assert.match(unreadable, /重试/);
+  assert.doesNotMatch(unreadable, /还没有本地拓展|已整体关闭/);
+  const stale = render(["cached.js"], { error: "read failed" });
+  assert.match(stale, /cached\.js/);
+  assert.match(stale, /状态待确认/);
+  assert.doesNotMatch(stale, /type="checkbox"|已启用|未启用/);
+  const pending = render(["saved.js"], { sync_error: "sync incomplete" });
+  assert.match(pending, /拓展资源同步未完成/);
+  assert.match(pending, /热重载拓展/);
+  assert.match(pending, /type="checkbox"/);
   const html = render(["one.js", "two.js"]);
   assert.match(html, /已启用/);
   assert.match(html, /未启用/);

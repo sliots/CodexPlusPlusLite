@@ -24,3 +24,15 @@ test("预览里的已安装 Skill 能展开各版本和文件修改时间，未�
   assert.deepEqual(await invoke("list_skill_versions", { id: "unknown" }), []);
   assert.deepEqual(await invoke("list_skill_file_times", { id: "pdf", rootKind: "unknown" }), []);
 });
+
+test("网页预览按管理器约定返回 Codex 提示词、联合检查和同步状态", async () => {
+  const { invoke } = await import("../web-preview/tauri-web-shim.ts");
+  assert.deepEqual(await invoke("list_skill_installers"), []);
+  const prompts = await invoke<{ presets: unknown[]; agents: { agent: string }[] }>("prompt_presets_request", { action: "load" });
+  assert.ok(Array.isArray(prompts.presets));
+  assert.deepEqual(prompts.agents.map(agent => agent.agent), ["codex"]);
+  const sync = await invoke<{ config: { enabled: boolean; lastPushAtMs: number | null } }>("cloud_sync_request", { action: "load" });
+  assert.equal(sync.config.enabled, false);
+  assert.equal(sync.config.lastPushAtMs, null);
+  await assert.rejects(invoke("cloud_sync_request", { action: "push" }));
+});

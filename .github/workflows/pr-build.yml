@@ -24,6 +24,22 @@ jobs:
     name: Windows CI (x64)
     runs-on: windows-latest
     steps:
+      - name: Validate release tag format
+        if: inputs.release_tag
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 取出 tag 代码前先校验，规则与 scripts/release-meta.mjs 的 VERSION_PATTERN 一致。
+          number='(0|[1-9][0-9]*)'
+          identifier="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          tag_pattern="^v$number\.$number\.$number(-$identifier(\.$identifier)*)?$"
+          if [[ ! "$RELEASE_TAG" =~ $tag_pattern ]]; then
+            echo "::error::Invalid RELEASE_TAG format: $RELEASE_TAG"
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -86,7 +102,7 @@ jobs:
         run: npm ci
 
       - name: Test Lite workflows
-        run: node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs
+        run: node --test scripts/tests/default-branch.test.cjs scripts/tests/release-lite.test.cjs scripts/tests/release-meta.test.mjs scripts/tests/release-assets.test.mjs
 
       - name: Frontend tests
         working-directory: apps/codex-plus-manager

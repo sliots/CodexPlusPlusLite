@@ -537,12 +537,14 @@
   function nearbySubmitButton(target, options = {}) {
     const includeDisabled = options.includeDisabled === true;
     const targetRoot = options.root || threadRootOf(target);
+    const composer = target.closest("[data-codex-composer-root]");
     let current = target?.parentElement || null;
     for (let depth = 0; current && depth < 8; depth += 1, current = current.parentElement) {
       if (current === document.body || current === document.documentElement) break;
       if (state.root?.contains(current)) return null;
       if (targetRoot && !targetRoot.contains(current)) break;
       const buttons = Array.from(current.querySelectorAll("button,[role='button']"))
+        .filter(node => (!targetRoot || threadRootOf(node) === targetRoot) && (!composer || node.closest("[data-codex-composer-root]") === composer))
         .filter((node) => node instanceof HTMLElement && !state.root?.contains(node) && visibleElement(node) && (includeDisabled || !disabledButton(node)));
 
       const labeled = buttons.find((button) => sendButtonLabel(buttonLabel(button)));

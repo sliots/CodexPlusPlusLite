@@ -982,9 +982,12 @@ pub fn save_with_active_catalog_refresh(
     home: &Path,
     next: &BackendSettings,
 ) -> anyhow::Result<String> {
-    save_with_catalog_publisher(store, home, next, |path, content| {
-        crate::settings::atomic_write(path, content)
-    })
+    save_with_catalog_publisher(
+        store,
+        home,
+        next,
+        crate::settings::atomic_write_secret,
+    )
 }
 
 fn save_with_catalog_publisher(
@@ -994,15 +997,17 @@ fn save_with_catalog_publisher(
     publish: impl FnOnce(&Path, &[u8]) -> anyhow::Result<()>,
 ) -> anyhow::Result<String> {
     recover_pending_catalog_refresh(store, home)?;
+    // 两种发布都要先在设置写锁内通过版本校验，再修改共用的 config.toml。
+    let save_without_catalog = || store.save_versioned(next);
     let previous = store.load()?;
     let Some(aggregate) = active_model_aggregation(next) else {
-        return store.save_versioned(next);
+        return save_without_catalog();
     };
     if !next.relay_profiles_enabled
         || previous.active_relay_id != next.active_relay_id
         || previous.active_aggregate_relay_id != next.active_aggregate_relay_id
     {
-        return store.save_versioned(next);
+        return save_without_catalog();
     }
     let catalog = build_catalog_json(next, &aggregate)?;
     crate::relay_config::validate_managed_model_catalog(&catalog)?;
@@ -1010,17 +1015,17 @@ fn save_with_catalog_publisher(
     let config = match std::fs::read_to_string(&config_path) {
         Ok(config) => config,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return store.save_versioned(next);
+            return save_without_catalog();
         }
         Err(error) => return Err(error.into()),
     };
     let Some(pointer) = config_catalog_pointer(&config)
         .and_then(|pointer| owned_catalog_path(home, &aggregate.id, &pointer))
     else {
-        return store.save_versioned(next);
+        return save_without_catalog();
     };
     if std::fs::read_to_string(&pointer)? == catalog {
-        return store.save_versioned(next);
+        return save_without_catalog();
     }
     let digest = format!("{:x}", Sha256::digest(catalog.as_bytes()));
     let staged = home.join("model-catalogs").join(format!(
@@ -1041,7 +1046,7 @@ fn save_with_catalog_publisher(
     let mut doc: toml_edit::DocumentMut = config.parse()?;
     let pointer = aggregate_catalog_pointer(home, &staged, &config)?;
     doc["model_catalog_json"] = toml_edit::value(pointer);
-    let result = store.save_with_prepared_commit(
+    store.save_with_prepared_commit(
         next,
         |revision| {
             // 锁序：settings.json.lock（外层） -> config.toml 跨进程写锁（内层）。
@@ -1067,19 +1072,25 @@ fn save_with_catalog_publisher(
             if std::fs::read_to_string(&config_path)? != config {
                 anyhow::bail!("实时配置已被其他操作修改，未发布目录指针");
             }
-            publish(&config_path, doc.to_string().as_bytes())
+            let written = doc.to_string().into_bytes();
+            let result = publish(&config_path, &written);
+            if let Err(error) = result {
+                let _ = write_journal("aborted", revision);
+                crate::relay_config::RelayFileChange {
+                    path: config_path.clone(),
+                    before: Some(config.as_bytes().to_vec()),
+                    written: Some(written),
+                }
+                .restore()
+                .with_context(|| format!("发布失败：{error:#}，恢复目录指针失败"))?;
+                return Err(error);
+            }
+            let _ = write_journal("completed", revision);
+            Ok(())
         },
-    );
-    match result {
-        Ok(revision) => {
-            let _ = write_journal("completed", &revision);
-            Ok(revision)
-        }
-        // prepare 未执行时（例如 CAS 冲突）不能在锁外覆盖其他事务的 journal。
-        // 已 prepare 但发布失败时 settings 会回滚，目标 revision 不匹配即可阻止恢复。
-        Err(error) => Err(error),
-    }
+    )
 }
+
 /// 注入层读取与原生 Codex 相同的目录条目，显示名与能力仍属于对应成员。
 pub fn catalog_summary(
     home: &Path,
@@ -1189,16 +1200,16 @@ pub(crate) fn build_member_catalog(profile: &RelayProfile) -> anyhow::Result<Val
         "v1" | "v2" => Some(profile.multi_agent.trim()),
         _ => None,
     };
+    let mut metadata = crate::relay_config::parse_model_metadata_map(&profile.model_metadata)?;
     let catalog_json = build_model_catalog_json_with_capabilities(
         &entries,
         fallback,
-        |_| None,
+        |slug| crate::relay_config::model_metadata_template(&metadata, slug),
         Some(false),
         false,
         provider_multi_agent,
         profile.protocol == crate::settings::RelayProtocol::ChatCompletions,
     );
-    let mut metadata = crate::relay_config::parse_model_metadata_map(&profile.model_metadata)?;
     // 官方池成员同步的是模型 ID，不一定有同版本的本机目录。只补已知型号的
     // 官方 Fast 档位，不把同家族旧模板的能力移给未知型号或第三方供应商。
     if crate::official_login::member_uses_official_login_transport(profile) {
@@ -1404,7 +1415,9 @@ mod tests {
     fn catalog_publication_failure_restores_settings_and_keeps_old_pointer() {
         let (_temp,store,home)=publication_fixture();let before=store.snapshot_raw_bytes().unwrap().unwrap();
         let config=std::fs::read(home.join("config.toml")).unwrap();let mut next=store.load().unwrap();next.relay_profiles[0].model_list.push_str("\nnew-fixture-model");
-        let error=save_with_catalog_publisher(&store,&home,&next,|_,_|anyhow::bail!("injected publication failure")).unwrap_err();
+        let error = save_with_catalog_publisher(&store, &home, &next, |_, _| {
+            anyhow::bail!("injected publication failure")
+        }).unwrap_err();
         assert!(error.to_string().contains("发布失败"));assert_eq!(store.snapshot_raw_bytes().unwrap().unwrap(),before);
         assert_eq!(std::fs::read(home.join("config.toml")).unwrap(),config);
         assert!(!recover_pending_catalog_refresh(&store,&home).unwrap());

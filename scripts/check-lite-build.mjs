@@ -54,10 +54,12 @@ for (const file of files) {
   check(deps.includes("/dist/" + file.replaceAll("\\", "/")), "编译清单缺少前端文件 " + file);
 }
 const renderer = readFileSync(join(root, "assets/inject/renderer-inject.js"));
-const predictions = readFileSync(join(root, "assets/inject/native-predictions.js"));
 const binary = readFileSync(join(release, exe));
 check(renderer.length && binary.includes(renderer), "程序没有内嵌当前注入脚本");
-check(predictions.length && binary.includes(predictions), "程序没有内嵌当前原生输入预测脚本");
+for (const file of ["native-predictions.js", "native-predictions-rspack.js"]) {
+  const predictions = readFileSync(join(root, "assets/inject", file));
+  check(predictions.length && binary.includes(predictions), "程序没有内嵌当前原生输入预测脚本 " + file);
+}
 for (const command of ["extension_manager_data", "extension_manager_readme", "extension_manager_preview"]) {
   check(binary.includes(command), "缺少本地拓展命令 " + command);
 }

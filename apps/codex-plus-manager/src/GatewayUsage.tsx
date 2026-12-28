@@ -1,7 +1,9 @@
+import { formatUsagePercentValue } from "./usage-visuals-model";
 /** Codex 本地服务用量，按供应商和模型查看明细。 */
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { appConfirm } from "./app-dialog";
+import { errorText } from "./lib/utils";
 import { ChartColumn, ChartLine, ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { getLanguage, t, tf } from "./i18n";
 import {
@@ -24,13 +26,15 @@ import {
   type UsageRange,
   type UsageSummary,
   maskAccountName,
+  usageProviderLabel,
+  maskAccountText,
 } from "./gateway-model";
 import { Avatar, type Notify, type Run } from "./gateway-ui";
 import { successRate } from "./hub-overview-model";
 import { openRequestLog } from "./UsageTabs";
 import { TopbarActions } from "./TopbarActions";
-import { cachedProviderBalances, loadProviderBalances, subscribeProviderBalances } from "./provider-balances";
-import { CxCard, CxEmpty, CxRow, CxSection, CxStats } from "./cx-layout";
+import { balancesForPool, cachedProviderBalances, loadProviderBalances, subscribeProviderBalances } from "./provider-balances";
+import { CxBanner, CxCard, CxEmpty, CxLoading, CxRow, CxSection, CxStats } from "./cx-layout";
 import { Menu, MenuItem } from "./ManagementPages";
 import { UsageVisuals } from "./UsageVisuals";
 import { CodexSessionUsage } from "./CodexSessionUsage";
@@ -40,17 +44,22 @@ import { clampUsageViewport, dragUsageViewport, type UsageViewport } from "./usa
 
 type LoadedUsage = { range: UsageRange; summary: UsageSummary };
 const memo: { range: UsageRange; loaded: LoadedUsage | null } = { range: "30d", loaded: null };
+// 切换页签会重新挂载统计页。新页面也必须等正在清空的那一次写入结束再读。
+let pendingUsageClear: Promise<boolean> | null = null;
 
-export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayload | null; busy: string | null; run: Run; notify: Notify }) {
-  const [range, setRangeState] = useState<UsageRange>(memo.range);
+export function UsageView({ payload, busy, run, initialRange }: {
+  payload: GatewayPayload | null; busy: string | null; run: Run; initialRange?: UsageRange;
+}) {
+  const [range, setRangeState] = useState<UsageRange>(initialRange ?? memo.range);
   const [loaded, setLoaded] = useState(memo.loaded);
-  const [failedRange, setFailedRange] = useState<UsageRange>();
+  const [loadError, setLoadError] = useState("");
   const summary = loaded?.range === range ? loaded.summary : null;
   // 余额和供应商池卡片共用一份（#2793），谁先查到另一边直接用。
-  const [balances, setBalances] = useState<ProviderBalance[] | null>(cachedProviderBalances().balances);
+  const { balances: cachedBalances, failed: balanceFailed, at: balanceAt, poolVersion } = useSyncExternalStore(subscribeProviderBalances, cachedProviderBalances, cachedProviderBalances);
+  const balances = balancesForPool(cachedBalances, payload?.pool);
   const [loadingBalances, setLoadingBalances] = useState(false);
-  // 读用量中：第一次进来（没有缓存）不先显示「0 次调用 / 还没有请求」，切换时间段时旧数字变淡。
-  const [loading, setLoading] = useState(false);
+  const latestBalance = useRef(0);
+  const [loading, setLoading] = useState(!summary);
   const [split, setSplit] = useState<"provider" | "model">("provider");
   const [chartStyle, setChartStyle] = useState<"bar" | "line">("bar");
   const [showSessions, setShowSessions] = useState(false);
@@ -62,37 +71,39 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
   const latest = useRef(0);
   const load = async (next: UsageRange) => {
     const id = ++latest.current;
-    setFailedRange(undefined);
+    setLoadError("");
     setLoading(true);
     try {
+      if (pendingUsageClear) {
+        const cleared = await pendingUsageClear;
+        if (id !== latest.current) return;
+        if (cleared) setLoaded(null);
+      }
       const result = await invoke<{ status: string; message: string } & Partial<UsageSummary>>("load_gateway_usage", { range: next });
       if (id !== latest.current) return;
       if (result.status !== "ok" || !result.totals) {
-        setFailedRange(next);
-        await notify(t("读取用量失败"), result.message, "failed");
+        setLoadError(result.message ? t(result.message) : t("读取用量失败"));
         return;
       }
       const value = { range: next, summary: result as UsageSummary };
       memo.loaded = value;
       setLoaded(value);
     } catch (error) {
-      if (id === latest.current) {
-        setFailedRange(next);
-        await notify(t("调用失败"), String(error), "failed");
-      }
+      if (id === latest.current) setLoadError(t(errorText(error)) || t("读取用量失败"));
     } finally {
       if (id === latest.current) setLoading(false);
     }
   };
   const loadBalances = async (force: boolean) => {
+    const request = ++latestBalance.current;
     setLoadingBalances(true);
     try {
-      setBalances(await loadProviderBalances(
+      await loadProviderBalances(
         () => invoke<{ status: string; balances?: ProviderBalance[] }>("load_gateway_balances"),
         { force, maxAge: null },
-      ));
+      );
     } finally {
-      setLoadingBalances(false);
+      if (request === latestBalance.current) setLoadingBalances(false);
     }
   };
   const setRange = (next: UsageRange) => {
@@ -103,12 +114,31 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
 
   useEffect(() => {
     void load(range);
-    void loadBalances(false);
+    return () => { latest.current += 1; };
     // 进入时读一次；切换范围时由 setRange 读。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // 共享供应商卡片那边刷新了余额，这里跟着更新。
-  useEffect(() => subscribeProviderBalances(setBalances), []);
+
+  useEffect(() => {
+    void loadBalances(false);
+    return () => { latestBalance.current += 1; };
+  }, [poolVersion]);
+
+  const clearUsage = async () => {
+    if (!await appConfirm(t("清空本地服务的用量统计？请求日志和本机会话历史都会保留。"), {
+      title: t("清空统计"), confirmText: t("清空"), danger: true,
+    })) return;
+    if (pendingUsageClear) return;
+    const id = latest.current;
+    pendingUsageClear = run("usage:clear", "clear_gateway_usage", undefined, t("清空统计"))
+      .finally(() => { pendingUsageClear = null; });
+    if (!await pendingUsageClear) return;
+    memo.loaded = null;
+    // 如果已经切换了时间范围或离开页面，新一次读取负责展示结果。
+    if (id !== latest.current) return;
+    setLoaded(null);
+    void load(range);
+  };
 
   const ranges: Array<{ id: UsageRange; label: string }> = [
     { id: "today", label: t("今天") },
@@ -118,15 +148,16 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
     { id: "all", label: t("全部") },
   ];
   const totals = summary?.totals;
+  const empty = totals?.calls === 0;
   const hit = totals ? cacheHitRate(totals) : null;
   const rate = totals ? successRate(totals) : null;
   const average = totals ? averageDuration(totals) : null;
   const cost = costText(summary?.costs);
-  const costHint = cost ? t("按供应商价格估算") : t("在供应商里填上价格后估算");
-  const costHintTitle = cost ? t("按供应商里填写的价格") : costHint;
+  const costHint = empty ? t("还没有请求") : cost ? t("按供应商价格估算") : t("设置单价后估算");
+  const costHintTitle = empty ? costHint : cost ? t("按供应商里填写的价格") : t("在供应商里填上价格后估算");
   const tokenHint = tf("{0} 输入 · {1} 输出", [formatTokens(totals?.inputTokens ?? 0), formatTokens(totals?.outputTokens ?? 0)]);
   const tokenHintTitle = totals?.reasoningTokens ? `${tokenHint} · ${tf("推理 {0}", [formatTokens(totals.reasoningTokens)])}` : tokenHint;
-  const callHint = `${rate === null ? (loading && !summary ? t("正在读取…") : t("还没有请求")) : totals?.errors ? tf("成功 {0}% · {1} 失败", [(rate * 100).toFixed(1), totals.errors]) : t("全部成功")}${totals?.images ? ` · ${tf("生图 {0} 次", [totals.images])}` : ""}`;
+  const callHint = `${rate === null ? (loading && !summary ? t("正在读取…") : t("还没有请求")) : totals?.errors ? tf("成功 {0}% · {1} 失败", [formatUsagePercentValue(rate, 1), totals.errors]) : t("全部成功")}${totals?.images ? ` · ${tf("生图 {0} 次", [totals.images])}` : ""}`;
   const groups: UsageGroup[] = split === "provider" ? summary?.byProvider ?? [] : summary?.byModel ?? [];
   const tokenTotal = Math.max(1, groups.reduce((sum, group) => sum + group.inputTokens + group.outputTokens, 0));
   const usageCost = (group: UsageGroup) => costText(group.costs);
@@ -138,18 +169,33 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
     <div aria-busy={loading || undefined} className="gw-usage cx-page" data-loading={loading || undefined}>
       {/* 时间段和刷新都放进标题行右侧：页内只剩「统计 / 请求」一排胶囊，不再上下两排。 */}
       <TopbarActions>
-        <div aria-label={t("时间段")} className="mg-segmented gw-usage-range" role="radiogroup">
+        <div aria-label={t("时间段")} className="mg-segmented gw-usage-range" onKeyDown={onTabListKeyDown} role="radiogroup">
           {ranges.map((item) => (
-            <button aria-checked={item.id === range} data-active={item.id === range} key={item.id} onClick={() => setRange(item.id)} role="radio" type="button">
+            <button aria-checked={item.id === range} data-active={item.id === range} key={item.id} onClick={() => setRange(item.id)} role="radio" tabIndex={item.id === range ? 0 : -1} type="button">
               {item.label}
             </button>
           ))}
         </div>
-        <button aria-label={t("刷新")} className="gw-icon-button gw-usage-refresh" onClick={() => { void load(range); void loadBalances(true); refreshSessions(); }} title={t("刷新")} type="button">
-          <RefreshCw className={`h-4 w-4 ${loading || loadingBalances ? "animate-spin" : ""}`} />
+        <button aria-label={t("刷新")} className="gw-icon-button gw-usage-refresh" disabled={loading || busy === "usage:clear"}
+          onClick={() => {
+            void load(range);
+            if (!loadingBalances) void loadBalances(true);
+            refreshSessions();
+          }}
+          title={t("刷新")} type="button">
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
         </button>
       </TopbarActions>
 
+      {loadError ? (
+        <CxBanner
+          detail={loadError === t("读取用量失败") ? undefined : maskAccountText(loadError)}
+          title={<span role="alert">{summary ? t("刷新失败，当前显示上次读取的用量。") : t("读取用量失败")}</span>}
+          tone="warn"
+        >
+          <button className="cx-secondary" onClick={() => void load(range)} type="button">{t("重试")}</button>
+        </CxBanner>
+      ) : null}
       <CxStats
         items={[
           {
@@ -166,7 +212,7 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
           },
           {
             label: t("缓存命中"),
-            value: hit === null ? "—" : `${Math.round(hit * 100)}%`,
+            value: hit === null ? "—" : `${formatUsagePercentValue(hit)}%`,
             hint: hit === null ? t("没有输入") : tf("读取 {0}", [formatTokens(totals?.cachedTokens ?? 0)]),
           },
           {
@@ -180,7 +226,7 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
             value: average === null ? "—" : formatElapsed(average),
             hint: average === null ? t("新请求开始记录") : tf("{0} 次请求计时", [totals?.timedCalls ?? 0]),
           },
-        ]}
+        ].map(item => totals ? item : { label: item.label, value: "—" })}
       />
 
       <div className="gw-session-source">
@@ -193,36 +239,32 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
       {showSessions ? (
         <CodexSessionUsage id={sessionId} key={range + sessionRefresh} range={range} onRetry={refreshSessions} />
       ) : null}
-      <CxCard className="gw-chart-card">
+      {!empty && (summary || loading) ? <CxCard className="gw-chart-card">
         <UsageChartPages label={t(range === "today" || range === "yesterday" ? "每小时 token" : "每天 token")}
           controls={<div className="mg-segmented gw-chart-format" role="group" aria-label={t("图表样式")}>
             {([["bar", ChartColumn, t("柱状图")], ["line", ChartLine, t("折线图")]] as const).map(([style, Icon, name]) =>
               <button key={style} type="button" aria-label={name} aria-pressed={chartStyle === style} data-active={chartStyle === style}
                 title={name} onClick={() => setChartStyle(style)}><Icon aria-hidden="true" /></button>)}
           </div>}
-          distribution={<UsageVisuals summary={summary} range={range} failed={failedRange === range} payload={payload} />}>
-          <UsageChart key={range} summary={summary} range={range} style={chartStyle} />
+          distribution={<UsageVisuals summary={summary} range={range} failed={Boolean(loadError)} payload={payload} />}>
+          {summary ? <UsageChart key={range} summary={summary} range={range} style={chartStyle} /> : <CxLoading label={t("正在读取用量")} rows={4} />}
         </UsageChartPages>
-      </CxCard>
+      </CxCard> : null}
 
-      <CxSection
+      {summary ? <CxSection
         aside={
           <>
-            <nav aria-label={t("明细")} className="tp-tabs cx-pills gw-split-pills" onKeyDown={onTabListKeyDown} role="tablist">
+            {!empty && <nav aria-label={t("明细")} className="tp-tabs cx-pills gw-split-pills" onKeyDown={onTabListKeyDown} role="tablist">
               {([["provider", t("按供应商")], ["model", t("按模型")]] as const).map(([id, label]) => (
                 <button aria-controls="gw-usage-detail" aria-selected={split === id} data-active={split === id} key={id} onClick={() => setSplit(id)} role="tab" tabIndex={split === id ? 0 : -1} type="button">{label}</button>
               ))}
-            </nav>
+            </nav>}
             {/* 清空是少用的破坏性操作：收进三点菜单，确认框保留。 */}
             <Menu>
               <MenuItem
                 danger
-                disabled={busy !== null}
-                onClick={() => void (async () => {
-                  if (await appConfirm(t("清空本地服务的用量统计？请求日志和本机会话历史都会保留。"), { title: t("清空统计"), confirmText: t("清空"), danger: true })) {
-                    if (await run("usage:clear", "clear_gateway_usage", undefined, t("清空统计"))) void load(range);
-                  }
-                })()}
+                disabled={busy !== null || loading}
+                onClick={() => void clearUsage()}
               >
                 {t("清空统计")}
               </MenuItem>
@@ -231,7 +273,7 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
         }
         title={t("明细")}
       >
-        <div aria-label={t("明细")} className="cx-card gw-usage-table" data-cost={anyCost} id="gw-usage-detail" role="tabpanel">
+        <div aria-label={t("明细")} className="cx-card gw-usage-table" data-cost={anyCost} id="gw-usage-detail" role={empty ? "group" : "tabpanel"}>
           {groups.length ? (
             <div className="gw-usage-row gw-usage-row-head">
               <span>{split === "provider" ? t("供应商") : t("模型")}</span>
@@ -274,20 +316,20 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
                   <strong title={name}>{name || t("未知")}</strong>
                 </span>
                 <span className="gw-usage-share">
-                  <span className="gw-usage-bar"><i style={{ width: `${Math.max(2, share * 100)}%` }} /></span>
-                  <em>{share >= 0.995 ? "100%" : `${(share * 100).toFixed(share < 0.1 ? 1 : 0)}%`}</em>
+                  <span className="gw-usage-bar"><i style={{ width: `${share * 100}%` }} /></span>
+                  <em>{formatUsagePercentValue(share, share > 0 && share < 0.1 ? 1 : 0)}%</em>
                 </span>
                 <span className="gw-usage-num">{group.calls}</span>
                 <span className="gw-usage-num" title={tf("{0} 输入 · {1} 输出", [formatTokens(group.inputTokens), formatTokens(group.outputTokens)])}>{formatTokens(total)}</span>
-                <span className="gw-usage-num">{groupHit === null ? "—" : `${Math.round(groupHit * 100)}%`}</span>
+                <span className="gw-usage-num">{groupHit === null ? "—" : `${formatUsagePercentValue(groupHit)}%`}</span>
                 <span className="gw-usage-num" data-tone={group.errors ? "err" : undefined}>{group.errors || "—"}</span>
                 <span className="gw-usage-num">{usageCost(group) || "—"}</span>
               </div>
             );
           })}
-          {summary && groups.length === 0 ? <CxEmpty title={t("这段时间还没有请求。")} /> : null}
+          {groups.length === 0 ? <CxEmpty title={t("这段时间还没有请求。")} /> : null}
         </div>
-      </CxSection>
+      </CxSection> : null}
 
       {/* 额度（#3084）：订阅账号和 OpenCode Go、Command Code 等套餐的时间窗口，和共享供应商卡片同一份缓存。 */}
       {quotas.length ? (
@@ -298,23 +340,37 @@ export function UsageView({ payload, busy, run, notify }: { payload: GatewayPayl
         </CxSection>
       ) : null}
 
-      {balances && balances.length ? (
-        <CxSection count={balances.length} title={t("余额")}>
-          <CxCard>
-            {balances.map((balance) => (
-              <CxRow
-                icon={<Avatar baseUrl={balance.baseUrl} name={balance.provider} size="sm" />}
-                key={balance.providerId}
-                title={maskAccountName(balance.provider)}
-              >
-                {balance.amount !== null && balance.amount !== undefined
-                  ? <strong className="gw-usage-balance">{formatMoney(balance.amount, balance.currency)}</strong>
-                  : <small className="gw-usage-balance-missing" title={balance.error ?? (balance.note ? t(balance.note) : "")}>{balance.error ? t(balance.error) : balance.note ? "—" : t("查不到")}</small>}
-              </CxRow>
-            ))}
-          </CxCard>
-        </CxSection>
-      ) : null}
+      <CxSection count={balances?.length || undefined} title={t("余额")} aside={(
+        <button aria-label={t("刷新余额")} className="gw-icon-button" disabled={loadingBalances}
+          onClick={() => void loadBalances(true)} title={t("刷新余额")} type="button">
+          <RefreshCw className={loadingBalances ? "animate-spin" : undefined} size={14} />
+        </button>
+      )}>
+        {balanceFailed ? <CxBanner tone="warn" detail={balances?.length ? new Date(balanceAt).toLocaleString() : undefined} title={<span role="alert">
+          {balances?.length ? t("余额刷新失败，当前显示上次读取的余额。") : t("余额查询失败，请稍后重试。")}
+        </span>}>
+          <button className="cx-secondary" disabled={loadingBalances} onClick={() => void loadBalances(true)} type="button">
+            {loadingBalances ? t("正在读取余额…") : t("重试")}
+          </button>
+        </CxBanner> : null}
+        {balances?.length ? <CxCard>
+          {balances.map((balance) => (
+            <CxRow
+              detail={balance.amount == null && (balance.error || balance.note)
+                ? maskAccountText(t(balance.error || balance.note || "")) : undefined}
+              icon={<Avatar baseUrl={balance.baseUrl} name={balance.provider} size="sm" />}
+              key={balance.providerId}
+              title={maskAccountName(balance.provider)}
+            >
+              {balance.amount !== null && balance.amount !== undefined
+                ? <strong className="gw-usage-balance">{formatMoney(balance.amount, balance.currency)}</strong>
+                : balance.note && !balance.error ? null
+                : <small className="gw-usage-balance-missing">{balance.error ? t("查询失败") : t("查不到")}</small>}
+            </CxRow>
+          ))}
+        </CxCard> : balanceFailed ? null : loadingBalances ? <CxCard><CxLoading label={t("正在读取余额…")} /></CxCard>
+          : <CxEmpty title={t("没有可以查询余额的供应商。")} />}
+      </CxSection>
     </div>
   );
 }

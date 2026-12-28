@@ -5,11 +5,11 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use crate::gateway::key_pool::{self, KeySlot};
-use crate::gateway::pipeline::{GatewayRequest, GatewayUpstream};
+use crate::gateway::pipeline::{self, GatewayRequest, GatewayUpstream};
 use crate::gateway::route;
 use crate::gateway::store::{GatewaySettings, GatewayStore, token_matches};
 use crate::launcher::{
-    proxy_memory, ProxyOpener, ProxyRequestLog, decode_protocol_proxy_request_body_owned,
+    current_time_ms, proxy_memory, ProxyOpener, ProxyRequestLog, decode_protocol_proxy_request_body_owned,
     handle_protocol_proxy_connection, header_value_from_headers, log_helper_response,
     write_http_response,
 };
@@ -204,7 +204,8 @@ pub(crate) async fn handle(
             let content_type =
                 header_value_from_headers(headers, "content-type").unwrap_or_default();
             let user_agent = header_value_from_headers(headers, "user-agent");
-            handle_images(
+            // 将带兼容重发和取消监听的生图 future 隔离，避免撑大其余所有入口的调试栈。
+            Box::pin(handle_images(
                 stream,
                 &gateway,
                 &agent,
@@ -217,7 +218,7 @@ pub(crate) async fn handle(
                 method,
                 path,
                 remote_addr_text,
-            )
+            ))
             .await
         }
         _ => write_error(stream, 404, &format!("本地服务不支持 {method} {tail}")).await,
@@ -232,7 +233,7 @@ pub fn client_identity_headers(agent: &ToolId, raw_headers: &str) -> Vec<(String
     crate::protocol_proxy::codex_client_identity_headers(raw_headers)
 }
 
-/// 一个生图请求：`/images/edits`（multipart）或 `/images/generations`（JSON）。
+/// 一个生图请求：`/images/edits`（multipart 或 JSON）或 `/images/generations`（JSON）。
 pub(crate) struct ImageRequest<'a> {
     pub edits: bool,
     pub body: &'a [u8],
@@ -255,7 +256,7 @@ pub(crate) async fn handle_codex_images_from_helper(
         .unwrap_or_default()
         .with_extension_providers()
         .into_agent_scope(&ToolId::Codex);
-    handle_images(
+    Box::pin(handle_images(
         stream,
         &gateway,
         &ToolId::Codex,
@@ -263,7 +264,7 @@ pub(crate) async fn handle_codex_images_from_helper(
         method,
         path,
         remote_addr_text,
-    )
+    ))
     .await
 }
 
@@ -301,162 +302,228 @@ async fn handle_images(
             return write_error(stream, 400, &message).await;
         }
     };
-    let count = targets.len();
+    let mut dispatch_gate = super::quota::DispatchGate::default();
+    let policy = key_pool::DispatchPolicy {
+        use_registered_limits: true,
+        ..Default::default()
+    };
+    let mut last_status = 502;
     let mut last_error = String::new();
-    for (index, target) in targets.into_iter().enumerate() {
-        let has_more = index + 1 < count;
-        let no_credentials = crate::gateway::store::ProviderCredentials::default();
-        let keys = crate::gateway::key_pool::order_credentials(
+    for (index, target) in targets.iter().enumerate() {
+        // API 可能改写模型名，官方账号保留来路模型；未指定时用该账号在生图列表中的默认模型。
+        let model = target.model.as_deref().or(requested.as_deref())
+            .unwrap_or(super::images::CHATGPT_IMAGE_LABEL).trim();
+        if model.is_empty() {
+            last_status = 400;
+            last_error = "生图模型不能为空".into();
+            continue;
+        }
+        let mut keys = match dispatch_gate.check_member_for(
+            gateway, &target.relay, model, Default::default(), std::time::Instant::now(),
+        ) {
+            Ok(keys) if !keys.is_empty() => keys,
+            Ok(_) => {
+                last_status = 403;
+                last_error = format!("{} 没有允许使用该生图模型的凭据", target.relay.name);
+                continue;
+            }
+            Err(blocked) => {
+                last_status = blocked.status;
+                last_error = blocked.message;
+                if blocked.action == super::store::SubscriptionLimitAction::Stop {
+                    break;
+                }
+                continue;
+            }
+        };
+        let Some(provider) = gateway.provider(&target.relay.id) else {
+            continue;
+        };
+        key_pool::sort_available(
+            &mut keys.available,
             &target.relay,
-            "",
-            gateway
-                .provider(&target.relay.id)
-                .map_or(&no_credentials, |provider| &provider.credentials),
+            &provider.credentials,
             gateway.key_policy.mode,
             None,
-            std::time::Instant::now(),
             true,
-        )
-        .available;
+        );
         // 主动限速：跳过名额满了的 Key（不排队），占到的名额持有到这一家的答复读完。
-        let limits = gateway
-            .provider(&target.relay.id)
-            .map(crate::gateway::store::GatewayProvider::key_limits)
-            .unwrap_or_default();
-        let Some((key, _slot)) = keys.into_iter().find_map(|key| {
-            key_pool::try_acquire(&key.key, limits, std::time::Instant::now())
+        let limits = provider.key_limits();
+        let Some((key, slot)) = keys.available.into_iter().find_map(|key| {
+            key_pool::try_acquire_for(&key.key, model, limits, policy, std::time::Instant::now())
+                .ok()
                 .map(|slot| (key, slot))
         }) else {
+            last_status = 429;
             last_error = format!(
-                "{} 的 Key 都在冷却、熔断中或达到了 Codex++ 本地限速上限",
+                "{} 没有能使用该生图模型的可用凭据，请检查模型限制、冷却状态和本地限速",
                 target.relay.name
             );
             continue;
         };
-        let relay = match crate::gateway::accounts::prepare_relay(&key.relay).await {
-            Ok(relay) => relay,
+        let mut candidate = route::GatewayCandidate {
+            relay: key.relay,
+            key: key.key,
+            upstream_model: model.to_string(),
+            window: None,
+            max_output_tokens: None,
+            limits,
+        };
+        let live_id = log.entry.id.clone();
+        let started = std::time::Instant::now();
+        let mut dispatched = false;
+        // 预占要包住登录准备和取消监听，未提交请求时由 AttemptSlot 退回 RPM。
+        let result = pipeline::with_dispatch(
+            &candidate,
+            policy,
+            Some(slot),
+            pipeline::cancellable(Some(&live_id), Some(stream), async {
+                pipeline::check_upstream_dispatch()?;
+                let relay = super::accounts::prepare_relay(&candidate.relay).await?;
+                let request = super::images::prepare_request_body_with_config(
+                    body, content_type, &relay, target.model.as_deref(), &gateway.image_config,
+                );
+                let mut send = async |body: &[u8], retry: bool| -> anyhow::Result<_> {
+                    pipeline::check_upstream_dispatch()?;
+                    log.entry.attempts += 1;
+                    log.entry.auto_retries += u32::from(retry);
+                    log.entry.relay_id = target.relay.id.clone();
+                    log.entry.relay_name = target.relay.name.clone();
+                    log.entry.account_identity = super::credentials::account_fingerprint(&relay);
+                    log.entry.upstream_model = model.to_string();
+                    log.entry.upstream_started_at_ms = Some(current_time_ms());
+                    crate::request_log::update_running(&log.entry);
+                    dispatched = true;
+                    let mut upstream = crate::protocol_proxy::open_gateway_image_request(
+                        &relay, edits, body, content_type, user_agent,
+                    ).await?;
+                    let headers = upstream.response.as_ref()
+                        .filter(|_| !upstream.is_success())
+                        .map(|response| response.headers().clone());
+                    let answer = upstream.read_body().await?;
+                    let failure = (!upstream.is_success()).then(|| {
+                        key_pool::classify_failure(upstream.status_code, &headers.unwrap_or_default(), &answer)
+                    });
+                    Ok((upstream, answer, failure))
+                };
+                // 图片重写可能耗时，提交首个 HTTP 请求前再消费一次期间到达的取消。
+                let mut reply =
+                    pipeline::cancellable(Some(&live_id), Some(stream), send(&request, false)).await??;
+                // 400/422 时仅重试一次。重试前再次检查取消，防止同时就绪的错误触发新调用。
+                if super::images::looks_like_unsupported_param_error(reply.0.status_code, &reply.1)
+                    && let Some(minimal) = super::images::strip_optional_fields_for_target(
+                        &request, content_type, Some(&relay), edits.then_some(reply.1.as_slice()),
+                    )
+                {
+                    match pipeline::cancellable(Some(&live_id), Some(stream), send(&minimal, true)).await? {
+                        Ok(retry) => reply = retry,
+                        Err(error) if error.is::<super::quota::SubscriptionBlocked>()
+                            || error.is::<pipeline::LocalRateLimited>()
+                            || error.is::<pipeline::DispatchBlocked>() => return Err(error),
+                        // 兼容重发本身未得到答复时沿用原来的参数错误，避免额外改派。
+                        Err(_) => {}
+                    }
+                }
+                Ok::<_, anyhow::Error>((relay, reply))
+            }),
+        ).await;
+        let result = result.unwrap_or_else(|cancelled| Err(cancelled.into()));
+        let (relay, (upstream, mut answer, failure)) = match result {
+            Ok(response) => response,
             Err(error) => {
+                if let Some(cancelled) = error.downcast_ref::<pipeline::Cancelled>() {
+                    log.record_error("499", cancelled.to_string());
+                    return write_error(stream, 499, &cancelled.to_string()).await;
+                }
                 last_error = format!("{}：{error:#}", target.relay.name);
+                if let Some(blocked) = error.downcast_ref::<super::quota::SubscriptionBlocked>() {
+                    last_status = blocked.status;
+                    if !dispatch_gate.allow_fallback(blocked.action) {
+                        break;
+                    }
+                } else if error.is::<pipeline::LocalRateLimited>() {
+                    last_status = 429;
+                } else if error.is::<pipeline::DispatchBlocked>() {
+                    last_status = 403;
+                } else {
+                    if dispatched {
+                        pipeline::record_candidate_failure(
+                            &candidate, &key_pool::FailureClass::ServerError, gateway.key_policy.disable_on_auth_error,
+                        );
+                    }
+                    last_status = 502;
+                }
                 continue;
             }
         };
-        let request = crate::gateway::images::prepare_request_body_with_config(
-            body,
-            content_type,
-            &relay,
-            target.model.as_deref(),
-            &gateway.image_config,
-        );
-        log.entry.attempts += 1;
-        log.entry.relay_id = target.relay.id.clone();
-        log.entry.relay_name = target.relay.name.clone();
-        log.entry.upstream_model = target
-            .model
-            .clone()
-            .or_else(|| requested.clone())
-            .unwrap_or_default();
-        let mut upstream = match crate::protocol_proxy::open_gateway_image_request(
-            &relay,
-            edits,
-            &request,
-            content_type,
-            user_agent,
-        )
-        .await
-        {
-            Ok(upstream) => upstream,
-            Err(error) => {
-                last_error = format!("{}：{error:#}", target.relay.name);
-                continue;
+        // 登录准备可能刷新过账号。失败只作用于实际出站使用的登录凭据。
+        candidate.relay = relay;
+        let mut try_next = super::images::should_try_next(upstream.status_code);
+        if let Some(class) = failure {
+            pipeline::record_candidate_failure(&candidate, &class, gateway.key_policy.disable_on_auth_error);
+            if matches!(class, key_pool::FailureClass::QuotaExhausted { .. })
+                && crate::official_login::member_uses_official_login_transport(&candidate.relay)
+            {
+                try_next = dispatch_gate.after_exhaustion(gateway, &candidate.relay);
             }
-        };
-        if has_more && crate::gateway::images::should_try_next(upstream.status_code) {
+        }
+        if try_next && targets[index + 1..].iter().any(|next| dispatch_gate.permits_transport(&next.relay)) {
+            last_status = upstream.status_code;
             last_error = format!("{} 返回 {}", target.relay.name, upstream.status_code);
             continue;
         }
-        let mut status = upstream.status();
-        let mut resp_content_type = if upstream.content_type.is_empty() {
+        let business_error = if upstream.is_success() {
+            super::images::normalize_image_response(&mut answer)
+        } else {
+            None
+        };
+        let status_code = if business_error.is_some() { 502 } else { upstream.status_code };
+        let status = crate::protocol_proxy::http_status_line(status_code);
+        let resp_content_type = if upstream.content_type.is_empty() {
             JSON.to_string()
         } else {
             upstream.content_type.clone()
         };
-        let mut answer = match upstream.read_body().await {
-            Ok(answer) => answer,
-            // 读答复时断了：和连不上一样，换下一家。
-            Err(error) => {
-                last_error = format!("{}：{error:#}", target.relay.name);
-                continue;
-            }
-        };
-        // 若上游仍因可选扩展参数 400/422 拒收，剥离非通用字段后对同一上游重试一次（#3503）。
-        if !upstream.is_success()
-            && crate::gateway::images::looks_like_unsupported_param_error(
-                upstream.status_code,
-                &answer,
-            )
-            && let Some(minimal_request) =
-                crate::gateway::images::strip_optional_fields_for_target(&request, content_type, Some(&relay))
-            && let Ok(mut retry_upstream) = crate::protocol_proxy::open_gateway_image_request(
-                &relay,
-                edits,
-                &minimal_request,
-                content_type,
-                user_agent,
-            )
-            .await
-        {
-            log.entry.auto_retries += 1;
-            if let Ok(retry_answer) = retry_upstream.read_body().await {
-                upstream = retry_upstream;
-                status = upstream.status();
-                resp_content_type = if upstream.content_type.is_empty() {
-                    JSON.to_string()
-                } else {
-                    upstream.content_type.clone()
-                };
-                answer = retry_answer;
-            }
-        }
-        if upstream.is_success() {
+        if let Some(message) = business_error {
+            // 业务失败不再派发，保留上游原始答复，避免重复生成与计费。
+            log.record_error(&status, message);
+        } else if upstream.is_success() {
+            key_pool::record_success_since(&candidate.key, model, None, started);
             if gateway.inline_image_urls_for(agent)
-                && let Ok(client) =
-                    crate::gateway::images::image_download_client_for_relay(&relay)
+                && let Ok(client) = super::images::image_download_client_for_relay(&candidate.relay)
             {
-                // 只给了图片链接的，下载下来补成 b64_json（Codex 只认它）；走这家自己的代理且禁用重定向。
-                answer = crate::gateway::images::inline_image_urls(answer, &client).await;
+                let download = super::images::inline_image_urls(answer, &client);
+                answer = match pipeline::cancellable(Some(&live_id), Some(stream), download).await {
+                    Ok(answer) => answer,
+                    Err(cancelled) => {
+                        log.record_error("499", cancelled.to_string());
+                        return write_error(stream, 499, &cancelled.to_string()).await;
+                    }
+                };
             }
-            // OpenAI Images 兼容：Grok Imagine 等上游成功 JSON 响应缺少 created 时补齐 Unix 秒整数（#3907）。
-            answer = crate::gateway::images::ensure_openai_image_created(answer);
-        }
-        log.entry.status_code = upstream.status_code;
-        log.entry.success = upstream.is_success();
-        if upstream.is_success() {
+            log.entry.status_code = status_code;
+            log.entry.success = true;
             log.record_usage_json(&answer);
         } else {
             let preview: String = String::from_utf8_lossy(&answer).chars().take(460).collect();
-            log.entry.error = Some(format!(
-                "上游「{}」返回 HTTP {}：{}",
-                target.relay.name, upstream.status_code, preview
+            log.record_error(&status, format!(
+                "上游「{}」返回 HTTP {}：{}", target.relay.name, upstream.status_code, preview
             ));
         }
-        write_http_response(stream, &status, &resp_content_type, &answer).await?;
+        log.deliver(write_http_response(stream, &status, &resp_content_type, &answer)).await?;
+        log.deliver(stream.shutdown()).await?;
         log_helper_response(
-            if upstream.is_success() {
-                "gateway.image_ok"
-            } else {
-                "gateway.image_upstream_error"
-            },
+            if log.entry.success { "gateway.image_ok" } else { "gateway.image_upstream_error" },
             method,
             path,
             &status,
             remote_addr_text,
         );
-        stream.shutdown().await?;
         return Ok(());
     }
     let message = format!("生图失败：{last_error}");
-    log.record_error("502", message.clone());
-    write_error(stream, 502, &message).await
+    log.record_error(&last_status.to_string(), message.clone());
+    write_error(stream, last_status, &message).await
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -474,6 +541,7 @@ pub(crate) async fn open_responses_for_agent(
     session_headers: ProxySessionHeaders<'_>,
     live_request_id: Option<&str>,
     client: Option<&tokio::net::TcpStream>,
+    redaction: &mut Option<Box<super::redaction::RedactionSession>>,
 ) -> anyhow::Result<(UpstreamProxyResponse, Option<KeySlot>)> {
     anyhow::ensure!(*agent == ToolId::Codex, "仅支持 Codex 接入本地服务");
     let settings = SettingsStore::default().load().unwrap_or_default();
@@ -483,8 +551,15 @@ pub(crate) async fn open_responses_for_agent(
         .with_extension_providers()
         .into_agent_scope(agent);
     let mut request: Value = serde_json::from_str(request_body)?;
+    *redaction = super::redaction::RedactionSession::from_settings(&gateway.redaction).map(Box::new);
     // 文件在改派、压缩回退、协议转换之前固定到上传账号。失效的本地 id 也不能回落到普通路由。
-    if let Some(opened) = super::responses_files::open_if_bound(&gateway, agent, request_path, &mut request).await {
+    if let Some(opened) = pipeline::cancellable(
+        live_request_id,
+        client,
+        Box::pin(super::responses_files::open_if_bound(
+            &gateway, agent, request_path, &mut request, live_request_id, redaction.as_deref_mut(),
+        )),
+    ).await? {
         return Ok(opened);
     }
     // 起名模型：Codex 给会话起名的请求改发到绑定指定的模型，不落到订阅额度上。
@@ -538,7 +613,8 @@ pub(crate) async fn open_responses_for_agent(
             request_body.as_bytes(),
         );
     }
-    if *agent == ToolId::Codex && conversation_request
+    let native_pinned = super::native_models::is_pinned(&gateway, agent, model);
+    if *agent == ToolId::Codex && conversation_request && !native_pinned
         && let Some(binding) = gateway.active_binding(agent)
     {
         let (slug, _) = crate::model_suffix::parse_model_suffix(model.trim());
@@ -556,64 +632,29 @@ pub(crate) async fn open_responses_for_agent(
             .map(str::to_string)
     });
     let mut dynamic_notes = Vec::new();
-    let mut effective_target_model: Option<String> = None;
-    if gateway.dynamic_routing.enabled
+    let target = if gateway.dynamic_routing.enabled
         && conversation_request
+        && !native_pinned
         && !super::subagent_models::pinned_child(&gateway, agent, session_headers, model)
         && !super::dynamic_route::is_websocket_continuation(&request)
     {
-        let signals = super::dynamic_route::RequestSignals::extract(&request, request_path, model);
-        let matched = match super::dynamic_route::evaluate_rules(
-            &gateway.dynamic_routing,
-            agent.as_str(),
-            model,
-            &signals,
-        ) {
-            Some(found) => Some(found),
-            None if gateway.dynamic_routing.intent.enabled => {
-                super::dynamic_route::classify_intent(
-                    &settings,
-                    &gateway,
-                    &gateway.dynamic_routing,
-                    agent.as_str(),
-                    model,
-                    &signals,
-                )
-                .await
-            }
-            None => None,
-        };
-        if let Some(m) = matched {
-            if route::preview_plan_for_request(
-                &gateway,
-                agent,
-                &m.target_model,
-                conversation.as_deref(),
-                &request,
-            )
-            .is_ok()
-            {
-                dynamic_notes.push(m.reason);
-                effective_target_model = Some(m.target_model);
-            }
-        }
-    }
-    let mut plan = route::resolve_plan_for_request(
-        &gateway,
-        agent,
-        effective_target_model.as_deref().unwrap_or(model),
-        conversation.as_deref(),
-        &request,
-    ).inspect_err(|_| {
-        // 托管记忆请求不走意图分类，此处失败时还没有向上游发过请求。
-        if is_memory_request && let Some(id) = live_request_id {
-            crate::request_log::mark_local_rejection(id);
-        }
-    })?;
-    if effective_target_model.is_some() {
-        // 动态规则改派时不覆盖原模型组的会话粘滞记录。
-        plan.sticky_ttl = None;
-    }
+        pipeline::cancellable(live_request_id, client, Box::pin(super::dynamic_route::resolve_target(
+            &settings, &gateway, agent, model, request_path, conversation.as_deref(), &request,
+        ))).await?
+    } else {
+        None
+    };
+    let mut plan = if let Some((plan, reason)) = target {
+        dynamic_notes.push(reason);
+        plan
+    } else {
+        route::resolve_plan_for_request(&gateway, agent, model, conversation.as_deref(), &request)
+            .inspect_err(|_| {
+                if is_memory_request && let Some(id) = live_request_id {
+                    crate::request_log::mark_local_rejection(id);
+                }
+            })?
+    };
     // 工具输出省 Token 压缩（默认关闭，保守白名单仅压缩 CLI 工具输出）。
     if gateway.tool_output_compression.enabled {
         let stats = super::tool_compress::compress_request_json(
@@ -623,6 +664,9 @@ pub(crate) async fn open_responses_for_agent(
         if let Some(note) = stats.note() {
             dynamic_notes.push(note);
         }
+    }
+    if let Some(session) = redaction.as_mut() {
+        session.redact_json_value(&mut request);
     }
     crate::responses_websocket::restrict_plan(&mut plan)?;
     // 压缩模型（#3142）：压缩请求先改发到绑定里的压缩模型，失败回退原模型；没配置时照原样走。
@@ -657,6 +701,11 @@ pub(crate) async fn open_responses_for_agent(
             let mut merged = response.request_trace.take().unwrap_or_default();
             merged.model = trace.model;
             merged.attempts = trace.attempts.max(merged.attempts);
+            // 内层只知道最后一个候选的重试。前一家也曾重试时，以派发层累计值为准。
+            if trace.auto_retries > merged.auto_retries {
+                merged.auto_retries = trace.auto_retries;
+                merged.retry_reasons = trace.retry_reasons;
+            }
             // 上游真正发出的时刻在网关这层记的，内层协议代理的痕迹里没有时，带过去：
             // 否则 Codex（Responses）请求的日志详情里没有「转发前耗时」（#3318）。
             if merged.attempt_started_at_ms.is_none() {
@@ -686,6 +735,49 @@ pub(crate) async fn open_responses_for_agent(
         }
         GatewayUpstream::Native(_) => anyhow::bail!("Responses 客户端不会走 Anthropic 原样转发"),
     }
+}
+
+/// 处理原生 SSE 流分片还原，兼容跨 TCP 包切分的多字节 UTF-8 序列。
+pub(crate) fn restore_stream_chunk(
+    restorer: &mut crate::gateway::redaction::StreamRestorer<'_>,
+    utf8_pending: &mut Vec<u8>,
+    bytes: &[u8],
+) -> Vec<u8> {
+    if utf8_pending.is_empty()
+        && let Ok(text) = std::str::from_utf8(bytes)
+    {
+        return restorer.push(text).into_bytes();
+    }
+    utf8_pending.extend_from_slice(bytes);
+    let mut out = Vec::new();
+    let mut offset = 0usize;
+    while offset < utf8_pending.len() {
+        match std::str::from_utf8(&utf8_pending[offset..]) {
+            Ok(valid) => {
+                out.extend_from_slice(restorer.push(valid).as_bytes());
+                offset = utf8_pending.len();
+            }
+            Err(err) => {
+                let valid_len = err.valid_up_to();
+                if valid_len > 0 {
+                    if let Ok(valid) = std::str::from_utf8(&utf8_pending[offset..offset + valid_len])
+                    {
+                        out.extend_from_slice(restorer.push(valid).as_bytes());
+                    }
+                    offset += valid_len;
+                }
+                if let Some(invalid_len) = err.error_len() {
+                    out.extend_from_slice(restorer.finish().as_bytes());
+                    out.extend_from_slice(&utf8_pending[offset..offset + invalid_len]);
+                    offset += invalid_len;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    utf8_pending.drain(..offset);
+    out
 }
 
 fn cooling_message(wait: std::time::Duration, trace: &crate::request_log::RequestTrace) -> String {
@@ -759,6 +851,10 @@ pub fn exposed_models(gateway: &GatewaySettings, agent: &ToolId) -> Vec<String> 
         .map(|binding| route::codex_binding_models(&gateway, binding))
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+#[path = "server_delivery_tests.rs"]
+mod delivery_tests;
 
 #[cfg(test)]
 mod tests {

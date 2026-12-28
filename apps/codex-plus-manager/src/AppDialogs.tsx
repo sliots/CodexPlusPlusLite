@@ -2,6 +2,7 @@
 import { CheckCircle2, Copy, Download, Info, Trash2, TriangleAlert, CircleX, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { tryWriteClipboardText } from "@/lib/utils";
 import { noticeDuration, noticeTone } from "./notice-model";
 import { t, tf } from "@/i18n";
 import { useModalShell } from "./use-modal-shell";
@@ -18,7 +19,7 @@ export function NoticeDialog({
   const tone = noticeTone(notice.status);
   const duration = noticeDuration(tone, notice.message);
   const [paused, setPaused] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null);
   const remaining = useRef(duration);
 
   useEffect(() => {
@@ -34,8 +35,8 @@ export function NoticeDialog({
   }, [paused]);
 
   const Icon = tone === "error" ? CircleX : tone === "warning" ? TriangleAlert : tone === "info" ? Info : CheckCircle2;
-  const copyDetails = () => {
-    void navigator.clipboard?.writeText(`${notice.title}\n${notice.message}`).then(() => setCopied(true)).catch(() => undefined);
+  const copyDetails = async () => {
+    setCopied(await tryWriteClipboardText(`${notice.title}\n${notice.message}`));
   };
 
   return (
@@ -63,6 +64,7 @@ export function NoticeDialog({
               {copied ? t("已复制") : t("复制详情")}
             </button>
           ) : null}
+          {copied === false ? <p>{t("复制失败，请检查剪贴板权限。")}</p> : null}
         </div>
         <button aria-label={t("关闭提示")} className="toast-dismiss" onClick={onClose} type="button">
           <X aria-hidden="true" />

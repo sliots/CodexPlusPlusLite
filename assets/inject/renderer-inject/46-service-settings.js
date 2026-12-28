@@ -28,7 +28,7 @@
     sessionManagerMessage: "",
   };
 
-  // 语音服务预设：只改端点、模型与 provider（默认端点与管理器 dictation-settings.ts 的默认值一致）。
+  // 语音服务预设：服务地址变化时由后端在同一次保存中解除旧密钥和环境变量的绑定。
   const codexPlusDictationPresets = {
     sensevoice: { provider: "sensevoice", baseUrl: "local://sensevoice", model: "SenseVoiceSmall (INT8)" },
     groq: { provider: "api", baseUrl: "https://api.groq.com/openai/v1", model: "whisper-large-v3-turbo" },
@@ -501,7 +501,20 @@
     return "";
   }
 
-  /** 重建一节；焦点在节内的输入框上时，重建后放回同一个字段。 */
+  const codexPlusDeferredServiceSections = new WeakSet();
+  const codexPlusQueuedServiceSections = new Set();
+
+  function queueCodexPlusServiceRefresh(section) {
+    if (!section || codexPlusQueuedServiceSections.has(section)) return;
+    // change / focusout 期间 activeElement 可能短暂指向 body。等焦点移到下一个字段再决定是否重建。
+    codexPlusQueuedServiceSections.add(section);
+    setTimeout(() => {
+      codexPlusQueuedServiceSections.delete(section);
+      refreshCodexPlusServiceSection(section);
+    }, 0);
+  }
+
+  /** 等当前输入框提交后再重建，保留选区、输入法组合和密码框原生 change 行为。 */
   function refreshCodexPlusServiceSection(section) {
     closeCodexPlusServiceMenu();
     const render = section === "dictation" ? renderCodexPlusDictationServiceSection
@@ -511,6 +524,16 @@
     if (!render) return;
     document.querySelectorAll(`[data-codex-plus-service-section="${section}"]`).forEach((node) => {
       const active = document.activeElement && node.contains(document.activeElement) ? document.activeElement : null;
+      if (active?.matches?.(".codex-plus-service-input")) {
+        if (!codexPlusDeferredServiceSections.has(node)) {
+          codexPlusDeferredServiceSections.add(node);
+          active.addEventListener("focusout", () => {
+            codexPlusDeferredServiceSections.delete(node);
+            if (node.isConnected) queueCodexPlusServiceRefresh(section);
+          }, { once: true });
+        }
+        return;
+      }
       const focusAttr = active ? [...active.attributes].find((attr) => attr.name.startsWith("data-codex-plus-")) : null;
       node.insertAdjacentHTML("afterend", render());
       const next = node.nextElementSibling;
@@ -599,38 +622,43 @@
   }
 
   /**
-   * 写一组设置到后端：本地先合并（页面立即按新值显示），后端只收到 patch。
-   * 写失败时提示原因，并重新读一次后端设置，页面回到真实值。
+   * 服务每次更新一个后端字段，密钥只进入请求，本地只更新是否已配置。
    */
-  async function writeCodexPlusServiceSettings(localPatch, remotePatch, section) {
-    const seq = ++codexPlusBackendSettingsSeq;
-    codexPlusBackendSettings = { ...codexPlusBackendSettings, ...localPatch };
-    if (section) refreshCodexPlusServiceSection(section);
-    let result;
-    try {
-      result = await postJson("/settings/set", remotePatch);
-    } catch (error) {
-      result = { status: "failed", message: error?.message || String(error) };
+  async function writeCodexPlusServiceSettings(localPatch, remotePatch, section, credentialInput) {
+    const [key] = Object.keys(localPatch);
+    if (credentialInput) {
+      // 绑定用户填写凭据时看到的地址，不能使用心跳刷新后的另一窗口配置。
+      const form = credentialInput.closest("[data-codex-plus-service-section]");
+      const address = form?.querySelector?.('[data-codex-plus-dictation-field="baseUrl"]')?.value;
+      if (typeof address !== "string") {
+        queueCodexPlusServiceRefresh("dictation");
+        showToast("语音服务地址已变更，请确认后重新填写密钥或环境变量", { type: "error" });
+        return false;
+      }
+      remotePatch = { dictation: { ...remotePatch.dictation, expectedBaseUrl: address } };
     }
-    if (!result || result.status === "failed") {
-      showToast(`保存失败：${result?.message || "未连接"}`, { type: "error" });
-      await loadBackendSettings();
-    } else if (seq === codexPlusBackendSettingsSeq) {
-      codexPlusBackendSettings = { ...codexPlusBackendSettings, ...result };
+    const saving = writeCodexPlusBackendSetting(key, localPatch[key], remotePatch);
+    queueCodexPlusServiceRefresh(section);
+    const saved = await saving;
+    if (!saved) {
+      queueCodexPlusServiceRefresh(section || "dictation");
+      return false;
     }
-    for (const key of Object.keys(remotePatch)) {
-      if (typeof emitCodexPlusSettingsChanged === "function") emitCodexPlusSettingsChanged(key, codexPlusBackendSettings[key], true);
+    if (typeof emitCodexPlusSettingsChanged === "function") {
+      const [remoteKey] = Object.keys(remotePatch);
+      emitCodexPlusSettingsChanged(remoteKey, saved[remoteKey], true);
     }
-    if (section) refreshCodexPlusServiceSection(section);
+    queueCodexPlusServiceRefresh(section);
+    return true;
   }
 
-  function setCodexPlusDictationFields(patch, rerender) {
-    const dictation = { ...codexPlusDictationSettings(), ...patch };
+  function setCodexPlusDictationFields(patch, rerender, credentialInput) {
+    const dictation = { ...patch };
     if (typeof patch.apiKey === "string") {
       delete dictation.apiKey;
       dictation.apiKeyConfigured = patch.apiKey.trim() !== "";
     }
-    return writeCodexPlusServiceSettings({ dictation }, { dictation: patch }, rerender ? "dictation" : "");
+    return writeCodexPlusServiceSettings({ dictation }, { dictation: patch }, rerender ? "dictation" : "", credentialInput);
   }
 
   function clampCodexPlusServiceNumber(value, range, fallback) {
@@ -693,7 +721,8 @@
         void setCodexPlusDictationFields({ timeoutSeconds: value }, false);
       } else {
         // 地址、环境变量改了会影响「配置不完整」提示，重建一下这节。
-        void setCodexPlusDictationFields({ [key]: dictationField.value.trim() }, key === "baseUrl" || key === "model" || key === "apiKeyEnv");
+        void setCodexPlusDictationFields({ [key]: dictationField.value.trim() },
+          key === "baseUrl" || key === "model" || key === "apiKeyEnv", key === "apiKeyEnv" ? dictationField : null);
       }
       return true;
     }
@@ -708,7 +737,7 @@
       // 留空表示不改。
       if (!value) return true;
       secret.value = "";
-      void setCodexPlusDictationFields({ apiKey: value }, true);
+      void setCodexPlusDictationFields({ apiKey: value }, true, secret);
       return true;
     }
     return !!target?.closest?.("[data-codex-plus-dictation-hotkey]");
@@ -759,7 +788,7 @@
         options: [{ value: "clear", label: "清除" }],
       })).then((answer) => {
         if (answer?.value !== "clear") return;
-        void setCodexPlusDictationFields({ apiKey: "" }, true);
+        void setCodexPlusDictationFields({ apiKey: "" }, true, clear);
       });
       return true;
     }

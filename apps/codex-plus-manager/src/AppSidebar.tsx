@@ -37,7 +37,9 @@ import {
 import { managerNavPages, type ManagerExtensionPage, type ManagerNavGroup } from "./extension-manager-pages";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { AgentGlyph, useGatewayPayload } from "./hub-shared";
-import { paletteShortcut } from "./command-palette-model";
+import { filterCommands, paletteShortcut } from "./command-palette-model";
+import { CxSearch } from "./cx-layout";
+import { onTabListKeyDown } from "./tablist-keys";
 import { agentName } from "./gateway-model";
 import { agentTabGroups, pageVisibleForTool } from "./page-groups";
 import { AppSelect } from "./AppSelect";
@@ -70,6 +72,7 @@ type SettingsNavEntry = {
   sections?: string[];
   group: "app" | "agent" | "tools";
   keywords?: string;
+  searchLabels?: string[];
 };
 
 
@@ -98,9 +101,9 @@ export function CustomizeTabs({ route, activeTool, onNavigate }: { route: Route;
     .filter((item): item is (typeof routes)[number] => Boolean(item) && (!item!.tools || pageVisibleForTool(item!, activeTool)));
   const label = (routeId: Route) => (routeId === "context" ? "MCP" : routeId === "skills" ? "Skills" : t("提示词"));
   return (
-    <nav aria-label={t("工具与提示词")} className="tp-tabs cx-pills" role="tablist">
+    <nav aria-label={t("工具与提示词")} className="tp-tabs cx-pills" onKeyDown={onTabListKeyDown} role="tablist">
       {items.map((item) => (
-        <button aria-selected={route === item.id} data-active={route === item.id} key={item.id} onClick={() => onNavigate(item.id)} role="tab" type="button">
+        <button aria-selected={route === item.id} data-active={route === item.id} key={item.id} onClick={() => onNavigate(item.id)} role="tab" tabIndex={route === item.id ? 0 : -1} type="button">
           {label(item.id)}
         </button>
       ))}
@@ -159,7 +162,7 @@ export function AppSidebar({
   /** 整体设置页当前显示的卡片。 */
   settingsSections?: string[];
   /** 打开某个设置分类（整体设置页的分类带卡片 id）。 */
-  onOpenSettings?: (route: Route, sections?: string[]) => void;
+  onOpenSettings?: (route: Route, sections?: string[], matchedLabel?: string) => void;
   /** 设置模式左上角「返回」：回到进设置前的页面。 */
   onExitSettings?: () => void;
 }) {
@@ -168,6 +171,9 @@ export function AppSidebar({
   // Lite 只有 Codex。展开状态独立于选中页面，首次进入总览也能直接访问子菜单。
   const [collapsedAgent, setCollapsedAgent] = useState<string | null>(null);
   const settingsMode = settingsModeRoutes.has(route);
+  useEffect(() => {
+    if (!settingsMode) setSettingsQuery("");
+  }, [settingsMode]);
   const onGlobalPage = globalNavigationRoutes.includes(route);
   const themeLabel = theme === "dark" ? t("切换到浅色") : t("切换到深色");
   const connectedAgents = new Set((gateway?.agents ?? []).filter((agent) => agent.enabled).map((agent) => agent.agent as string));
@@ -177,7 +183,7 @@ export function AppSidebar({
   useEffect(() => {
     if (gateway) storeCachedGatewayInUse(gatewayInUse);
   }, [gateway, gatewayInUse]);
-  const openSettings = (entryRoute: Route, sections?: string[]) => (onOpenSettings ? onOpenSettings(entryRoute, sections) : onNavigate(entryRoute));
+  const openSettings = onOpenSettings ?? onNavigate;
   // 选中底色是一块在条目之间滑动的色块：选中项或展开状态变了就滑过去。
   const navRef = useRef<HTMLElement>(null);
   useSideIndicator(navRef, [settingsMode, route, settingsSections.join(","), activeTool, collapsedAgent ?? "", activeExtensionKey ?? ""].join("|"));
@@ -186,8 +192,8 @@ export function AppSidebar({
     const codexAvailable = tools.some((tool) => tool.id === "codex" && tool.switchable);
     const entries = settingsNavEntries(codexAvailable);
     const activeKey = activeSettingsEntry(entries, route, settingsSections);
-    const query = settingsQuery.trim().toLowerCase();
-    const shown = query ? entries.filter((entry) => `${entry.label} ${entry.keywords ?? ""}`.toLowerCase().includes(query)) : entries;
+    const shown = filterCommands(entries, settingsQuery);
+    const openEntry = (entry: (typeof shown)[number]) => openSettings(entry.route, entry.sections, entry.matchedLabel);
     const groups: Array<{ id: SettingsNavEntry["group"]; label?: string }> = [{ id: "app" }, { id: "agent" }, { id: "tools" }];
     return (
       <aside className="side cx-side" data-mode="settings">
@@ -196,19 +202,13 @@ export function AppSidebar({
           <ArrowLeft aria-hidden="true" />
           <span>{t("返回")}</span>
         </button>
-        <label className="cx-side-search">
-          <Search aria-hidden="true" />
-          <input
-            aria-label={t("搜索设置")}
-            onChange={(event) => setSettingsQuery(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && shown[0]) openSettings(shown[0].route, shown[0].sections);
-              if (event.key === "Escape") setSettingsQuery("");
-            }}
-            placeholder={t("搜索设置")}
-            value={settingsQuery}
-          />
-        </label>
+        <CxSearch
+          className="cx-side-search"
+          onEnter={() => { if (shown[0]) openEntry(shown[0]); }}
+          onQuery={setSettingsQuery}
+          placeholder={t("搜索设置")}
+          query={settingsQuery}
+        />
         <nav aria-label={t("设置分类")} className="cx-side-nav" data-tour="settings" ref={navRef}>
           <i aria-hidden="true" className="cx-side-indicator" />
           {groups.map((group) => {
@@ -226,7 +226,8 @@ export function AppSidebar({
                       className={`cx-side-item ${selected ? "active" : ""}`}
                       data-settings-entry={entry.key}
                       key={entry.key}
-                      onClick={() => openSettings(entry.route, entry.sections)}
+                      onClick={() => openEntry(entry)}
+                      title={settingsQuery ? entry.label : undefined}
                       type="button"
                     >
                       {entry.key === "codex" ? <AgentGlyph agent="codex" className="cx-side-icon" /> : <Icon aria-hidden="true" className="cx-side-icon" />}

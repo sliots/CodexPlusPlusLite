@@ -27,11 +27,6 @@ import { isAggregateRelayProfile } from "./relay-profile-editing";
 import { isKnownRoute, type Route } from "./routes";
 import { resolveRouteAlias } from "./route-aliases";
 
-export async function extensionCommunityRequest<T = Record<string, unknown>>(action: string, params?: Record<string, unknown>): Promise<T> {
-  const mod = await import("./CommunityExtensionsPanel");
-  return mod.request<T>(action, params);
-}
-
 /// 多开启动后轮询「就绪/失败」结论的节奏：worker 最长等 90 秒就绪，这里给到 2 分钟。
 export const MULTI_LAUNCH_POLL_INTERVAL_MS = 3000;
 
@@ -51,6 +46,8 @@ export type MultiLaunchResult = CommandResult<{
   /** 实例已在运行、本次没有重新写入供应商配置（需要「重启」才生效）。 */
   alreadyRunning?: boolean;
   instanceId?: string;
+  generation?: number;
+  startedAtMs?: number;
   profileId?: string;
   pid?: number;
   debugPort?: number;
@@ -211,7 +208,7 @@ export function providerSyncProgressMessage(result: CommandResult<ProviderSyncPa
 }
 
 export function syncMarketInstalledState(current: ScriptMarketResult | null, userScripts: UserScriptInventory): ScriptMarketResult | null {
-  if (!current) return current;
+  if (!current || userScripts.error) return current;
   const installed = new Map(
     (userScripts.scripts ?? [])
       .filter((script) => script.market_id)
@@ -272,8 +269,11 @@ export function settingsSectionsFor(sectionId: string): string[] {
   return entry?.sections ?? ["app-settings-general"];
 }
 
-export function contextEntriesWithLiveEntries(settings: BackendSettings, liveEntries: CodexContextEntries | null): CodexContextEntries {
-  const commonEntries = contextEntriesFromSettings(settings);
+export function contextEntriesWithLiveEntries(
+  settings: BackendSettings,
+  liveEntries: CodexContextEntries | null,
+  commonEntries = contextEntriesFromSettings(settings),
+): CodexContextEntries {
   if (!liveEntries) return commonEntries;
   const liveByKind: Record<ContextKind, Map<string, CodexContextEntry>> = {
     mcp: new Map(liveEntries.mcpServers.map((entry) => [entry.id, entry])),
@@ -355,7 +355,8 @@ export function loadInitialRoute(): Route {
   const previewRoute = initialPreviewRoute();
   const previewTarget = previewRoute ? resolveRouteAlias<string>(previewRoute) : null;
   if (previewTarget && isKnownRoute(previewTarget)) {
-    return previewTarget;
+    // 旧共享供应商页已移除。启动预览尚无当前 Agent，沿用默认的 Codex 供应商入口。
+    return previewTarget === "gatewayProviders" ? "relay" : previewTarget;
   }
   if (params.get("showUpdate") === "1" || window.location.hash === "#about") {
     return "settings";

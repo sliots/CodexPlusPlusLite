@@ -54,7 +54,7 @@ test("保存设置失败时保留草稿并中止两种 Codex 接入操作", asyn
       t: (message: string) => message,
       showNotice: (_title: string, message: string) => notices.push(message),
     });
-    vm.runInContext(transpile(`const ${declaration(name).getText(app)}; globalThis.apply = ${name};`), context);
+    vm.runInContext(transpile(`const ${declaration("saveBeforeInjection").getText(app)}; const ${declaration(name).getText(app)}; globalThis.apply = ${name};`), context);
     assert.equal(await context.apply(), false);
     assert.deepEqual(calls, ["save_settings"]);
     assert.deepEqual(notices, ["保存失败"]);
@@ -70,4 +70,42 @@ test("uiLanguage 静默同步失败时不把 failed 响应回写进 settings (#3
     /if\s*\(!result\?\.settings\s*\|\|\s*!isSuccessStatus\(result\.status\)\)\s*return;/,
     "uiLanguage 同步遇到 failed 响应时必须直接返回，不能覆盖状态引发循环重试",
   );
+});
+
+test("Lite 导入预览不能触发自动保存，确认时沿用预览版本", async () => {
+  const draft = { relayProfiles: [], codexAppNativePredictions: true };
+  const preview = { relayProfiles: [], codexAppNativePredictions: false };
+  for (const outcome of ["cancel", "conflict", "ok"]) {
+    const calls: string[] = [];
+    let applied = 0;
+    const context = vm.createContext({
+      settings: { settings: draft }, settingsForm: draft,
+      t: (value: string) => value, tf: (value: string) => value,
+      open: async () => "fixture.json",
+      normalizeSettings: (value: unknown) => value,
+      appConfirm: async () => outcome !== "cancel",
+      run: (work: () => unknown) => work(),
+      call: async (command: string, args: any) => {
+        calls.push(command);
+        if (command === "preview_import_settings") return { status: "ok", revision: "snapshot", settings: preview };
+        assert.equal(command, "save_imported_settings");
+        assert.equal(args.expectedRevision, "snapshot");
+        assert.equal(args.settings, preview);
+        return { status: outcome === "ok" ? "ok" : "failed", settings: preview };
+      },
+      acceptSavedSettings: (value: any, previous: unknown) => {
+        assert.equal(previous, draft);
+        assert.equal(value.settings, preview);
+        applied++;
+      },
+      showNotice: () => {},
+      stringifyError: (error: unknown) => { throw error; },
+      isSuccessStatus: (status: string) => status === "ok",
+    });
+    vm.runInContext(transpile("const " + declaration("importSettings").getText(app) + "; globalThis.apply = importSettings;"), context);
+    await context.apply();
+    assert.deepEqual(calls, outcome === "cancel" ? ["preview_import_settings"] : ["preview_import_settings", "save_imported_settings"]);
+    assert.equal(applied, outcome === "ok" ? 1 : 0);
+    assert.equal(draft.codexAppNativePredictions, true);
+  }
 });

@@ -201,6 +201,32 @@ fn edits_for_one_agent_do_not_touch_others() {
     assert!(set_group_enabled_for(&store, Some("codex"), &id, false).is_err());
 }
 
+#[test]
+fn checked_group_edits_require_the_original_source_and_snapshot() {
+    let mut gateway = GatewaySettings::default();
+    let original = group("shared", &["a"]);
+    gateway.groups = vec![original.clone()];
+    gateway
+        .agent_groups
+        .insert("other".into(), vec![group("shared", &["b"])]);
+    let (_temp, store) = store_with(&gateway);
+    let input = GroupInput {
+        id: original.id.clone(),
+        name: "renamed".into(),
+        members: original.members.clone(),
+        ..Default::default()
+    };
+    let save = |owner| apply::save_group_for_checked(&store, Some(owner), &input, Some(&original));
+    assert!(save("other").is_err());
+    save("codex").unwrap();
+    assert!(save("codex").is_err());
+    delete_group_for(&store, Some("codex"), "shared").unwrap();
+    assert!(save("codex").is_err());
+    let saved = disk(&store);
+    assert_eq!(saved["agentGroups"]["codex"], json!([]));
+    assert_eq!(saved["agentGroups"]["other"][0]["members"][0]["model"], "b");
+}
+
 /// 历史客户端专用路由组不能通过 Codex 列表或 HTTP 网关暴露。
 #[test]
 fn only_codex_models_are_exposed_and_legacy_groups_do_not_leak() {

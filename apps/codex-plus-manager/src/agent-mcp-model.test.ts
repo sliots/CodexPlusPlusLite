@@ -1,3 +1,4 @@
+import { setContextEntryEnabled } from "./context-config-text.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bodyEnabledState, editedEnabledState, mcpCount, mcpOn, MCP_AGENTS, mergeMcpRows } from "./agent-mcp-model.ts";
@@ -26,6 +27,32 @@ test("表体的启停只认根字段，子表里的 enabled 不算", () => {
   assert.equal(bodyEnabledState("command = \"x\"\n[env]\nenabled = false\n"), undefined);
 });
 
+test("启停只修改根开关，保留多行字符串、数组、子表和行内注释", () => {
+  const prefix = [
+    'command = "local"',
+    'description = """',
+    "enabled = false",
+    "disabled = true",
+    "[metadata]",
+    '"""',
+    'args = [',
+    '  "enabled = false",',
+    ']',
+    "# enabled = false",
+  ].join("\n");
+  const nested = "[tools.search]\nenabled = false # 工具\ndisabled = true\n";
+  const original = prefix + '\n"enabled" = true # 服务\n' + nested;
+  assert.equal(bodyEnabledState(original), true);
+  assert.equal(bodyEnabledState(prefix + "\n" + nested), undefined);
+  const disabled = setContextEntryEnabled(original, false);
+  assert.equal(disabled, prefix + '\n"enabled" = false # 服务\n' + nested);
+  assert.equal(setContextEntryEnabled(disabled, true), original);
+  assert.equal(bodyEnabledState("enabled = true\ndisabled = true\n"), false);
+  const legacy = setContextEntryEnabled("disabled = true # 历史\n" + nested, true);
+  assert.equal(bodyEnabledState(legacy), true);
+  assert.ok(legacy.endsWith("disabled = false # 历史\n" + nested));
+});
+
 test("#3115：编辑器里把插件改成 enabled = false 要生效，没动启停行时沿用原状态", () => {
   assert.equal(editedEnabledState("enabled = true\n", "enabled = false\n"), false);
   assert.equal(editedEnabledState("enabled = false\n", "enabled = true\n"), true);
@@ -40,7 +67,7 @@ test("#3115：保存时 Codex 以编辑器里改过的启停为准，不再一�
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(new URL("./ManagementPages.tsx", import.meta.url), "utf8");
   assert.match(page, /editedEnabledState\(editor\.row\?\.body, body\) \?\? editor\.row\?\.byAgent\.codex\?\.enabled \?\? true/);
-  assert.match(page, /writeEntry\(id, enabledBody\(body, enabled\)\)/);
+  assert.match(page, /writeEntry\(id, body, \{ enabled, createOnly: !editor\.row \}\)/);
 });
 
 test("#3115：「切换时保留」在连接页对直连和网关都可见，不再藏在直连供应商编辑里", async () => {

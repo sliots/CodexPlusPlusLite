@@ -107,7 +107,7 @@ test("Codex 直连目录点击 ChatGPT auth.json 以及从「Codex 登录身份�
 test("账号聚合从本地项目新建 Codex 对话，取消选择不启动也不改登录身份", async () => {
   const calls: unknown[] = [];
   let project: string | null = null;
-  let effect: (() => void) | undefined;
+  const effects: (() => void)[] = [];
   const ui = gatewayUI(async (command, args) => {
     if (command === "get_native_auth_state") {
       return { status: "ok", selection: { mode: "account", accountRef: "fixture" }, accounts: [] };
@@ -116,7 +116,7 @@ test("账号聚合从本地项目新建 Codex 对话，取消选择不启动也�
     return { status: "failed", message: "打开失败" };
   }, {
     pickDirectory: async () => project,
-    useEffect: (run) => { effect = run; },
+    useEffect: (run) => { effects.push(run); },
   });
   ui.publishGatewayPayload(gatewayData());
   const form = {
@@ -126,8 +126,7 @@ test("账号聚合从本地项目新建 Codex 对话，取消选择不启动也�
   const view = ui.mount(ui.RelayScreen, { form, actions: {} });
   const auth = ui.mount(find(view(), p => typeof p.onImportAuthJson === "function"));
   auth();
-  assert.ok(effect);
-  effect();
+  for (const effect of effects) effect();
   const flush = () => new Promise<void>(resolve => setImmediate(resolve));
   await flush();
   action(auth(), "选择项目并新建").onClick();
@@ -145,17 +144,22 @@ test("空池切到聚合后自定义供应商写入共享池；直连按协议�
     const { catalog, custom, commands, saved } = codex(aggregate);
     if (aggregate) assert.match(text(catalog()), /GitHub Copilot/);
     const draft = providerDraftFromEntry(entry("custom", { protocol }));
-    custom().onSubmit({ ...draft, keys: "fake" });
+    const form = custom();
+    assert.equal(form.codexDirect, !aggregate);
+    form.onSubmit({ ...draft, keys: "fake", localCompactionPromptAtEnd: true, maxOutputTokens: "8192" });
     await new Promise<void>(resolve => setImmediate(resolve));
     const creates = commands.filter(([name]) => name === "create_gateway_provider");
     if (shared) {
       assert.equal(saved.length, 0);
       assert.equal(creates.length, 1);
       assert.equal(creates[0][1].input.protocol, protocol);
+      assert.equal(creates[0][1].input.maxOutputTokens, 8192);
       assert.equal(creates[0][1].source, "custom");
     } else {
       assert.equal(creates.length, 0);
       assert.equal(saved[0].relayProfiles.at(-1).name, "custom");
+      assert.equal(saved[0].relayProfiles.at(-1).localCompactionPromptAtEnd, true);
+      assert.equal(saved[0].relayProfiles.at(-1).anthropicMaxTokens, 8192);
     }
   }
 });

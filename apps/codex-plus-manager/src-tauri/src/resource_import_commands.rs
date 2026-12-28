@@ -4,32 +4,114 @@
 //! - `loadPending` / `dismissPending` / `confirmPending`
 //! - `buildProviderLink` / `buildMcpLink` / `buildSkillLink` / `buildPromptLink`
 
+use std::path::{Path, PathBuf};
+
+use anyhow::Context;
+use codex_plus_core::resource_import_link::McpTargetSnapshot;
 use codex_plus_core::prompt_presets::{self, PromptPresetInput, PromptTargetAgent};
 use codex_plus_core::provider_import;
 use codex_plus_core::relay_config;
 use codex_plus_core::resource_import_link::{
-    self, McpImportPayload, PendingResourceImport, PendingResourceImportChanged,
+    self, McpImportConfirmation, McpImportPayload, McpImportProgress, PendingResourceImport, PendingResourceImportChanged,
     PromptImportPayload, ResourceImportRequest, SkillImportPayload,
 };
-use codex_plus_core::settings::SettingsStore;
+use codex_plus_core::settings::{BackendSettings, SettingsStore};
 use codex_plus_core::skills::{self, SkillRepo};
 use serde_json::{Value, json};
 
 const VALID_MCP_AGENTS: &[&str] = &["codex"];
 
-fn pending_response(pending: Option<PendingResourceImport>) -> Value {
-    match pending {
-        Some(item) => json!({
-            "status": "ok",
-            "pending": item.request,
-            "fingerprint": item.fingerprint,
-        }),
-        None => json!({
-            "status": "ok",
-            "pending": Value::Null,
-            "fingerprint": "",
-        }),
+fn mcp_path() -> PathBuf {
+    relay_config::default_codex_home_dir().join("config.toml")
+}
+
+struct McpWrite {
+    settings: BackendSettings,
+    path: PathBuf,
+    live_before: String,
+    live_after: String,
+}
+
+/// 预览和确认使用同一版本，同时核对公共配置、实时条目和路径。
+fn read_mcp_target(path: &Path, store: &SettingsStore) -> anyhow::Result<(McpWrite, McpTargetSnapshot)> {
+    let settings = store.load()?;
+    let live_before = crate::commands::read_optional_text_file(path)
+        .with_context(|| format!("读取 {} 失败", path.display()))?;
+    let snapshot = McpTargetSnapshot::from_toml(path, &[&settings.relay_context_config_contents, &live_before])?;
+    let write = McpWrite {
+        settings,
+        path: path.to_owned(),
+        live_before,
+        live_after: String::new(),
+    };
+    Ok((write, snapshot))
+}
+
+fn mcp_preview(
+    mcp: &McpImportPayload,
+    progress: Option<McpImportProgress>,
+    path: &Path,
+    store: &SettingsStore,
+) -> anyhow::Result<Value> {
+    let mut request = json!(mcp);
+    request["kind"] = json!("mcp");
+    let mut unavailable = Vec::new();
+    let mut configured = Vec::new();
+    let mut revisions = serde_json::Map::new();
+    for &target in VALID_MCP_AGENTS {
+        match read_mcp_target(path, store) {
+            Ok((_, snapshot)) => {
+                revisions.insert(target.to_owned(), Value::String(snapshot.revision));
+                configured.push((target, snapshot.ids));
+            }
+            Err(_) => unavailable.push(target),
+        }
     }
+    // 预览只返回同名冲突和操作含义，不把本机的命令、环境变量或请求头发给弹窗。
+    for (index, item) in mcp.items.iter().enumerate() {
+        let existing: Vec<_> = configured
+            .iter()
+            .filter(|(_, ids)| ids.contains(&item.id))
+            .map(|(target, _)| *target)
+            .collect();
+        let preview = &mut request["items"][index];
+        // 确认时按指纹重读磁盘上的原请求。预览不需要携带环境变量和请求头的原始值。
+        if let Some(summary) = preview.as_object_mut() {
+            summary.remove("tomlBody");
+        }
+        let details = item.details()?;
+        if details.is_sse {
+            preview["transport"] = json!("sse");
+        }
+        preview["existingAgents"] = json!(existing);
+        preview["enabled"] = json!(details.enabled);
+        preview["envKeys"] = json!(details.env_keys);
+        preview["headerKeys"] = json!(details.header_keys);
+        preview["advancedKeys"] = json!(details.advanced_keys);
+    }
+    request["unavailableAgents"] = json!(unavailable);
+    request["targetRevisions"] = Value::Object(revisions);
+    if let Some(progress) = progress {
+        request["targetAgents"] = json!(progress.targets);
+        request["completedAgents"] = json!(progress.completed);
+    }
+    Ok(request)
+}
+
+fn pending_response(pending: Option<PendingResourceImport>) -> anyhow::Result<Value> {
+    let Some(pending) = pending else {
+        return Ok(json!({ "status": "ok", "pending": Value::Null, "fingerprint": "" }));
+    };
+    let request = match &pending.request {
+        ResourceImportRequest::Mcp(mcp) => mcp_preview(
+            mcp,
+            pending.mcp_progress,
+            &mcp_path(),
+            &SettingsStore::default(),
+        )?,
+        other => json!(other),
+    };
+    Ok(json!({ "status": "ok", "pending": request, "fingerprint": pending.fingerprint }))
 }
 
 fn read_string(payload: &Value, key: &str) -> Option<String> {
@@ -66,58 +148,121 @@ fn filter_mcp_agents(raw: &[String]) -> Vec<String> {
 }
 
 fn resolve_mcp_target_agents(payload: &Value, mcp: &McpImportPayload) -> Vec<String> {
-    match read_string_list(payload, "agents") {
-        Some(explicit) => filter_mcp_agents(&explicit),
-        None => filter_mcp_agents(&mcp.target_agents),
+    if payload.get("agents").is_some() {
+        filter_mcp_agents(&read_string_list(payload, "agents").unwrap_or_default())
+    } else {
+        filter_mcp_agents(&mcp.target_agents)
     }
 }
 
-async fn confirm_mcp(mcp: McpImportPayload, target_agents: Vec<String>) -> Result<Value, String> {
-    if mcp.items.is_empty() {
-        return Ok(json!({
-            "status": "error",
-            "message": "待导入的 MCP 列表为空。",
-        }));
-    }
-    if target_agents.is_empty() {
-        return Ok(json!({
-            "status": "error",
-            "message": "请至少选择一个目标 Agent。",
-        }));
-    }
+struct McpPlan {
+    ids: Vec<String>,
+    write: Option<McpWrite>,
+}
 
-    let imported_count = mcp.items.len();
-    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
-        let store = SettingsStore::default();
-        let mut settings = store.load()?;
-        for item in &mcp.items {
-            settings.relay_context_config_contents =
-                relay_config::upsert_context_entry_in_common_config(
-                    &settings.relay_context_config_contents,
-                    "mcp",
-                    &item.id,
-                    &item.toml_body,
-                )?;
+fn plan_mcp_import(
+    confirmation: &McpImportConfirmation,
+    targets: &[String],
+    path: &Path,
+    store: &SettingsStore,
+    revisions: &Value,
+) -> anyhow::Result<McpPlan> {
+    anyhow::ensure!(targets == ["codex"], "仅支持导入到 Codex");
+    let mut ids = Vec::new();
+    let mut imported = String::new();
+    for item in &confirmation.request.items {
+        if item.details()?.skip_reason("codex").is_some() {
+            continue;
         }
-        store.save(&settings)?;
-        Ok(())
-    })
-    .await
-    .map_err(|error| format!("导入 MCP 后台任务异常：{error}"))?
-    .map_err(|error| format!("导入 MCP 失败：{error:#}"))?;
+        ids.push(item.id.clone());
+        imported = relay_config::upsert_context_entry_in_common_config(
+            &imported, "mcp", &item.id, &item.toml_body,
+        )?;
+    }
+    anyhow::ensure!(!ids.is_empty(), "没有可导入 Codex 的 MCP 配置");
+    if confirmation.completed("codex") {
+        return Ok(McpPlan { ids, write: None });
+    }
+    let (mut write, snapshot) = read_mcp_target(path, store)?;
+    if revisions.get("codex").and_then(Value::as_str) != Some(snapshot.revision.as_str()) {
+        return Err(PendingResourceImportChanged.into());
+    }
+    // 只同步本次预览的条目，不让公共配置覆盖未参与导入的本机服务。
+    for item in &confirmation.request.items {
+        if ids.contains(&item.id) {
+            write.settings.relay_context_config_contents = relay_config::upsert_context_entry_in_common_config(
+                &write.settings.relay_context_config_contents, "mcp", &item.id, &item.toml_body,
+            )?;
+        }
+    }
+    write.live_after = relay_config::sync_live_config_context_entries(&write.live_before, &imported)?;
+    store.validate_save(&write.settings)?;
+    Ok(McpPlan { ids, write: Some(write) })
+}
 
-    let message = format!("已导入 {imported_count} 个 MCP 服务器到 Codex。");
-
+fn commit_mcp_import(
+    mut confirmation: McpImportConfirmation,
+    plan: McpPlan,
+    store: &SettingsStore,
+) -> anyhow::Result<Value> {
+    if let Some(McpWrite { settings, path, live_before, live_after }) = plan.write {
+        store.save_with_commit(&settings, |_| {
+            relay_config::update_live_context_config(&path, |current| {
+                if current != live_before {
+                    return Err(PendingResourceImportChanged.into());
+                }
+                Ok(live_after)
+            })?;
+            Ok(())
+        }).context("写入 Codex 失败")?;
+        confirmation.mark_completed("codex")?;
+    }
+    let skipped = confirmation.request.items.len() - plan.ids.len();
+    confirmation.finish()?;
     Ok(json!({
         "status": "ok",
         "kind": "mcp",
-        "importedCount": imported_count,
-        "agents": target_agents,
-        "message": message,
+        "importedCount": plan.ids.len(),
+        "agents": ["codex"],
+        "message": format!("已导入 {} 个 MCP 服务器到 Codex，跳过 {skipped} 项。", plan.ids.len()),
     }))
 }
 
-async fn confirm_skill(skill: SkillImportPayload) -> Result<Value, String> {
+async fn confirm_mcp(
+    fingerprint: String,
+    targets: Vec<String>,
+    revisions: Value,
+) -> Result<Value, String> {
+    let result = tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<_> {
+        let confirmation = McpImportConfirmation::begin_at(
+            &resource_import_link::default_pending_resource_import_path(),
+            &fingerprint,
+            &targets,
+        )?;
+        let store = SettingsStore::default();
+        let plan = plan_mcp_import(
+            &confirmation,
+            &targets,
+            &mcp_path(),
+            &store,
+            &revisions,
+        )?;
+        commit_mcp_import(confirmation, plan, &store)
+    })
+    .await
+    .map_err(|error| format!("导入 MCP 后台任务异常：{error}"))?;
+    match result {
+        Ok(result) => Ok(result),
+        Err(error) => Ok(json!({
+            "status": "error",
+            "kind": "mcp",
+            "changed": error.is::<PendingResourceImportChanged>(),
+            "message": format!("导入 MCP 失败：{error}"),
+        })),
+    }
+}
+
+async fn confirm_skill(skill: SkillImportPayload, fingerprint: String) -> Result<Value, String> {
     let repo = SkillRepo {
         owner: skill.owner.clone(),
         name: skill.name.clone(),
@@ -129,13 +274,20 @@ async fn confirm_skill(skill: SkillImportPayload) -> Result<Value, String> {
         skills::normalize_repo(repo).map_err(|error| format!("Skill 仓库参数无效：{error:#}"))?;
     let repo_key = normalized_repo.key();
 
-    let manager = crate::commands::default_skills_manager().map_err(|error| format!("{error:#}"))?;
+    let manager =
+        crate::commands::default_skills_manager().map_err(|error| format!("{error:#}"))?;
     let upsert_manager = manager.clone();
     let repo_to_save = normalized_repo.clone();
-    tauri::async_runtime::spawn_blocking(move || upsert_manager.upsert_repo(repo_to_save))
-        .await
-        .map_err(|error| format!("添加 Skill 仓库后台任务异常：{error}"))?
-        .map_err(|error| format!("添加 Skill 仓库失败：{error:#}"))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        resource_import_link::commit_pending_resource_import_at(
+            &resource_import_link::default_pending_resource_import_path(),
+            &fingerprint,
+            || upsert_manager.upsert_repo(repo_to_save),
+        )
+    })
+    .await
+    .map_err(|error| format!("添加 Skill 仓库后台任务异常：{error}"))?
+    .map_err(|error| format!("添加 Skill 仓库失败：{error:#}"))?;
 
     let target_skill_id = skill
         .skill_id
@@ -213,17 +365,22 @@ async fn confirm_skill(skill: SkillImportPayload) -> Result<Value, String> {
 
 async fn confirm_prompt(
     prompt: PromptImportPayload,
+    fingerprint: String,
     apply_prompt: bool,
     requested_agents: Vec<String>,
 ) -> Result<Value, String> {
     let outcome = tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<_> {
-        let saved = prompt_presets::upsert_preset(PromptPresetInput {
-            id: None,
-            name: prompt.name,
-            description: prompt.description,
-            content: prompt.content,
-            tags: prompt.tags,
-        })?;
+        let saved = resource_import_link::commit_pending_resource_import_at(
+            &resource_import_link::default_pending_resource_import_path(),
+            &fingerprint,
+            || prompt_presets::upsert_preset(PromptPresetInput {
+                id: None,
+                name: prompt.name,
+                description: prompt.description,
+                content: prompt.content,
+                tags: prompt.tags,
+            }),
+        )?;
 
         let mut applied_agents = Vec::new();
         let mut applied_labels = Vec::new();
@@ -348,7 +505,7 @@ fn handle_build_mcp_link(payload: &Value) -> Result<Value, String> {
     let toml_body = read_string_any(payload, &["tomlBody", "toml_body"]).unwrap_or_default();
     let agents = read_string_list(payload, "agents").unwrap_or_default();
     let url = resource_import_link::build_mcp_import_url(&id, &toml_body, &agents)
-        .map_err(|error| format!("生成 MCP 导入链接失败：{error:#}"))?;
+        .map_err(|error| format!("生成 MCP 导入链接失败：{error}"))?;
     Ok(json!({
         "status": "ok",
         "url": url,
@@ -382,18 +539,27 @@ fn handle_build_skill_link(payload: &Value) -> Result<Value, String> {
     let branch = read_string(payload, "branch")
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| "main".to_string());
-    let subdir = read_string(payload, "subdir")
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-    let skill_id = read_string_any(payload, &["skillId", "skill_id", "id"])
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty());
-
+    let repo = skills::normalize_repo(SkillRepo {
+        owner,
+        name,
+        branch,
+        subdir: read_string(payload, "subdir").unwrap_or_default(),
+        enabled: true,
+    })
+    .map_err(|error| format!("Skill 仓库参数无效：{error:#}"))?;
+    let skill_id = if let Some(path) = read_string_any(payload, &["repoPath", "repo_path"]) {
+        Some(repo.skill_id_for_path(&path)
+            .map_err(|error| format!("生成 Skill 导入链接失败：{error:#}"))?)
+    } else {
+        read_string_any(payload, &["skillId", "skill_id", "id"])
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
     let url = resource_import_link::build_skill_import_url(
-        &owner,
-        &name,
-        &branch,
-        subdir.as_deref(),
+        &repo.owner,
+        &repo.name,
+        &repo.branch,
+        Some(&repo.subdir),
         skill_id.as_deref(),
     );
     // 用解析器复验生成的链接，确保仓库名、分支、子目录和 Skill ID 都符合安全约束。
@@ -436,25 +602,23 @@ pub async fn resource_import_request(
     let payload = payload.unwrap_or(Value::Null);
     match action.as_str() {
         "loadPending" => {
-            let pending = tauri::async_runtime::spawn_blocking(
-                resource_import_link::load_pending_resource_import_with_fingerprint,
-            )
+            tauri::async_runtime::spawn_blocking(|| {
+                pending_response(resource_import_link::load_pending_resource_import_with_fingerprint()?)
+            })
             .await
             .map_err(|error| format!("读取待确认资源导入任务异常：{error}"))?
-            .map_err(|error| format!("读取待确认资源导入失败：{error:#}"))?;
-            Ok(pending_response(pending))
+            .map_err(|error| format!("读取待确认资源导入失败：{error}"))
         }
         "dismissPending" => {
             let fingerprint = read_string(&payload, "fingerprint");
-            let remaining = tauri::async_runtime::spawn_blocking(move || {
-                resource_import_link::dismiss_pending_resource_import_matching(
+            tauri::async_runtime::spawn_blocking(move || {
+                pending_response(resource_import_link::dismiss_pending_resource_import_matching(
                     fingerprint.as_deref(),
-                )
+                )?)
             })
             .await
             .map_err(|error| format!("取消资源导入任务异常：{error}"))?
-            .map_err(|error| format!("取消资源导入失败：{error:#}"))?;
-            Ok(pending_response(remaining))
+            .map_err(|error| format!("取消资源导入失败：{error}"))
         }
         "confirmPending" => {
             let fingerprint = read_string(&payload, "fingerprint")
@@ -467,7 +631,7 @@ pub async fn resource_import_request(
                 }));
             }
 
-            // 预检：对于 MCP 导入，先确认目标 Agent 非空再消费 pending 文件，避免误点丢失待确认请求。
+            // MCP 在所有目标完成后才消费请求，失败可按同一指纹重试。
             let preview = tauri::async_runtime::spawn_blocking(
                 resource_import_link::load_pending_resource_import_with_fingerprint,
             )
@@ -479,6 +643,7 @@ pub async fn resource_import_request(
                 return Ok(json!({
                     "status": "error",
                     "message": "没有待确认的资源导入。",
+                    "changed": true,
                 }));
             };
             if preview.fingerprint != fingerprint {
@@ -489,58 +654,26 @@ pub async fn resource_import_request(
                 }));
             }
             if let ResourceImportRequest::Mcp(ref mcp) = preview.request {
-                if resolve_mcp_target_agents(&payload, mcp).is_empty() {
+                let targets = resolve_mcp_target_agents(&payload, mcp);
+                if targets.is_empty() {
                     return Ok(json!({
                         "status": "error",
                         "message": "请至少选择一个目标 Agent。",
                     }));
                 }
+                return confirm_mcp(fingerprint, targets, payload["targetRevisions"].clone()).await;
             }
 
-            let fp_for_take = fingerprint.clone();
-            let taken = tauri::async_runtime::spawn_blocking(move || {
-                resource_import_link::take_pending_resource_import_matching(&fp_for_take)
-            })
-            .await
-            .map_err(|error| format!("确认资源导入任务异常：{error}"))?;
-
-            let request = match taken {
-                Ok(Some(request)) => request,
-                Ok(None) => {
-                    return Ok(json!({
-                        "status": "error",
-                        "message": "没有待确认的资源导入。",
-                    }));
-                }
-                Err(error)
-                    if error
-                        .downcast_ref::<PendingResourceImportChanged>()
-                        .is_some() =>
-                {
-                    return Ok(json!({
-                        "status": "error",
-                        "message": "导入内容已变化，请重新确认",
-                        "changed": true,
-                    }));
-                }
-                Err(error) => {
-                    return Err(format!("读取待确认资源导入失败：{error:#}"));
-                }
-            };
-
-            match request {
-                ResourceImportRequest::Mcp(mcp) => {
-                    let target_agents = resolve_mcp_target_agents(&payload, &mcp);
-                    confirm_mcp(mcp, target_agents).await
-                }
-                ResourceImportRequest::Skill(skill) => confirm_skill(skill).await,
+            match preview.request {
+                ResourceImportRequest::Mcp(_) => Err("导入内容已变化，请重新确认".into()),
+                ResourceImportRequest::Skill(skill) => confirm_skill(skill, fingerprint).await,
                 ResourceImportRequest::Prompt(prompt) => {
                     let apply_prompt = payload
                         .get("applyPrompt")
                         .and_then(Value::as_bool)
                         .unwrap_or(false);
                     let requested_agents = read_string_list(&payload, "agents").unwrap_or_default();
-                    confirm_prompt(prompt, apply_prompt, requested_agents).await
+                    confirm_prompt(prompt, fingerprint, apply_prompt, requested_agents).await
                 }
             }
         }
@@ -549,5 +682,138 @@ pub async fn resource_import_request(
         "buildSkillLink" => handle_build_skill_link(&payload),
         "buildPromptLink" => handle_build_prompt_link(&payload),
         other => Err(format!("未知的资源导入动作：{other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use resource_import_link::{
+        build_mcp_import_url, load_pending_resource_import_with_fingerprint_at,
+        parse_resource_import_url, save_pending_resource_import_at,
+    };
+    use std::fs;
+
+    #[test]
+    fn skill_links_use_the_current_repository_path_instead_of_a_local_install_id() {
+        let repo = skills::parse_repo_key("owner/kit@release/v2:tools").unwrap();
+        let path = "tools/nested/alpha";
+        let tree = json!({"tree": [{"type": "blob", "path": "tools/nested/alpha/SKILL.md"}]});
+        let current = skills::parse_skills_from_tree(&repo, &tree).remove(0);
+        let old_repo = SkillRepo { branch: "main".into(), ..repo.clone() };
+        let old = skills::parse_skills_from_tree(&old_repo, &tree).remove(0);
+        for local_id in ["alpha", old.id.as_str()] {
+            let link = handle_build_skill_link(&json!({
+                "repo": "owner/kit", "branch": repo.branch, "subdir": repo.subdir,
+                "skillId": local_id, "repoPath": path,
+            })).unwrap();
+            let ResourceImportRequest::Skill(skill) =
+                parse_resource_import_url(link["url"].as_str().unwrap()).unwrap()
+            else { panic!("expected Skill") };
+            assert_eq!(skill.skill_id.as_deref(), Some(current.id.as_str()));
+        }
+        for invalid in ["", ".", "tools/../alpha", "tools-other/alpha"] {
+            assert!(handle_build_skill_link(&json!({
+                "repo": "owner/kit", "subdir": "tools", "repoPath": invalid,
+            })).is_err());
+        }
+    }
+
+    fn fixture_mcp(body: &str) -> McpImportPayload {
+        let url = build_mcp_import_url("one", body, &[]).unwrap();
+        let ResourceImportRequest::Mcp(mcp) = parse_resource_import_url(&url).unwrap() else {
+            panic!("expected MCP");
+        };
+        mcp
+    }
+
+    #[test]
+    fn mcp_import_checks_live_only_conflicts_and_publishes_just_the_previewed_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let store = SettingsStore::new(root.join("settings.json"));
+        let path = root.join("pending.json");
+        let codex = root.join("codex");
+        let other_client = root.join("other");
+        let mut settings = store.load().unwrap();
+        settings.relay_context_config_contents = "[mcp_servers.other]\ncommand = 'common'\n".into();
+        store.save(&settings).unwrap();
+        fs::write(&codex, "model = 'kept'\nmcp_servers = { one = { command = 'local' }, other = { command = 'live' } }\n").unwrap();
+        fs::write(
+            &other_client,
+            r#"{"mcpServers":{"one":{"type":"sse","url":"https://example.invalid/old"}}}"#,
+        )
+        .unwrap();
+        let mcp = fixture_mcp("url = 'https://example.invalid/new'");
+        let preview = mcp_preview(&mcp, None, &codex, &store).unwrap();
+        assert_eq!(
+            preview["items"][0]["existingAgents"],
+            json!(["codex"])
+        );
+        assert_eq!(preview["items"][0]["transport"], "http");
+        assert!(!preview.to_string().contains("local"));
+        save_pending_resource_import_at(&path, &ResourceImportRequest::Mcp(mcp)).unwrap();
+        let fp = load_pending_resource_import_with_fingerprint_at(&path)
+            .unwrap()
+            .unwrap()
+            .fingerprint;
+        let targets = vec!["codex".into()];
+        let confirmation = McpImportConfirmation::begin_at(&path, &fp, &targets).unwrap();
+        let plan = plan_mcp_import(
+            &confirmation,
+            &targets,
+            &codex,
+            &store,
+            &preview["targetRevisions"],
+        )
+        .unwrap();
+        let response = commit_mcp_import(confirmation, plan, &store).unwrap();
+        assert_eq!(response["agents"], json!(targets));
+        assert_eq!(response["importedCount"], 1);
+        for (text, other) in [
+            (fs::read_to_string(&codex).unwrap(), "live"),
+            (
+                store.load().unwrap().relay_context_config_contents,
+                "common",
+            ),
+        ] {
+            let doc = text.parse::<toml_edit::DocumentMut>().unwrap();
+            assert_eq!(
+                doc["mcp_servers"]["one"]["url"].as_str(),
+                Some("https://example.invalid/new")
+            );
+            assert!(doc["mcp_servers"]["one"].get("command").is_none());
+            assert_eq!(doc["mcp_servers"]["other"]["command"].as_str(), Some(other));
+        }
+        assert!(fs::read_to_string(&codex).unwrap().contains("kept"));
+        assert!(fs::read_to_string(&other_client).unwrap().contains("example.invalid/old"));
+    }
+
+    #[test]
+    fn mcp_confirmation_rechecks_preview_and_rolls_back_a_late_live_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let store = SettingsStore::new(root.join("settings.json"));
+        let live = root.join("config.toml");
+        let path = root.join("pending.json");
+        let mcp = fixture_mcp("command = 'fixture'");
+        let preview = mcp_preview(&mcp, None, &live, &store).unwrap();
+        assert!(!preview.to_string().contains("tomlBody"));
+        save_pending_resource_import_at(&path, &ResourceImportRequest::Mcp(mcp.clone())).unwrap();
+        let fp = load_pending_resource_import_with_fingerprint_at(&path).unwrap().unwrap().fingerprint;
+        assert!(McpImportConfirmation::begin_at(&path, &fp, &["other".into()]).is_err());
+        let targets = vec!["codex".into()];
+        let confirmation = McpImportConfirmation::begin_at(&path, &fp, &targets).unwrap();
+        let external = "[mcp_servers.one]\ncommand = 'external'\n";
+        fs::write(&live, external).unwrap();
+        assert!(plan_mcp_import(&confirmation, &targets, &live, &store, &preview["targetRevisions"]).is_err());
+        let new_preview = mcp_preview(&mcp, None, &live, &store).unwrap();
+        let plan = plan_mcp_import(&confirmation, &targets, &live, &store, &new_preview["targetRevisions"]).unwrap();
+        let late = format!("{external}# edited\n");
+        fs::write(&live, &late).unwrap();
+        assert!(commit_mcp_import(confirmation, plan, &store).is_err());
+        assert_eq!(fs::read_to_string(&live).unwrap(), late);
+        assert!(!store.load().unwrap().relay_context_config_contents.contains("fixture"));
+        assert!(path.exists());
     }
 }
