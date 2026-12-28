@@ -5966,8 +5966,9 @@ fn sync_rebuild_uses_real_archived_file_and_ignores_other_hosts_and_independent_
     let copy = home.join("sqlite/independent-backup.sqlite");
     let a = "019e1f2a-aaaa-7bbb-8ccc-0123456789ab";
     let b = "019e1f2a-dddd-7eee-8fff-0123456789ab";
-    let own = home.join(format!("sessions/rollout-{a}.jsonl"));
-    let archived = home.join(format!("archived_sessions/rollout-{b}.jsonl"));
+    // 扫描器按目录逐级生成原生路径，数据库中的路径文本也需要完全一致。
+    let own = home.join("sessions").join(format!("rollout-{a}.jsonl"));
+    let archived = home.join("archived_sessions").join(format!("rollout-{b}.jsonl"));
     write_rollout(&own, "old", a, "/a");
     write_rollout(&archived, "old", b, "/b");
     write_rollout(
