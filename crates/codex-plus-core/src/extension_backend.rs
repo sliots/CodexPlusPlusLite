@@ -1458,11 +1458,21 @@ mod runtime_backend_tests {
         let pending = backends().running[&slot(&manager, key)].pending.clone();
         let count = || pending.lock().unwrap().len();
         let mut hanging = Box::pin(call(&manager, key, "hang", Value::Null, Duration::from_secs(30), None));
-        assert!(futures_util::poll!(&mut hanging).is_pending());
-        for _ in 0..4 {
-            let error = call(&manager, key, "hang", Value::Null, Duration::from_millis(20), None).await.unwrap_err();
-            assert!(error.to_string().contains("超时"));
-            assert_eq!(count(), 1);
+        // Windows 的异步管道可能在 flush 时让出执行权，此时仍持有 stdin 锁。
+        // 持续驱动长请求，直到短请求全部超时，再取消长请求。
+        tokio::select! {
+            biased;
+            result = &mut hanging => panic!("长请求提前结束: {result:?}"),
+            () = async {
+                assert_eq!(ping().await.unwrap(), pid);
+                assert_eq!(count(), 1);
+                for _ in 0..4 {
+                    let error = call(&manager, key, "hang", Value::Null, Duration::from_millis(20), None)
+                        .await.unwrap_err();
+                    assert!(error.to_string().contains("超时"), "预期请求超时，实际为 {error:#}");
+                    assert_eq!(count(), 1);
+                }
+            } => {}
         }
         drop(hanging);
         assert_eq!(count(), 0);
