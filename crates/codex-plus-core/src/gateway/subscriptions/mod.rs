@@ -1,4 +1,4 @@
-//! 私有接口订阅：Cursor、Kiro、Zed、Command Code、Devin、Factory、Gemini Code Assist、Antigravity。
+//! 私有接口订阅：Cursor、Kiro、Zed、Command Code、Devin、Factory、Gemini Code Assist。
 //!
 //! 这些订阅的接口各不相同（protobuf、AWS 事件流、Code Assist、各家自己的 JSON），不适合塞进 `protocol_proxy`。
 //! 做法是把每家包成一个「本地上游」：
@@ -13,9 +13,8 @@
 //! 路由、多账号轮换、冷却、用量统计都照旧；请求前 [`prepare`] 把地址指到本地适配入口。
 //!
 //! 新增订阅：实现 [`Subscription`]，登记到 `catalog.rs` 的 `ITEMS`。
-//! 这些都是冒用官方客户端身份调用未公开的接口，可能随时失效，也有账号被限制的风险（界面上会提示）。
+//! 这些订阅调用未公开的接口，可能随时失效，也有账号被限制的风险（界面上会提示）。
 
-pub mod antigravity;
 pub mod b_shared;
 pub mod catalog;
 pub mod chat;
@@ -110,6 +109,45 @@ pub fn fail(status: u16, message: impl Into<String>) -> anyhow::Error {
         message: message.into(),
     }
     .into()
+}
+
+/// 订阅接口的登录、模型列表和错误响应都应是小型 JSON。统一限制完整收集的正文，
+/// 避免固定上游或代理异常返回超大成功响应时把管理器/网关进程的内存撑满。
+pub const RESPONSE_BODY_LIMIT: usize = 4 * 1024 * 1024;
+
+pub async fn read_response_bytes(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> anyhow::Result<Vec<u8>> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit as u64)
+    {
+        anyhow::bail!("订阅响应超过 {limit} 字节限制");
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            anyhow::bail!("订阅响应超过 {limit} 字节限制");
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+pub async fn read_response_text(
+    response: reqwest::Response,
+    limit: usize,
+) -> anyhow::Result<String> {
+    Ok(String::from_utf8_lossy(&read_response_bytes(response, limit).await?).into_owned())
+}
+
+pub async fn read_response_json(
+    response: reqwest::Response,
+    limit: usize,
+) -> anyhow::Result<Value> {
+    let bytes = read_response_bytes(response, limit).await?;
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 /// 一家订阅。每个方法都带一个 HTTP 客户端：登录时走系统代理，请求时按供应商自己的代理设置。

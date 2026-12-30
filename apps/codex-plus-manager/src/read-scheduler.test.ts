@@ -28,6 +28,7 @@ function fixture(t: TestContext, enabled = true) {
     },
   });
   const ctx = vm.createContext({ window, document, Date, setTimeout, setInterval, clearTimeout, clearInterval,
+    codexPlusHostToken: Object.freeze({}),
     codexPlusBackendGeneration: 1, codexPlusBackendFailureCount: 0, codexPlusActiveEntry: () => null,
     checkBackendStatus: () => window.__codexSessionDeleteBridge("/backend/status"),
     codexPlusInjectionStillCurrent: () => true, codexPlusCurrentSessionId: () => "local-a",
@@ -43,7 +44,7 @@ function fixture(t: TestContext, enabled = true) {
   install();
   // 执行真实的轮询与同参合并代码，只替换数据源和界面绘制。
   const mount = () => {
-    evaluate(part(fragment("91-extension-api"), "  const codexPlusExtensionRoutes", "  function codexPlusCurrentExtensionScriptKey"));
+    evaluate(part(fragment("91-extension-api"), "  const codexPlusExtensionRoutes", "  function codexPlusRegisterExtensionItem"));
     evaluate(part(fragment("40-backend-settings"), "  function scheduleBackendHeartbeat", "  function renderCodexPlusPageNavItems"));
     evaluate("let codexPlusSessionWatcher = null, cancelCodexPlusSessionWatcher = null;" + part(fragment("91-extension-runtime"),
       "  function codexPlusEnsureSessionWatcher", "  function codexPlusAgentDescriptor"));

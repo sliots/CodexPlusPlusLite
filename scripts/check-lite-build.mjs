@@ -31,6 +31,7 @@ const retired = [
   /^(?:ads|update|agent_collaboration|connect|dream_skin|multi_worker|remote_control|weixin_connect|config_doctor|computer_use|cu_activity|cu_pip)[_.\/]/,
   /^(?:management_agents|agent_launch_commands|agent_mcp(?:_commands)?|claude_\w+|extension_claude|grok_config|image_mcp|tools\/(?:claude|grok))\.rs$/,
   /^(?:agent_pet|task_board|stepwise|script_market|dsh_plugins?|managed_mcp|whale|extension_(?:discovery|install_link|community|curation|publish|creator))[_.\/]/,
+  /^gateway\/(?:lan_share\.rs|subscriptions\/antigravity[.\/])/,
   /^gateway\/(?:agents\/|(?:claude_direct|sessions|chat_inbound|gemini_inbound|anthropic_outbound)\.rs$)/,
 ];
 for (const file of modules) {
@@ -56,7 +57,7 @@ for (const file of files) {
 const renderer = readFileSync(join(root, "assets/inject/renderer-inject.js"));
 const binary = readFileSync(join(release, exe));
 check(renderer.length && binary.includes(renderer), "程序没有内嵌当前注入脚本");
-for (const file of ["native-predictions.js", "native-predictions-rspack.js"]) {
+for (const file of ["native-predictions.js", "native-predictions-rspack.js", "native-predictions-cache.js", "native-predictions-compact.js"]) {
   const predictions = readFileSync(join(root, "assets/inject", file));
   check(predictions.length && binary.includes(predictions), "程序没有内嵌当前原生输入预测脚本 " + file);
 }
@@ -76,6 +77,7 @@ const markers = [
   "list_management_agents", "save_management_agent_paths",
   "save_gateway_multi_agent_routing", "gateway-agent-roles.json", "sync_agent_role_configs",
   "codexPlusPublishPayload", "codexPlusExtensionCardsCss", "openCodexPlusExtensionPublish",
+  "loadLanShare", "saveLanShare", "addLanDevice", "removeLanDevice",
   "scan_gateway_local_logins", "load_agent_mcp", "claude-gw-", "mythos-gw-",
   "桌宠与活动", "codexAppPetRealMouseLook", "codexAppActivityOverlayRight", "__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__",
   "codexPlusRailExtensionsId", "codexPlusRailTasksId", "renderCodexPlusExtensions", "openCodexPlusTaskBoardPage",

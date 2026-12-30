@@ -5,6 +5,37 @@
 
 // Plain strings: t("中文") -> EN_PLAIN["中文"].
 export const EN_PLAIN: Record<string, string> = {
+  "Codex 启动代理": "Codex launch proxy",
+  "仅用于从 Codex++ 启动的 Codex 及其子进程。填写可用的 HTTP(S) 代理地址，留空沿用原网络设置。完全退出并重新启动 Codex 后生效。": "Applies only to Codex launched by Codex++ and its child processes. Enter a working HTTP(S) proxy or leave blank to keep your network settings. Fully quit and restart Codex to apply.",
+  "代理未保存。请填写 http://主机:端口 或 https://主机:端口，不含账号、密码或路径。": "Proxy not saved. Enter http://host:port or https://host:port without credentials or a path.",
+  "手动生成或刷新预测": "Generate or refresh predictions manually",
+  "默认关闭。在新版输入框的加号旁添加预测按钮，可在旧对话中生成或刷新建议。每次请求可能消耗供应商额度。刷新失败时保留原建议。": "Off by default. Add a prediction button next to the plus in the new composer, including in older conversations. Each request may use provider quota. A failed refresh keeps the previous suggestion.",
+  "在本机保留未采纳的预测": "Keep unused predictions on this device",
+  "默认关闭。新版输入框按供应商和对话在本机加密保留一条建议，总共最多 200 条，无固定过期时间。采纳或新回合后失效，恢复不消耗额度。关闭后停止读写，已有记录保留。": "Off by default. The new composer encrypts one unused suggestion per provider and conversation locally, up to 200 in total, without a fixed expiry. Acceptance or a new turn invalidates it. Restoring uses no quota. Disabling leaves existing records on this device.",
+  "使用精简上下文预测": "Predict with shorter context",
+  "默认关闭。新版输入框改用会话模型，将最近 32 轮内过滤后的问答摘录（最多 32,000 字）另发给当前供应商，可能计费，过滤无法保证完全脱敏。限 Codex++ 管理的单一 Responses 供应商，校验失败时不发请求。": "Off by default. In the new composer, resend filtered excerpts from up to 32 turns (32,000 characters) to the current provider and conversation model. Charges may apply. Filtering may miss sensitive data. Requires one verified Codex++ managed Responses provider.",
+  "账号服务离线时允许个人账号新建聊天": "Start personal chats when the account service is unreachable",
+  "保留官方登录。账号服务连接失败时，已登录的个人 Plus 或 Pro 账号可在原窗口用可连接的供应商新建聊天。登录失效、权限错误或组织工作区不适用。": "Keep your official sign-in and start chats in the same window with a reachable provider if the account service is unreachable. Requires a signed-in personal Plus or Pro account. Excludes sign-in failures, permission errors and managed workspaces.",
+  "启动前将未压缩的会话归入当前供应商。含压缩分片的会话保持原归属，可在「修复与维护」中手动运行「修复历史会话」。": "Assigns uncompressed threads to the current provider before launch. Threads with compressed segments keep their provider until you run Repair historical sessions under Repair and maintenance.",
+  "自然重置": "Scheduled reset",
+  "重置卡已使用": "Reset credit used",
+  "疑似 GPT 直接重置": "Possible GPT reset",
+  "额度回升": "Quota increased",
+  "滚动回补": "Rolling refill",
+  "窗口到期 · 采样中断": "Window expired · sampling gap",
+  "重置与额度回升": "Resets and increases",
+  "相邻实测剩余": "Remaining before → after",
+  "查看全部": "Show all",
+  "推定空转": "Estimated idle",
+  "无采样": "No sample",
+  "剩余额度": "Remaining quota",
+  "历史范围": "History range",
+  "用卡": "Credit",
+  "疑似 GPT": "GPT?",
+  "到期": "Expired",
+  "现在": "Now",
+  "每柱末次实测": "Last sample per bar",
+  "等待窗口启动，暂不预测": "Waiting for the window to start; no forecast yet",
   "拓展配置读取失败，开关状态未知": "Could not read extension settings. The on/off state is unknown.",
   "拓展资源同步未完成": "Extension sync incomplete",
   "应用路径无效，请选择已安装的 Codex 应用。": "Invalid application path. Select an installed Codex application.",
@@ -4486,6 +4517,8 @@ export const EN_PLAIN: Record<string, string> = {
 
 // Interpolated strings: tf("前缀 {0}", [x]) -> EN_TEMPLATE["前缀 {0}"] with {0} filled.
 export const EN_TEMPLATE: Record<string, string> = {
+  "{0} 小时 {1} 分钟": "{0} h {1} min",
+  "+{0} 个百分点": "+{0} pp",
   "将用备份中的 {0} 个供应商替换当前的 {1} 个供应商，并覆盖连接凭据、公共配置、分组规则、应用偏好和未保存的设置。本机自动清理策略将保留。": "Replace the current {1} providers with the {0} providers in the backup? This overwrites connection credentials, shared configuration, grouping rules, app preferences and unsaved settings. Local automatic cleanup policies will be preserved.",
   "查看当前版本「{0}」": "View current version “{0}”",
   "导入后，{0} 将使用所选版本。": "{0} will use the selected version after import.",
@@ -5251,6 +5284,8 @@ export const EN_TEMPLATE: Record<string, string> = {
 // at the display layer (showNotice wraps message with t()). Exact-match first,
 // then pattern-based for messages that embed dynamic values.
 export const EN_BACKEND: Record<string, string> = {
+  "Codex 还在使用这个会话，未删除。请在 Codex 里删除，或退出 Codex 后再试": "Codex is still using this chat, so it was not deleted. Delete it in Codex, or quit Codex and try again.",
+  "历史": "History",
   "数字指纹": "Fingerprint",
   "基于随机整数分布做本地离线打分，不上传密钥与回复，不计入路由与统计": "Runs local offline scoring from random integer patterns; never uploads keys or replies, and does not affect routing or stats",
   "采样模式": "Sampling mode",

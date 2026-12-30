@@ -41,6 +41,7 @@ test("Lite 管理器的静态依赖、懒加载页面和样式都不包含下线
     write: false,
   });
   const inputs = new Set(Object.keys(metafile.inputs).map((name) => name.replaceAll("\\", "/")));
+  assert.ok(!inputs.has("src/LanSharePanel.tsx"));
   for (const entry of ["App", "HomeScreen", "SettingsScreens", "ExtensionsPage", "GatewayPage", "TrayPanel"]) {
     assert.ok(inputs.has("src/" + entry + ".tsx"), "缺少管理器入口 " + entry);
   }
@@ -198,6 +199,17 @@ test("Lite 后端不编译下线模块，也不注册相关命令和安装协议
   excludes(core + "\n" + host, /^\s*(?:pub(?:\(crate\))?\s+)?mod (?:config_doctor\w*|claude_\w+|grok_config|extension_claude|agent_mcp|management_agents|image_mcp|computer_use\w*|cu_activity|cu_pip\w*|ads|agent_collaboration\w*|connect|dream_skin\w*|multi_worker|remote_control\w*|update|weixin_connect\w*)\s*;/m, "Rust");
   const data = read("../../crates/codex-plus-data/src/lib.rs");
   excludes([core, host, data].join("\n"), /^\s*(?:pub(?:\(crate\))?\s+)?mod (?:agent_pet|task_board|stepwise|script_market|dsh_plugins?|managed_mcp|whale(?:_full)?|extension_(?:discovery|install_link|community|curation|publish|creator))(?:_commands)?\s*;/m, "Rust");
+  const tray = read("src/TrayPanel.tsx");
+  for (const name of ["load_tray_settings", "load_tray_gateway"]) {
+    assert.ok(tray.includes('"' + name + '"') && host.includes("::" + name + ","), name);
+  }
+  excludes(tray, /"(?:load_settings|load_gateway)"/, "托盘只读取脱敏摘要");
+  for (const name of ["load_settings", "save_imported_settings", "save_settings", "load_gateway"]) {
+    const source = read(name === "load_gateway" ? "src-tauri/src/gateway_commands.rs" : "src-tauri/src/commands.rs");
+    const body = source.split("fn " + name + "(")[1]?.split("\n}")[0] ?? "";
+    assert.match(body, /window\.label\(\) != crate::MAIN_WINDOW_LABEL\s*\{\s*return failed\(/, name);
+    assert.ok(!host.includes("::" + name + "_impl"), "禁止直接注册内部实现 " + name);
+  }
   excludes(host, removedCommands, "Tauri");
   for (const name of ["dynamic_route_request", "request_inspect_request", "prompt_presets_request", "resource_import_request"]) {
     assert.ok(host.includes("::" + name + ","), "缺少 Codex 命令 " + name);
@@ -206,7 +218,9 @@ test("Lite 后端不编译下线模块，也不注册相关命令和安装协议
   const gateway = read("../../crates/codex-plus-core/src/gateway/mod.rs");
   excludes([gateway, read("../../crates/codex-plus-core/src/gateway/subagent_models.rs"), read("../../crates/codex-plus-core/src/gateway/store.rs")].join("\n"),
     /sync_agent_role_configs|gateway-agent-roles\.json|pub multi_agent_routing:/, "角色委派");
-  excludes(gateway, /^\s*(?:pub )?mod (?:agents|claude_direct|sessions|chat_inbound|gemini_inbound|anthropic_outbound)\s*;/m, "gateway");
+  excludes(read("../../crates/codex-plus-core/src/gateway/subscriptions/mod.rs"),
+    /^\s*(?:pub )?mod antigravity\s*;/m, "Antigravity ACP");
+  excludes(gateway, /^\s*(?:pub )?mod (?:lan_share|agents|claude_direct|sessions|chat_inbound|gemini_inbound|anthropic_outbound)\s*;/m, "gateway");
   excludes(read("../../crates/codex-plus-core/src/tools/mod.rs"), /^\s*(?:pub )?mod (?:claude|grok)\s*;/m, "tools");
   excludes(read("../../crates/codex-plus-core/src/gateway/route.rs"), /claude_desktop_alias|claude_alias_target/, "model routing");
   excludes(read("../../crates/codex-plus-core/Cargo.toml"), /claude-local|ClaudeMom|^\s*iroh\s*=/m, "Cargo");

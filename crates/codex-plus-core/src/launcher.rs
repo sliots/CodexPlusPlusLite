@@ -1404,6 +1404,18 @@ fn launch_env_after_codex_stopped(
 /// 启动 Codex 桌面端时需要透传的额外环境变量（兼容服务 + 可选跳过云会话连接，#3435）。
 fn codex_launch_env(settings: &BackendSettings, app_dir: &Path, home: &Path) -> Vec<(&'static str, String)> {
     let mut env = chatgpt_compat_launch_env(settings, app_dir, home);
+    // app-server 不读 Chromium 参数。沿用各平台的子进程环境传递和 NO_PROXY 回环豁免。
+    if let Ok(proxy) = crate::proxy::codex_launch_proxy(&settings.codex_launch_proxy)
+        && !proxy.is_empty()
+    {
+        for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            env.push((key, proxy.to_owned()));
+        }
+        #[cfg(not(windows))]
+        for key in ["http_proxy", "https_proxy", "all_proxy"] {
+            env.push((key, proxy.to_owned()));
+        }
+    }
     if settings.codex_app_skip_cloud_session {
         env.push(("CODEX_APP_SERVER_FORCE_CLI", "1".to_string()));
     }
@@ -1669,6 +1681,9 @@ impl LaunchHooks for DefaultLaunchHooks {
         instance: &LaunchInstance,
     ) -> anyhow::Result<CodexLaunch> {
         let mut launch_extra_args = normalize_codex_extra_args(extra_args);
+        // 手改配置也要校验，不能在地址无效时静默直连。
+        let proxy = crate::proxy::codex_launch_proxy(&_settings.codex_launch_proxy)?;
+        apply_codex_launch_proxy(&mut launch_extra_args, proxy);
         // 兼容服务开着时，让窗口信任它的自签证书（只认这一张，不关闭证书校验）。
         let home = self.codex_home_dir();
         launch_extra_args.extend(chatgpt_compat_launch_args(_settings, &home));
@@ -2186,6 +2201,11 @@ impl LaunchHooks for DefaultLaunchHooks {
             let mut bridge_health_failures = 0u8;
             let mut bridge_reinject_backoff = BridgeReinjectBackoff::default();
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+            // Codex can replace the first page while restoring the workspace.
+            // Probe only the bridge between regular watchdog ticks during startup.
+            let mut startup_probe = tokio::time::interval(std::time::Duration::from_secs(1));
+            startup_probe.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let started = tokio::time::Instant::now();
             loop {
                 tokio::select! {
                     biased;
@@ -2207,6 +2227,17 @@ impl LaunchHooks for DefaultLaunchHooks {
                             debug_port,
                             helper_port,
                             identity_changed,
+                            bridge_reinjector.clone(),
+                            &mut bridge_health_failures,
+                            &mut bridge_reinject_backoff,
+                        ).await;
+                        startup_probe.reset();
+                    }
+                    _ = startup_probe.tick(), if started.elapsed().as_secs() < 15 => {
+                        check_and_reinject_bridge_inner(
+                            debug_port,
+                            helper_port,
+                            false,
                             bridge_reinjector.clone(),
                             &mut bridge_health_failures,
                             &mut bridge_reinject_backoff,
@@ -5035,6 +5066,12 @@ where
 pub(crate) const STREAM_CUT_MESSAGE: &str =
     "上游在完成事件前结束了响应流（stream ended before completion event）";
 
+/// 读上游正文失败的完整原因。reqwest 的 `Display` 只有一句「error decoding response body」，
+/// 连接重置、分块截断、HTTP/2 重置这些真正的原因都在 source 链里（#4005）。
+pub(crate) fn upstream_read_error(error: reqwest::Error) -> String {
+    crate::protocol_proxy::error_chain(&anyhow::Error::new(error.without_url()))
+}
+
 pub(crate) async fn next_upstream_chunk_cancellable<T, S>(
     chunks: &mut S,
     idle: std::time::Duration,
@@ -5044,7 +5081,7 @@ where
     S: futures_util::Stream<Item = std::result::Result<T, reqwest::Error>> + Unpin,
 {
     match (UpstreamWait { live_request_id, idle }).run(chunks.next()).await {
-        Ok(chunk) => chunk.map(|result| result.map_err(|error| error.without_url().to_string())),
+        Ok(chunk) => chunk.map(|result| result.map_err(upstream_read_error)),
         Err(error) => Some(Err(error.to_string())),
     }
 }
@@ -5430,12 +5467,12 @@ async fn forward_protocol_proxy_stream_for_client_with_live_request<S: SseSink>(
         let converted = converter.push_bytes(prefix);
         request_log.entry.usage = converter.request_usage();
         if converter.has_failed() {
-            request_log.record_stream(Some("上游返回了流式错误事件"), None, None);
+            request_log.record_stream(Some(converter.failure_reason()), None, None);
         }
         send_downstream_chunk(stream, &converted, request_log).await?;
         if converter.has_failed() {
             return Ok((
-                Some("上游返回了流式错误事件".to_string()),
+                Some(converter.failure_reason().to_string()),
                 None,
                 first_output_at_ms,
             ));
@@ -5456,12 +5493,12 @@ async fn forward_protocol_proxy_stream_for_client_with_live_request<S: SseSink>(
                     let converted = converter.push_bytes(&bytes);
                     request_log.entry.usage = converter.request_usage();
                     if converter.has_failed() {
-                        request_log.record_stream(Some("上游返回了流式错误事件"), None, None);
+                        request_log.record_stream(Some(converter.failure_reason()), None, None);
                     }
                     send_downstream_chunk(stream, &converted, request_log).await?;
                     if converter.has_failed() {
                         return Ok((
-                            Some("上游返回了流式错误事件".to_string()),
+                            Some(converter.failure_reason().to_string()),
                             None,
                             first_output_at_ms,
                         ));
@@ -5494,7 +5531,7 @@ async fn forward_protocol_proxy_stream_for_client_with_live_request<S: SseSink>(
     let last = converter.flush_eof();
     request_log.entry.usage = converter.request_usage();
     if converter.has_failed() {
-        let reason = "上游返回了流式错误事件";
+        let reason = converter.failure_reason();
         request_log.record_stream(Some(reason), None, None);
         send_downstream_chunk(stream, &last, request_log).await?;
         return Ok((Some(reason.to_string()), None, first_output_at_ms));
@@ -5519,7 +5556,7 @@ async fn forward_protocol_proxy_stream_for_client_with_live_request<S: SseSink>(
     let tail = converter.finish();
     request_log.entry.usage = converter.request_usage();
     if converter.has_failed() {
-        let reason = "上游返回了流式错误事件";
+        let reason = converter.failure_reason();
         request_log.record_stream(Some(reason), None, None);
         send_downstream_chunk(stream, &tail, request_log).await?;
         return Ok((Some(reason.to_string()), None, first_output_at_ms));
@@ -6140,11 +6177,27 @@ pub fn build_codex_arguments(debug_port: u16, extra_args: &[String]) -> Vec<Stri
     args
 }
 
+fn apply_codex_launch_proxy(args: &mut Vec<String>, proxy: &str) {
+    if proxy.is_empty() {
+        return;
+    }
+    // 专用设置优先，避免 Electron 与 app-server 使用不同代理。留空时保留原有参数。
+    args.retain(|arg| !matches!(
+        arg.split('=').next(),
+        Some("--proxy-server" | "--no-proxy-server" | "--proxy-pac-url" | "--proxy-auto-detect")
+    ));
+    args.push(format!("--proxy-server={proxy}"));
+}
+
 pub fn build_codex_arguments_for_settings(
     debug_port: u16,
     settings: &BackendSettings,
 ) -> Vec<String> {
-    build_codex_arguments(debug_port, &settings.codex_extra_args)
+    let mut args = build_codex_arguments(debug_port, &settings.codex_extra_args);
+    if let Ok(proxy) = crate::proxy::codex_launch_proxy(&settings.codex_launch_proxy) {
+        apply_codex_launch_proxy(&mut args, proxy);
+    }
+    args
 }
 
 pub fn build_codex_command(app_dir: &Path, debug_port: u16, extra_args: &[String]) -> Vec<String> {
@@ -7780,6 +7833,28 @@ fn activate_packaged_app_blocking(app_user_model_id: &str, arguments: &str) -> a
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn codex_launch_proxy_applies_to_electron_and_app_server_only_when_configured() {
+        let mut settings = crate::settings::BackendSettings {
+            codex_extra_args: vec!["--lang=zh-CN".into(), "--no-proxy-server".into(), "--proxy-server=http://old:80".into()],
+            ..Default::default()
+        };
+        let dir = std::path::Path::new(".");
+        assert!(super::codex_launch_env(&settings, dir, dir).is_empty());
+        assert!(super::build_codex_arguments_for_settings(9229, &settings).ends_with(&settings.codex_extra_args));
+
+        settings.codex_launch_proxy = "http://proxy.example:8080".into();
+        settings.codex_app_skip_cloud_session = true;
+        let args = super::build_codex_arguments_for_settings(9229, &settings);
+        assert_eq!(&args[2..], ["--lang=zh-CN", "--proxy-server=http://proxy.example:8080"]);
+        let env = super::codex_launch_env(&settings, dir, dir);
+        for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+            assert!(env.contains(&(key, settings.codex_launch_proxy.clone())));
+        }
+        assert!(env.contains(&("CODEX_APP_SERVER_FORCE_CLI", "1".into())));
+        assert_eq!(env.len(), if cfg!(windows) { 4 } else { 7 });
+    }
+
     #[tokio::test]
     async fn stopping_bridge_watchdog_waits_for_its_cleanup_and_is_idempotent() {
         let hooks = super::DefaultLaunchHooks::default();
@@ -10140,6 +10215,100 @@ mod tests {
         crate::paths::set_settings_path_for_tests(previous);
     }
 
+    /// #4025：上游把 namespace 拆成顶层函数后撞名 400，换成唯一名字重发，返回时还原分组；
+    /// 之后的请求直接展开，不再先挨一次 400。上游不认 custom exec 时一并转换。
+    #[tokio::test]
+    async fn helper_flattens_namespaces_after_upstream_reports_tool_conflict() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let _settings_guard = crate::paths::settings_path_test_guard();
+        let temp = tempfile::tempdir().unwrap();
+        let previous = crate::paths::set_settings_path_for_tests(None);
+        for rejects_exec in [false, true] {
+            let path = temp.path().join(format!("settings-{rejects_exec}.json"));
+            let server = MockServer::start().await;
+            // wiremock 会复用端口，按供应商 ID 区分才不会用上前一轮的拒收记忆。
+            let relay_id = format!("namespace-conflict-{rejects_exec}");
+            let settings = BackendSettings {
+                active_relay_id: relay_id.clone(),
+                relay_profiles: vec![crate::settings::RelayProfile {
+                    id: relay_id,
+                    base_url: format!("{}/v1", server.uri()),
+                    protocol: crate::settings::RelayProtocol::Responses,
+                    relay_mode: crate::settings::RelayMode::PureApi,
+                    api_key: "fixture-only".to_string(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            crate::settings::SettingsStore::new(path.clone()).save(&settings).unwrap();
+            crate::paths::set_settings_path_for_tests(Some(path));
+            Mock::given(method("POST"))
+                .respond_with(move |incoming: &wiremock::Request| {
+                    let body: serde_json::Value = incoming.body_json().unwrap();
+                    let tools = body["tools"].as_array().unwrap();
+                    if tools.iter().any(|tool| tool["type"] == "namespace") {
+                        return ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                            "error":{"type":"invalid_request_error","code":"tool_namespace_conflict",
+                                     "message":"The tool 'js' is declared in both 'mcp__artifact_session' and 'mcp__cua_repl'."}
+                        }));
+                    }
+                    if rejects_exec && tools.iter().any(|tool| tool["type"] == "custom") {
+                        return ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                            "error":{"type":"invalid_request_error",
+                                     "message":crate::responses_exec::EXEC_REJECTION_MESSAGE}
+                        }));
+                    }
+                    let response = serde_json::json!({
+                        "object":"response", "status":"completed", "output":[{
+                            "type":"function_call", "id":"fc_js", "call_id":"call_js",
+                            "name":"mcp__cua_repl__js", "arguments":"{}", "status":"completed"
+                        }]
+                    });
+                    if body["stream"] == true {
+                        let event = serde_json::json!({"type":"response.completed","response":response});
+                        ResponseTemplate::new(200)
+                            .insert_header("content-type", "text/event-stream")
+                            .set_body_string(format!("event: response.completed\ndata: {event}\n\ndata: [DONE]\n\n"))
+                    } else {
+                        ResponseTemplate::new(200).set_body_json(response)
+                    }
+                })
+                .mount(&server)
+                .await;
+            for is_stream in [false, true] {
+                let body = serde_json::json!({
+                    "model":"fixture", "stream":is_stream, "store":false, "input":"go",
+                    "tools":[
+                        {"type":"custom","name":"exec","format":{"type":"text"}},
+                        {"type":"namespace","name":"mcp__artifact_session","tools":[{"type":"function","name":"js"}]},
+                        {"type":"namespace","name":"mcp__cua_repl","tools":[{"type":"function","name":"js"}]}
+                    ]
+                })
+                .to_string();
+                let request = format!(
+                    "POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let bytes = tokio::time::timeout(
+                    std::time::Duration::from_secs(10),
+                    send_raw_helper_request(request.as_bytes()),
+                )
+                .await
+                .unwrap();
+                let text = String::from_utf8(bytes).unwrap();
+                assert!(text.starts_with("HTTP/1.1 200"), "{text}");
+                assert!(text.contains("\"namespace\":\"mcp__cua_repl\""), "{text}");
+                assert!(text.contains("\"name\":\"js\""), "{text}");
+                assert!(!text.contains("mcp__cua_repl__js"), "{text}");
+            }
+            // 第一次请求：重名 400 →（可能再加一次 exec 400）→ 成功；第二次直接成功。
+            let expected = if rejects_exec { 4 } else { 3 };
+            assert_eq!(server.received_requests().await.unwrap().len(), expected);
+        }
+        crate::paths::set_settings_path_for_tests(previous);
+    }
+
     #[tokio::test]
     async fn helper_decodes_fragmented_chunked_binary_multipart_body() {
         let _settings_guard = crate::paths::settings_path_test_guard();
@@ -10887,6 +11056,20 @@ mod proxy_stream_tests {
         }
     }
 
+    /// 断流原因要带上底层错误，光一句「error decoding response body」分不清是谁断的（#4005）。
+    #[tokio::test]
+    async fn cut_stream_reports_the_underlying_transport_error() {
+        let created = "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}\n\n";
+        let (failure, output) =
+            forward_fixture(created, true, UpstreamWireApi::Responses).await;
+        let failure = failure.expect("流中途断开必须报错");
+        assert!(failure.starts_with("error decoding response body: "), "{failure}");
+        assert!(failure.contains("unexpected EOF"), "{failure}");
+        assert!(!failure.contains("fixture-secret"), "{failure}");
+        assert!(crate::gateway::pipeline::stream_cut_off(&failure), "{failure}");
+        assert!(output.contains("event: response.failed"), "{output}");
+    }
+
     #[tokio::test]
     async fn stream_prefix_is_forwarded_before_remaining_body() {
         // 代理预读过的 response.created 必须原样补写，不能丢；
@@ -11356,4 +11539,6 @@ mod injection_budget_tests {
             "{diag_huge}"
         );
     }
+
+
 }

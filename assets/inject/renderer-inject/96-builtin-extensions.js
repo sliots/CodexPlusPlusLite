@@ -52,6 +52,7 @@
       { id: "context-tuning", name: "上下文与子代理", apply: codexPlusContextTuningExtension },
       { id: "daily-ui", name: "界面与日常操作", apply: codexPlusDailyUiExtension },
       { id: "offline-auto-review", name: "拿不到远程开关时补开「替我审批」", apply: codexPlusOfflineAutoReviewExtension },
+      { id: "offline-personal-chat", name: "账号服务离线时允许个人账号新建聊天", apply: codexPlusOfflinePersonalChatExtension },
       { id: "statsig-overrides", name: "Statsig 界面增强", apply: codexPlusStatsigOverridesExtension },
       // 悬浮球是独立运行时，装卸或改设置时同步大纲开关。
       { id: "answer-outline", name: "回答大纲", apply: codexPlusAnswerOutlineExtension },
@@ -60,7 +61,19 @@
       { id: "model-whitelist-unlock", name: "模型白名单解锁" },
       { id: "native-fast-unlock", name: "原生 Fast 强制解锁" },
       { id: "native-predictions", name: "原生输入预测", apply(ctx) {
-        window.__codexPlusNativePredictionsRspack?.install(ctx, { resolveRuntime: codexRspackRuntime });
+        window.__codexPlusNativePredictionsRspack?.install(ctx, {
+          resolveRuntime: codexRspackRuntime,
+          options() {
+            const s = codexPlusBackendSettings;
+            return {
+              manual: s.codexAppPredictionManual === true,
+              cache: s.codexAppPredictionCache === true,
+              source: s.modelCatalogSourceIdentity,
+              compact: s.codexAppPredictionCompact === true,
+              managed: codexPlusNativePredictionCompactManaged(s),
+            };
+          },
+        });
       } },
       { id: "reported-usage-compaction", name: "按上报用量判断压缩（实验）" },
       { id: "reasoning-collapse", name: "第三方模型回答完自动折叠过程" },
@@ -69,6 +82,21 @@
       { id: "native-browser-identification", name: "原生 Edge / Chrome 请求标识兼容" },
       { id: "standalone-quota-unlock", name: "官方额度解锁" },
     ];
+  }
+
+  /** 精简预测只走 Codex++ 管理的单一 Responses 供应商。模型路由会把请求转到别的供应商，后端会拒绝。 */
+  function codexPlusNativePredictionCompactManaged(settings) {
+    const profile = settings?.activeRelayProfilePublic;
+    const profiles = Array.isArray(settings?.relayProfiles) ? settings.relayProfiles : [];
+    const activeId = settings?.activeRelayId || profile?.id;
+    const active = profiles.find((entry) => entry?.id === activeId);
+    const routes = Array.isArray(active?.modelRoutes) ? active.modelRoutes : [];
+    const routed = routes.some((route) =>
+      String(route?.model || "").trim() && String(route?.targetRelayId || "").trim());
+    return settings?.relayProfilesEnabled === true && profile?.aggregate === false &&
+      ["pureApi", "mixedApi"].includes(profile.relayMode) && profile.protocol === "responses" &&
+      settings.activeRelayCodexProvider === settings.nativePredictionsProvider &&
+      active != null && !routed;
   }
 
   /** 下发的停用 / 顶替状态：{ disabled: [id], replacedBy: { id: 拓展 key } }。 */

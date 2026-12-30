@@ -14,7 +14,7 @@ use codex_plus_core::session_sources::{
     validate_source_group_key,
 };
 use codex_plus_core::settings::{
-    BackendSettings, RelayMode, RelayProfile, RelaySessionProvider, SettingsStore,
+    BackendSettings, RelayMode, RelayProfile, RelayProtocol, RelaySessionProvider, SettingsStore,
     normalize_provider_sync_provider_list,
 };
 use codex_plus_core::status::{LaunchStatus, StatusStore};
@@ -173,6 +173,26 @@ pub struct SettingsPayload {
     pub settings: BackendSettings,
     pub settings_path: String,
     pub user_scripts: Value,
+}
+
+/// 托盘快捷面板需要的设置摘要。这里不能复用 `SettingsPayload`，因为完整设置包含 API Key、登录快照和自定义请求头。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayRelayProfile {
+    pub id: String,
+    pub name: String,
+    pub model: String,
+    pub base_url: String,
+    pub protocol: RelayProtocol,
+    pub relay_mode: codex_plus_core::settings::RelayMode,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraySettingsPayload {
+    pub relay_profiles_enabled: bool,
+    pub active_relay_id: String,
+    pub relay_profiles: Vec<TrayRelayProfile>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2067,7 +2087,15 @@ pub async fn native_browser_status() -> NativeBrowserDiagnostics {
 
 // 界面会轮询 / 聚焦时读：不占主线程。
 #[tauri::command(async)]
-pub fn load_settings() -> CommandResult<SettingsPayload> {
+pub fn load_settings(window: tauri::WebviewWindow) -> CommandResult<SettingsPayload> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed("请从管理器主窗口操作。", fallback_settings_payload());
+    }
+    load_settings_impl()
+}
+
+// 供 Rust 端和目录迁移集成测试共用。仅上面的命令对 WebView 开放。
+pub fn load_settings_impl() -> CommandResult<SettingsPayload> {
     let Ok(_guard) = relay_switch_mutex().lock() else {
         return failed(
             "供应商切换锁已损坏，请重启管理器后再试。",
@@ -2124,8 +2152,53 @@ pub fn load_settings() -> CommandResult<SettingsPayload> {
     }
 }
 
+/// 托盘面板只读脱敏后的供应商摘要，不暴露完整设置或用户脚本清单。
+#[tauri::command]
+pub fn load_tray_settings() -> CommandResult<TraySettingsPayload> {
+    match SettingsStore::default().load() {
+        Ok(settings) => ok(
+            "托盘设置已加载。",
+            TraySettingsPayload {
+                relay_profiles_enabled: settings.relay_profiles_enabled,
+                active_relay_id: settings.active_relay_id,
+                relay_profiles: settings
+                    .relay_profiles
+                    .iter()
+                    .map(|profile| TrayRelayProfile {
+                        id: profile.id.clone(),
+                        name: profile.name.clone(),
+                        model: codex_plus_core::relay_config::relay_profile_model(profile),
+                        base_url: profile.base_url.trim().to_string(),
+                        protocol: profile.protocol,
+                        relay_mode: profile.relay_mode,
+                    })
+                    .collect(),
+            },
+        ),
+        Err(error) => failed(
+            &format!("读取托盘设置失败：{error}"),
+            TraySettingsPayload {
+                relay_profiles_enabled: false,
+                active_relay_id: String::new(),
+                relay_profiles: Vec::new(),
+            },
+        ),
+    }
+}
+
 #[tauri::command]
 pub fn save_imported_settings(
+    window: tauri::WebviewWindow,
+    settings: BackendSettings,
+    expected_revision: String,
+) -> CommandResult<SettingsPayload> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed("请从管理器主窗口操作。", fallback_settings_payload());
+    }
+    save_imported_settings_impl(settings, expected_revision)
+}
+
+fn save_imported_settings_impl(
     settings: BackendSettings,
     expected_revision: String,
 ) -> CommandResult<SettingsPayload> {
@@ -2134,6 +2207,18 @@ pub fn save_imported_settings(
 
 #[tauri::command]
 pub fn save_settings(
+    window: tauri::WebviewWindow,
+    settings: BackendSettings,
+    expected_revision: Option<String>,
+    validate_app_path: Option<bool>,
+) -> CommandResult<SettingsPayload> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed("请从管理器主窗口操作。", fallback_settings_payload());
+    }
+    save_settings_impl(settings, expected_revision, validate_app_path)
+}
+
+pub(crate) fn save_settings_impl(
     settings: BackendSettings,
     expected_revision: Option<String>,
     validate_app_path: Option<bool>,
@@ -6754,7 +6839,18 @@ pub fn relay_status() -> CommandResult<RelayPayload> {
 }
 
 #[tauri::command]
-pub fn read_relay_files() -> CommandResult<RelayFilesPayload> {
+pub fn read_relay_files(window: tauri::WebviewWindow) -> CommandResult<RelayFilesPayload> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed(
+            "请从管理器主窗口操作。",
+            RelayFilesPayload {
+                config_path: String::new(),
+                auth_path: String::new(),
+                config_contents: String::new(),
+                auth_contents: String::new(),
+            },
+        );
+    }
     let home = codex_plus_core::relay_config::default_codex_home_dir();
     match relay_files_payload_from_home(&home) {
         Ok(payload) => ok("配置文件内容已读取。", payload),
@@ -6836,7 +6932,21 @@ pub fn remove_env_conflicts(
 }
 
 #[tauri::command]
-pub fn save_relay_file(request: SaveRelayFileRequest) -> CommandResult<RelayFilesPayload> {
+pub fn save_relay_file(
+    window: tauri::WebviewWindow,
+    request: SaveRelayFileRequest,
+) -> CommandResult<RelayFilesPayload> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed(
+            "请从管理器主窗口操作。",
+            RelayFilesPayload {
+                config_path: String::new(),
+                auth_path: String::new(),
+                config_contents: String::new(),
+                auth_contents: String::new(),
+            },
+        );
+    }
     let home = codex_plus_core::relay_config::default_codex_home_dir();
     let Ok(_guard) = relay_switch_mutex().lock() else {
         return failed(
@@ -7054,7 +7164,7 @@ pub fn provider_page_host() -> codex_plus_core::provider_page::ProviderPageHost 
     use codex_plus_core::provider_page::{ProviderLiveConflict, ProviderPageHost, ProviderSwitchResult};
     ProviderPageHost {
         save: std::sync::Arc::new(|settings, revision| {
-            let result = save_settings(settings, revision, None);
+            let result = save_settings_impl(settings, revision, None);
             if result.status == "failed" { Err(result.message) } else { Ok(result.message) }
         }),
         switch: std::sync::Arc::new(|settings, previous_active_relay_id, live_conflict_resolution| {
@@ -7776,7 +7886,7 @@ fn apply_context_entry_blocking(
     if changed.status != "ok" {
         return unsaved(&changed.message);
     }
-    let saved = save_settings(changed.payload.settings, None, None);
+    let saved = save_settings_impl(changed.payload.settings, None, None);
     if saved.status != "ok" {
         return unsaved(&saved.message);
     }
@@ -7850,7 +7960,26 @@ pub fn extract_relay_common_config(
 }
 
 #[tauri::command]
-pub async fn test_relay_profile(profile: RelayProfile) -> CommandResult<RelayProfileTestPayload> {
+pub async fn test_relay_profile(
+    window: tauri::WebviewWindow,
+    profile: RelayProfile,
+) -> CommandResult<RelayProfileTestPayload> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed(
+            "请从管理器主窗口操作。",
+            RelayProfileTestPayload {
+                http_status: 0,
+                endpoint: String::new(),
+                response_preview: String::new(),
+                protocol_valid: false,
+                completion_status: "client_error".to_string(),
+            },
+        );
+    }
+    test_relay_profile_impl(profile).await
+}
+
+async fn test_relay_profile_impl(profile: RelayProfile) -> CommandResult<RelayProfileTestPayload> {
     let profile_name = if profile.name.trim().is_empty() {
         "未命名供应商"
     } else {
@@ -9027,7 +9156,29 @@ pub struct TestVlmResult {
 /// 支持复用已配置供应商、指定 VLM 协议（Chat/Anthropic/Responses）与图片编码方式；
 /// 失败也返回结构化 payload 供前端渲染精确诊断。
 #[tauri::command]
-pub async fn test_vlm(request: TestVlmRequest) -> CommandResult<TestVlmResult> {
+pub async fn test_vlm(
+    window: tauri::WebviewWindow,
+    request: TestVlmRequest,
+) -> CommandResult<TestVlmResult> {
+    if window.label() != crate::MAIN_WINDOW_LABEL {
+        return failed(
+            "请从管理器主窗口操作。",
+            TestVlmResult {
+                vlm_status: "client_error".to_string(),
+                http_code: None,
+                duration_ms: 0,
+                error: Some("请从管理器主窗口操作。".to_string()),
+                description: None,
+                model: request.model,
+                raw_request: None,
+                raw_response: None,
+            },
+        );
+    }
+    test_vlm_impl(request).await
+}
+
+async fn test_vlm_impl(request: TestVlmRequest) -> CommandResult<TestVlmResult> {
     // 所有编码都接受 HTTP(S) 输入。Data URL / Base64 由真实请求共用的准备步骤下载并转码。
     if let Err(reason) =
         codex_plus_core::vision::validate_vlm_test_image(&request.image_data_url, true)
@@ -9226,6 +9377,23 @@ fn default_log_lines() -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn vlm_data_url_encoding_accepts_remote_image_input() {
+        // 留空模型和地址，让 IPC 校验通过后停在配置检查，不访问网络。
+        for (url, expected) in [
+            ("https://example.test/image.png", "client_error"),
+            ("ftp://example.test/image.png", "invalid_image"),
+        ] {
+            let request = serde_json::from_value(serde_json::json!({
+                "imageEncoding": "dataUrl",
+                "imageDataUrl": url,
+            }))
+            .unwrap();
+            let result = tauri::async_runtime::block_on(super::test_vlm_impl(request));
+            assert_eq!(result.payload.vlm_status, expected);
+        }
+    }
+
     #[test]
     fn multi_instance_user_data_respects_explicit_electron_root() {
         let temp = tempfile::tempdir().unwrap();
@@ -10072,11 +10240,11 @@ cwd = \"/tmp\"
         let before = fs::read(&path).unwrap();
         let mut request = store.load().unwrap();
         request.codex_app_path = temp.path().join("missing.app").to_string_lossy().into_owned();
-        let failed = save_settings(request, None, Some(true));
+        let failed = save_settings_impl(request, None, Some(true));
         let after = fs::read(&path).unwrap();
         let mut clear = store.load().unwrap();
         clear.codex_app_path.clear();
-        let cleared = save_settings(clear, None, Some(true));
+        let cleared = save_settings_impl(clear, None, Some(true));
         let saved = store.load().unwrap();
         codex_plus_core::paths::set_settings_path_for_tests(previous);
         assert_eq!(failed.status, "failed");
@@ -10102,11 +10270,11 @@ cwd = \"/tmp\"
             "enhancementsEnabled": false, "codexAppAutoTakeover": false}}).to_string()).unwrap();
         let preview = || preview_import_settings_inner(input.to_string_lossy().into_owned()).payload;
         let initial = preview();
-        let saved = save_imported_settings(initial.settings, initial.revision);
+        let saved = save_imported_settings_impl(initial.settings, initial.revision);
         let loaded = store.load().unwrap();
         let stale = preview();
         store.update(json!({"sessionSourceRules": []})).unwrap();
-        let conflict = save_imported_settings(stale.settings, stale.revision);
+        let conflict = save_imported_settings_impl(stale.settings, stale.revision);
         let latest = store.load().unwrap();
         codex_plus_core::paths::set_settings_path_for_tests(previous);
         assert_eq!(saved.status, "ok", "{}", saved.message);
@@ -10133,7 +10301,7 @@ cwd = \"/tmp\"
         let revision = stale.settings_revision.clone();
         store.update(json!({"providerSyncEnabled":true})).unwrap();
         let current_revision = store.revision().unwrap();
-        let result = save_settings(stale, Some(revision), None);
+        let result = save_settings_impl(stale, Some(revision), None);
         codex_plus_core::paths::set_settings_path_for_tests(previous);
         assert_eq!(result.status, "failed");
         assert!(result.message.contains("revision_conflict"));
@@ -10539,7 +10707,7 @@ enabled = false # keep
             current.native_auth_selection = selection.clone();
             store.save(&current).unwrap();
             let revision = store.revision().unwrap();
-            let result = save_settings(stale.clone(), Some(revision), None);
+            let result = save_settings_impl(stale.clone(), Some(revision), None);
             outcomes.push((result.status, store.load().unwrap().native_auth_selection, selection));
         }
         codex_plus_core::paths::set_settings_path_for_tests(previous);

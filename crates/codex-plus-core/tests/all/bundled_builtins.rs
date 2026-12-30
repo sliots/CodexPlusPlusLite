@@ -3,6 +3,8 @@ use codex_plus_core::settings::BackendSettings;
 use codex_plus_core::user_scripts::UserScriptManager;
 use serde_json::{Value, json};
 
+const LITE_EXCLUDED: [&str; 3] = ["agent-pet", "typing-effects", "image-overlay"];
+
 fn manager(root: &std::path::Path) -> UserScriptManager {
     UserScriptManager::new(root.join("builtin"), root.join("user"), root.join("user_scripts.json"))
         .with_bundled_dir(root.join("bundled"))
@@ -23,7 +25,7 @@ fn lite_ignores_stale_bundles_but_keeps_same_named_local_extensions() {
     let root = temp.path();
     let bundled = root.join("bundled");
     materialize(&bundled).unwrap();
-    for id in ["agent-pet", "typing-effects", "image-overlay"] {
+    for id in LITE_EXCLUDED {
         assert!(!bundled.join(id).exists());
         for base in [&bundled, &root.join("user")] {
             let dir = base.join(id);
@@ -37,7 +39,7 @@ fn lite_ignores_stale_bundles_but_keeps_same_named_local_extensions() {
     let inventory = manager.inventory().unwrap();
     let scripts = inventory["scripts"].as_array().unwrap();
     assert_eq!(scripts.len(), 4, "{inventory}");
-    for id in ["agent-pet", "typing-effects", "image-overlay"] {
+    for id in LITE_EXCLUDED {
         assert!(bundled.join(id).join("main.js").exists());
         assert!(!scripts.iter().any(|item| item["key"] == format!("bundled:{id}")));
         assert_eq!(script(&manager, &format!("user:{id}"))["error"], "");
@@ -115,6 +117,31 @@ fn status_bar_packages_are_valid_and_only_use_public_interfaces() {
     for id in ["usage-statusline", "proxy-request-status"] {
         assert!(codex_plus_core::settings_catalog::builtin_extension_def(id).is_none(), "{id} 还在内置拓展目录里");
     }
+}
+
+/// `assets/extensions/` 里的包要么随 Codex++ 下发，要么写明为什么不下发，免得新增的包漏登记（#3993）。
+#[test]
+fn every_extension_source_is_bundled_or_explicitly_left_out() {
+    let not_bundled = [
+        USAGE_STATUSLINE_DIR,  // 已由社区拓展替代，下架
+        "native-image-route",  // 会接管图片页并可能产生费用，只能手动安装
+    ];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/extensions");
+    let mut sources = std::fs::read_dir(root)
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.path().join("codexpp.json").is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    sources.sort();
+    let mut expected = codex_plus_core::bundled_extensions::packages()
+        .into_iter()
+        .map(|(name, _)| name)
+        .chain(not_bundled)
+        .chain(LITE_EXCLUDED)
+        .collect::<Vec<_>>();
+    expected.sort();
+    assert_eq!(sources, expected);
 }
 
 #[test]

@@ -24,6 +24,7 @@ pub const MACHINE_LOCAL_SETTINGS_KEYS: &[&str] = &[
     "ccsDbPath",
     "codexLaunchArgs",
     "codexExtraArgs",
+    "codexLaunchProxy",
 ];
 
 // 这些授权只在本机生效，不能因拉取另一台设备的快照而开始写入 WSL 或清理本机历史。

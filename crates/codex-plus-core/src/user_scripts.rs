@@ -1442,6 +1442,38 @@ impl UserScriptManager {
         })
     }
 
+    /// 指定的拓展包是否启用、清单有效且声明了这条 renderer 路由。
+    pub fn route_declared_for_extension(&self, extension_id: &str, route: &str) -> bool {
+        self.route_permission_for_extension(extension_id, route) == Some(true)
+    }
+
+    /// 返回 `Some` 表示找到了同 id 的拓展包，值表示该包当前是否有权限。
+    /// 返回 `None` 表示这是没有清单的旧式单文件脚本，调用方可按公开白名单处理。
+    pub fn route_permission_for_extension(&self, extension_id: &str, route: &str) -> Option<bool> {
+        let extension_id = extension_id.trim();
+        if extension_id.is_empty() {
+            return None;
+        }
+        let config = self.load_config();
+        let scripts = self.scan_script_files(&config).ok()?;
+        let mut found = false;
+        for script in scripts {
+            let Some(package) = script.package else { continue };
+            if package.id != extension_id {
+                continue;
+            }
+            found = true;
+            if config.enabled
+                && script.enabled
+                && package.error.is_none()
+                && package.routes.iter().any(|item| item == route)
+            {
+                return Some(true);
+            }
+        }
+        found.then_some(false)
+    }
+
     /// 内置拓展的停用 / 顶替状态：`{ disabled: [id], replacedBy: { id: 拓展 key } }`。
     /// `disabled` 只含没有设置字段、在用户脚本配置里停用的项；有设置字段的由功能自己读设置判断，
     /// 页面上切设置立刻生效，不必等注入包重发。

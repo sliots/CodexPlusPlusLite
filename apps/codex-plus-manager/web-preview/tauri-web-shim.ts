@@ -19,6 +19,7 @@ const previewEnglish = (() => {
 const L = (zh: string, en: string) => (previewEnglish ? en : zh);
 
 const demoSettings = {
+  codexLaunchProxy: "",
   revision: "web-preview",
   codexAppPath: "/Applications/Codex.app",
   codexAppAutoTakeover: false,
@@ -569,6 +570,17 @@ export async function invoke<T = unknown>(command: string, args: Record<string, 
   switch (command) {
     case "list_tools": return tools as T;
     case "test_gateway_provider": return ok({ ok: true, model: args.model, wireApi: "chat", httpStatus: 200, firstTokenMs: 180, totalMs: 260, reply: "OK", cooldownSeconds: args.id === "zhipu" ? 42 : undefined }) as T;
+    case "load_tray_settings":
+      return ok({
+        relayProfilesEnabled: demoSettings.relayProfilesEnabled,
+        activeRelayId: demoSettings.activeRelayId,
+        relayProfiles: demoSettings.relayProfiles.map(({ id, name, model, baseUrl, protocol, relayMode }) =>
+          ({ id, name, model, baseUrl, protocol, relayMode })),
+      }) as T;
+    case "load_tray_gateway":
+      return { ...gateway, gateway: { ...gateway.gateway, bindings: {
+        codex: { ...gateway.gateway.bindings.codex, token: "" },
+      } } } as T;
     case "load_gateway": return gateway as T;
     case "save_gateway_binding":
       if (args.agent === "codex" && args.binding && typeof args.binding === "object") {

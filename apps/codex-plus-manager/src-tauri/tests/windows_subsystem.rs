@@ -460,7 +460,11 @@ fn relay_context_management_is_global_not_supplier_scoped() {
     let (before_sync, sync) = apply
         .split_once("sync_live_context_entries_blocking(")
         .expect("apply_context_entry must sync live settings");
-    assert!(before_sync.contains("save_settings("));
+    let (_, after_save) = before_sync
+        .split_once("let saved = save_settings_impl(")
+        .expect("apply_context_entry must save before syncing");
+    assert!(after_save.contains("if saved.status != \"ok\""));
+    assert!(after_save.contains("return unsaved(&saved.message)"));
     assert!(sync.contains("settings: saved.payload.settings.clone()"));
     // JSON 导入也只能把已经保存成功的快照同步到 live。
     assert!(app_tsx.contains("syncLiveContextEntries(saved.settings, true)"));

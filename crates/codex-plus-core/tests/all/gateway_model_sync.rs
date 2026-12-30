@@ -269,11 +269,11 @@ async fn subscription_without_model_list_api_reports_it_instead_of_base_url() {
 }
 
 #[tokio::test]
-async fn antigravity_sync_surfaces_the_credential_error() {
+async fn gemini_sync_surfaces_the_credential_error() {
     let _state = crate::common::IsolatedTestState::new();
-    let (_temp, store, id) = setup("Sub Antigravity 3221", "a", &["a", "b"]);
+    let (_temp, store, id) = setup("Sub Gemini 3221", "a", &["a", "b"]);
     // 凭据里没有 token：按订阅自己的刷新流程报「重新登录」，而不是去拉空的 Base URL。
-    make_subscription(&store, &id, "sub:antigravity", serde_json::json!({}));
+    make_subscription(&store, &id, "sub:gemini", serde_json::json!({}));
     let before = models(&store, &id);
 
     let error = preview_provider_models(&store, &id).await.unwrap_err();
@@ -289,7 +289,7 @@ async fn antigravity_sync_surfaces_the_credential_error() {
     assert!(provider.models_checked_at_ms > 0);
     assert_eq!(provider.upstream_new, strings(&["hint-new"]));
     assert_eq!(models(&store, &id), before);
-    assert!(diagnostic_log().contains("sub:antigravity"));
+    assert!(diagnostic_log().contains("sub:gemini"));
 }
 
 #[tokio::test]
@@ -309,21 +309,21 @@ fn lenient_subscription_models_fall_back_with_a_diagnostic() {
     let fallback = || strings(&["default-a", "default-b"]);
     // 拉到了就原样用，不记日志。
     assert_eq!(
-        models_or_fallback("antigravity", Ok(strings(&["live"])), fallback),
+        models_or_fallback("gemini", Ok(strings(&["live"])), fallback),
         strings(&["live"])
     );
     assert!(!diagnostic_log().contains("gateway.subscription_models_fallback"));
     // 拉不到时登录、本机适配入口仍用默认列表，但要留下原因可查。
     assert_eq!(
         models_or_fallback(
-            "antigravity",
+            "gemini",
             Err(anyhow::anyhow!("fetchAvailableModels 返回 503")),
             fallback
         ),
         strings(&["default-a", "default-b"])
     );
     assert_eq!(
-        models_or_fallback("antigravity", Ok(Vec::new()), fallback),
+        models_or_fallback("gemini", Ok(Vec::new()), fallback),
         strings(&["default-a", "default-b"])
     );
     let log = diagnostic_log();

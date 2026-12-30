@@ -556,7 +556,7 @@
 
   async function codexPlusRpcPrepareConversationStart(params, hostId) {
     // 和旧版预创建一致：聚合模式先刷新一次受管连接，避免用页面加载时的旧端口。
-    if (hostId === "local" && window.__codexSessionDeleteBridge && typeof loadBackendSettingsState === "function"
+    if (hostId === "local" && typeof codexPlusHostBridge === "function" && typeof loadBackendSettingsState === "function"
         && typeof codexRemoteSessionActiveProfile === "function"
         && codexRemoteSessionActiveProfile()?.relayMode === "aggregate") {
       await loadBackendSettingsState(codexAppServerPreparationTimeoutMs);
@@ -621,7 +621,7 @@
         const nextArgs = nextExpr[3];
         let params = codexPlusRpcDecode(nextArgs[0]);
         if (startNotes) params = await codexPlusRpcPrepareConversationStart(params, hostId);
-        if (refreshContext) params = await prepareCodexThreadContextStart("thread/start", params, hostId);
+        if (refreshContext) params = await prepareCodexThreadContextStart("thread/start", params, hostId, null, true);
         if (startNotes || refreshContext) {
           const generation = startNotes && typeof prepareCodexGatewayReconnect === "function"
             ? await prepareCodexGatewayReconnect("thread/start", params, hostId) : undefined;

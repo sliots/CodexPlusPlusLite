@@ -167,7 +167,7 @@ async fn upstream_models_with_protocols_in(
             ..Default::default()
         });
     }
-    // 私有接口订阅（Antigravity、Cursor 等）：地址是请求前才拼的本机适配入口，存下的 Base URL
+    // 私有接口订阅（Gemini Code Assist、Cursor 等）：地址是请求前才拼的本机适配入口，存下的 Base URL
     // 不能拿来拉 `/models`（#3221）。
     if let Some(kind) = accounts::relay_account_kind(relay)
         && kind.starts_with(subscriptions::KIND_PREFIX)

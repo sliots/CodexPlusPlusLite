@@ -336,12 +336,12 @@ Windows 上，供应商显式指定的代理或直连优先。未指定时按上
   可以显式选用 Responses。每个请求带 `x-opencode-session`（按对话保持不变，缺了上游回 400）。
   Gemini 模型只走 Google 接口、免费模型只对 OpenCode 自己开放，都不列出。
 - **私有接口订阅**（`gateway/subscriptions/`）：Cursor、Kiro、Zed、Command Code、Devin、Factory、
-  Gemini Code Assist、Antigravity。每家实现 `Subscription`（登录、刷新、列模型、发对话），在池里是一个普通的
+  Gemini Code Assist。每家实现 `Subscription`（登录、刷新、列模型、发对话），在池里是一个普通的
   Chat Completions 供应商：请求前地址指到 helper 的 `/sub/<供应商 id>/v1`，适配入口读 gateway.json 里的凭据、
   快过期时刷新并写回，再按各家协议（protobuf、AWS 事件流、Code Assist、各家 JSON）发出去，答复统一转成
   Chat SSE；失败按状态码回给管道（401 停用到重新登录、429 冷却）。登录方式按家而定：浏览器、验证码、导入本机
   官方客户端的登录、粘贴凭据。Gemini Code Assist 只支持 Standard / Enterprise（需要 Google Cloud 项目 id，
-  可在粘贴框里填）；Antigravity 账号有被 Google 停用的风险。
+  可在粘贴框里填）。
 - 国内厂商的编码套餐（Qoder、WorkBuddy、ZCode、Xiaomi MiMo 等）不内置。
 - 除 ChatGPT API 外，以上登录都是冒用官方客户端身份调用未公开的接口，可能随时失效，也有账号被限制的风险。
 
@@ -419,7 +419,8 @@ Codex++ 加载该脚本时会跳过这次写入，保留用量统计。请完全
 仍在使用旧版管理器时，可以先停用该拓展，再重启 Codex。
 
 如果官方登录时建立的本地会话在切换聚合后提示供应商不一致，可在管理器「会话 → Codex → 修复与维护」
-开启「切换供应商时同步会话归属」并重启 Codex。该选项会在启动前把历史会话的归属批量对齐到当前供应商。
+开启「切换供应商时同步会话归属」并重启 Codex。启动时只同步未压缩的会话。
+如果会话包含压缩分片，退出 Codex 后在同一面板运行「修复历史会话」即可全量同步。
 仅需查看原会话时，可切回原供应商打开。
 
 ### 登录 ChatGPT 后用聚合模型新建对话（#3947）

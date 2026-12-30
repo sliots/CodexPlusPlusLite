@@ -12,6 +12,7 @@ use crate::protocol_proxy::sse_framing::{next_sse_boundary_bytes, responses_even
 /// 单次调用的最长等待。
 const LLM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 const MAX_INPUT_BYTES: usize = 1024 * 1024;
+const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
 
 /// 拓展给的输入：字符串当一条用户消息；数组里是 `{ role, content | text }` 或现成的 Responses 条目。
 fn input_items(input: &Value) -> anyhow::Result<Vec<Value>> {
@@ -363,29 +364,53 @@ pub async fn complete(params: &Value) -> anyhow::Result<Value> {
 
 /// 发一次请求，边收边把文字 / 推理增量交给 `on_delta`，结束后整理成与 [`complete`] 相同的回复。
 pub async fn stream(params: &Value, mut on_delta: impl FnMut(Value) + Send) -> anyhow::Result<Value> {
-    let body = request_body(params, default_model())?;
+    let prediction = params.get("nativePredictionRoute");
+    let body = request_body(
+        params,
+        if prediction.is_some() {
+            None
+        } else {
+            default_model()
+        },
+    )?;
     let mut bytes = Vec::new();
     let mut status = 0;
     let run = async {
-        let mut response = crate::protocol_proxy::open_responses_proxy_request(&body.to_string(), Some("CodexPlusPlus/extension-llm")).await?;
+        let agent = Some("CodexPlusPlus/extension-llm");
+        let mut response = if let Some(expected) = prediction {
+            crate::native_predictions::open_compact_request(
+                crate::settings::SettingsStore::default().load()?,
+                expected,
+                &body,
+                &crate::codex_home::default_codex_home_dir(),
+                agent,
+            )
+            .await?
+        } else {
+            crate::protocol_proxy::open_responses_proxy_request(&body.to_string(), agent).await?
+        };
         status = response.status_code;
         let mut deltas = SseDeltas::default();
         // 代理预读的流开头要先处理，再接着读剩下的。
         let prefix = std::mem::take(&mut response.stream_prefix);
-        let mut feed = |chunk: &[u8]| {
+        let mut feed = |chunk: &[u8]| -> anyhow::Result<()> {
+            if bytes.len().saturating_add(chunk.len()) > MAX_OUTPUT_BYTES {
+                anyhow::bail!("拓展模型响应超过 {MAX_OUTPUT_BYTES} 字节限制");
+            }
             bytes.extend_from_slice(chunk);
             if (200..300).contains(&status) {
                 for delta in deltas.push(chunk) {
                     on_delta(delta);
                 }
             }
+            Ok(())
         };
-        feed(&prefix);
+        feed(&prefix)?;
         if let Some(buffered) = response.buffered_body.take() {
-            feed(&buffered);
+            feed(&buffered)?;
         } else if let Some(mut upstream) = response.response.take() {
             while let Some(chunk) = upstream.chunk().await? {
-                feed(&chunk);
+                feed(&chunk)?;
             }
         }
         anyhow::Ok(())
@@ -410,7 +435,7 @@ pub async fn stream(params: &Value, mut on_delta: impl FnMut(Value) + Send) -> a
         };
         anyhow::bail!("模型调用失败（HTTP {status}）：{detail}");
     }
-    if reply["model"].is_null() {
+    if prediction.is_none() && reply["model"].is_null() {
         reply["model"] = body["model"].clone();
     }
     reply.as_object_mut().map(|object| object.remove("error"));

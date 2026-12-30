@@ -1102,6 +1102,10 @@ async fn helper_ws_connection_error_reaches_all_named_lanes_and_releases_them() 
 // 每个端到端用例在独立测试子进程中覆盖状态目录和 CODEX_HOME。
 // 不改父进程环境，单独 cargo test 也不会把 fixture 写入用户日志或子代理 registry。
 async fn isolated(name: &str) -> bool {
+    isolated_with_timeout(name, Duration::from_secs(25)).await
+}
+
+async fn isolated_with_timeout(name: &str, timeout: Duration) -> bool {
     if std::env::var_os("CODEX_PLUS_WS_TEST_CHILD").is_some() {
         return false;
     }
@@ -1124,7 +1128,7 @@ async fn isolated(name: &str) -> bool {
     if cfg!(debug_assertions) {
         command.env("RUST_MIN_STACK", "8388608");
     }
-    let output = tokio::time::timeout(Duration::from_secs(25), command.output())
+    let output = tokio::time::timeout(timeout, command.output())
         .await
         .expect("isolated WS test timed out")
         .unwrap();
@@ -1456,7 +1460,14 @@ async fn helper_ws_unknown_previous_response_asks_for_full_context_without_upstr
 
 #[tokio::test]
 async fn helper_ws_accepts_large_long_session_message_above_legacy_limits() {
-    if isolated("helper_ws_accepts_large_long_session_message_above_legacy_limits").await {
+    // Debug 下 33 MiB 的 JSON 要经过多次解析和序列化。这里验证消息容量，给慢速 CI 留出处理时间。
+    let io_timeout = Duration::from_secs(if cfg!(debug_assertions) { 45 } else { 10 });
+    if isolated_with_timeout(
+        "helper_ws_accepts_large_long_session_message_above_legacy_limits",
+        io_timeout * 2 + Duration::from_secs(5),
+    )
+    .await
+    {
         return;
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1471,7 +1482,7 @@ async fn helper_ws_accepts_large_long_session_message_above_legacy_limits() {
         let mut ws = tokio_tungstenite::accept_async_with_config(socket, Some(config))
             .await
             .unwrap();
-        let request = tokio::time::timeout(Duration::from_secs(10), next_text(&mut ws))
+        let request = tokio::time::timeout(io_timeout, next_text(&mut ws))
             .await
             .expect("upstream timed out waiting for large request");
         assert_eq!(request["type"], "response.create");
@@ -1496,7 +1507,7 @@ async fn helper_ws_accepts_large_long_session_message_above_legacy_limits() {
         "store": false
     });
     send(&mut ws, event).await;
-    let reply = tokio::time::timeout(Duration::from_secs(10), next_text(&mut ws))
+    let reply = tokio::time::timeout(io_timeout, next_text(&mut ws))
         .await
         .expect("client timed out waiting for large response");
     assert_eq!(reply["type"], "response.completed", "{reply}");

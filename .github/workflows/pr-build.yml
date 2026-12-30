@@ -110,6 +110,8 @@ jobs:
         # 有用例卡死时到点失败，不要一直占着 runner 到作业 6 小时上限（编译加测试平时 20 分钟左右）。
         timeout-minutes: 60
         env:
+          # 网关投递测试在 debug 下会嵌套多层异步请求，默认线程栈不足。
+          RUST_MIN_STACK: "8388608"
           RUST_TEST_FILTER: ${{ inputs.rust_test_filter }}
         run: |
           if ($env:RUST_TEST_FILTER) {

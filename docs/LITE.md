@@ -11,14 +11,20 @@ Lite 是 [CodexPlusPlus](https://github.com/BigPizzaV3/CodexPlusPlus) 的精简�
 | 范围 | 功能 |
 | --- | --- |
 | 保留 | 供应商切换与测试、模型上下文窗口、本地网关、会话与用量管理、MCP、Skills、提示词预设、本地拓展、断线恢复、浅色与深色模式。 |
-| 移除 | 广告与赞助、皮肤、Agent 协作、应用自更新、多开、远程控制、微信、配置体检、「桌宠与活动」、Claude、Skydive、VS Code 独立接入和其他 Agent 接入。 |
+| 移除 | 广告与赞助、皮肤、Agent 协作、应用自更新、多开、远程控制、局域网共享、微信、配置体检、「桌宠与活动」、Claude、Skydive、VS Code 独立接入和其他 Agent 接入。 |
 
 插件和 Skills 仍可单独更新。Lite 只加载 Codex 的活动绑定，保留其他客户端已有的配置与路由组。历史用量按 Codex 过滤，跳过无法区分客户端的小时汇总。
 
-### v2.9.22 功能入口
+上游已停用 Antigravity 旧版登录，新版需要启动外部 Agent。Lite 从 v2.9.27 起不再提供该订阅，请切换至其他供应商。
+
+### v2.9.27 功能入口
 
 - **首页与本地服务**　首页显示 Codex 状态和今日用量。「本地服务」包含「总览」「服务与接入」「路由」三个页签。请求日志在「用量」中。
 - **原生输入预测（实验）**　在管理器「设置 → Codex → 高级」或 Codex 内「Codex++ 设置 → 输入与发送」打开，同一开关默认关闭。改动后重启 Codex。每次自动预测都会消耗一次供应商请求额度。仅适用于使用 API Key 或自定义供应商的本机会话。已登录 ChatGPT 时，当前会话须使用具有独立凭据的自定义 Responses 供应商。按 Tab 将灰字填入草稿，不会自动发送。开始输入、切换会话或供应商时会取消旧预测。若没有灰字，请检查 Codex「常规」里的显示预测开关。
+- **预测选项**　在 Codex 内「输入与发送」中单独开启，默认均关闭。手动刷新可能消耗额度。本机缓存按供应商和会话加密保存未采纳的建议，最多 200 条，无固定过期时间，关闭后已有记录仍保留。精简预测仅适用于管理器托管的单一 Responses 供应商，会额外发送最近 32 轮内的问答摘录（最多 32,000 字），可能计费，无法保证完全脱敏。
+- **启动代理**　在「设置 → Codex → 高级」填写不含账号密码的 HTTP(S) 代理地址。完全退出 Codex 后从管理器重启。仅影响 Codex 及其子进程，留空沿用原网络设置。
+- **上下文窗口**　在模型菜单点击窗口大小，选择预设或输入具体数值。已有会话从下一轮生效。
+- **账号服务离线**　按需开启「账号服务离线时允许个人账号新建聊天」。仅在账号服务连接失败时，已登录的个人 Plus 或 Pro 账号可用仍能连接的供应商新建聊天。登录失效、权限错误和组织工作区不适用。
 - **本机会话（含直连）**　在「用量」中展开，按日期、主会话或子代理、模型查看。需先在 Codex 的「Codex++ 设置 → 本地数据权限」开启「本机用量历史」。这也会允许拓展读取工具记录，原文可能含敏感信息，请仅启用可信拓展。
 - **共享供应商**　在供应商测试中选择「数字指纹」。采样会向所选模型发请求并消耗额度，评分在本地完成，结果仅供参考。Key 列表可临时停用单个 Key，重启服务后恢复。
 - **会话压缩**　在「会话」页预览模型阈值，按需开启「按上报用量判断压缩（实验）」。仅对已经过本地代理的请求生效。
@@ -102,9 +108,10 @@ npm --prefix apps/codex-plus-manager test
 npm --prefix apps/codex-plus-manager run vite:build
 ```
 
-先生成前端 `dist` 再编译 Tauri。Rust 测试使用串行模式，避免进程环境变量相互干扰。
+先生成前端 `dist` 再编译 Tauri。Rust 测试使用串行模式，避免进程环境变量相互干扰。网关测试需要较大的线程栈，下面的命令在当前 PowerShell 会话中为测试线程预留 8 MiB。
 
 ```powershell
+$env:RUST_MIN_STACK = "8388608"
 cargo test --workspace --locked --no-fail-fast -- --test-threads=1
 cargo build --locked --release -p codex-plus-manager --bin codex-plus-plus
 node scripts/check-lite-build.mjs
@@ -146,7 +153,7 @@ git merge-tree --write-tree --name-only --no-messages HEAD upstream/main
 
 | 检查位置 | 合并时确认 |
 | --- | --- |
-| `crates/codex-plus-core/`、`Cargo.lock` | 不引入远控专用依赖和 ClaudeMom。核对模块注册、设置、同步快照、路由及网关绑定，客户端入口只允许 `/gw/codex`。 |
+| `crates/codex-plus-core/`、`Cargo.lock` | 不引入远控专用依赖、局域网共享监听器、ClaudeMom 或外部 Agent（如 `agy acp`）。核对模块注册、设置、同步快照、路由及网关绑定，客户端入口只允许 `/gw/codex`。 |
 | `apps/codex-plus-manager/src-tauri/`、`scripts/installer/` | 核对命令、启动参数、后台进程和深链。保留供应商、MCP、Skills 和提示词的导入确认，排除换肤和拓展市场等入口。 |
 | `apps/codex-plus-manager/src/` | 检查首页、侧栏、路由、托盘和设置。前端测试与类型检查共用 `tsconfig.json` 的排除清单，新测试默认参加。 |
 | `bundled_extensions.rs`、`user_scripts.rs` | 检查自带包的分发和加载，防止旧包因文件存在而重新启用，保留同名用户包。 |
