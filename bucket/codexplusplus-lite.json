@@ -1,12 +1,12 @@
 {
-    "version": "2.9.27",
+    "version": "2.9.29",
     "description": "CodexPlusPlus Lite, a Codex-only desktop manager for providers, models and extensions.",
     "homepage": "https://github.com/sliots/CodexPlusPlusLite",
     "license": "AGPL-3.0-only",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.27/CodexPlusPlus-2.9.27-windows-x64.zip",
-            "hash": "d1387d2c65e17d979fe33c97685e16e86f01f7f710fd6f875848d618c496fe64"
+            "url": "https://github.com/sliots/CodexPlusPlusLite/releases/download/v2.9.29/CodexPlusPlus-2.9.29-windows-x64.zip",
+            "hash": "627b45acf97f5fbb35f13fc418ec3c06499e51905ccd15cc45fcce636fb45c8f"
         }
     },
     "bin": [
