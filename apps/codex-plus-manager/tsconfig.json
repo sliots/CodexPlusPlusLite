@@ -119,6 +119,7 @@
     "src/sponsor-conversion.test.ts",
     "src/sponsor-store.ts",
     "src/task-board.test.ts",
+    "src/verified-queue.test.ts",
     "src/typing-effects-extension.test.ts",
     "src/update-flow.test.ts",
     "src/update-notification.test.ts",

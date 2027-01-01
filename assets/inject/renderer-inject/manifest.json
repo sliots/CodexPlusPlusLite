@@ -7,6 +7,7 @@
     "45-remote-control-page.js",
     "45-weixin-connect-page.js",
     "47-task-board-page.js",
+    "84-verified-queue.js",
     "85-weixin-desktop-sync.js",
     "91-remote-events.js",
     "91-remote-sessions.js",
@@ -33,7 +34,7 @@
     {
       "name": "01-registry.js",
       "description": "拓展注册中心、扩展选择器登记与失败上报",
-      "lines": 255
+      "lines": 260
     },
     {
       "name": "02-read-scheduler.js",
@@ -53,7 +54,7 @@
     {
       "name": "30-service-tier.js",
       "description": "供应商会话适配、请求桥接与原生状态模块定位",
-      "lines": 1604
+      "lines": 1632
     },
     {
       "name": "31-config-read-deadline.js",
@@ -78,7 +79,7 @@
     {
       "name": "34-statsig-overrides.js",
       "description": "Statsig 界面增强：升级推销、网络超时、记忆开关的客户端覆盖",
-      "lines": 574
+      "lines": 607
     },
     {
       "name": "35-offline-personal-chat.js",
@@ -103,7 +104,7 @@
     {
       "name": "42-provider-editing.generated.js",
       "description": "生成文件：与管理器共用的供应商编辑纯函数（relay-profile-editing.ts，scripts/assemble-provider-editing.mjs 打包）",
-      "lines": 4302
+      "lines": 4312
     },
     {
       "name": "43-provider-page.js",
@@ -163,7 +164,7 @@
     {
       "name": "83-quota-auto-continue.js",
       "description": "额度恢复后自动继续选中的会话：确认可用读数后按安全边界只发一次 turn/start",
-      "lines": 1245
+      "lines": 1256
     },
     {
       "name": "85-history-turn-recovery.js",
@@ -193,17 +194,17 @@
     {
       "name": "91-extension-api.js",
       "description": "对外接口层 window.codexPlus：路由白名单、UI 注册、toast",
-      "lines": 653
+      "lines": 660
     },
     {
       "name": "91-extension-runtime.js",
       "description": "拓展运行时内核 codexPlus.extension：实例寿命、自动撤销、事件总线与 waterfall 中间件",
-      "lines": 2096
+      "lines": 2100
     },
     {
       "name": "91-extension-rpc.js",
       "description": "拓展 RPC 层拦截：按 capnweb 帧接 agent/pre-step、agent/request 与 codex/request",
-      "lines": 1297
+      "lines": 1303
     },
     {
       "name": "92-extension-host.js",
@@ -238,7 +239,7 @@
     {
       "name": "96-feature-lab.js",
       "description": "内置拓展 Feature Lab：原生实验开关列表与启停",
-      "lines": 2740
+      "lines": 2775
     },
     {
       "name": "96-hooks-editor.js",
@@ -283,7 +284,7 @@
     {
       "name": "96-composer-helpers.js",
       "description": "提示词增强快捷键（Mod+Shift+E，#3381）与斜杠命令触发 Skills（#3232）",
-      "lines": 426
+      "lines": 441
     },
     {
       "name": "98-scan-schedule.js",

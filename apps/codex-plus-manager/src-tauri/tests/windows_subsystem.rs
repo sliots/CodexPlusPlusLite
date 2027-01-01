@@ -145,7 +145,7 @@ fn macos_tray_panel_is_shown_with_rounded_corners() {
 }
 
 #[test]
-fn manager_keeps_a_visible_brand_tray_and_click_menu_when_hiding_the_macos_dock_icon() {
+fn manager_keeps_a_visible_brand_tray_and_respects_panel_mode_when_hiding_the_macos_dock_icon() {
     let lib_rs = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs"))
         .expect("read manager lib.rs");
 
@@ -156,7 +156,9 @@ fn manager_keeps_a_visible_brand_tray_and_click_menu_when_hiding_the_macos_dock_
     assert!(lib_rs.contains("set_manager_activation_policy(&app_handle, false)"));
     assert!(lib_rs.contains(".icon_as_template(true)"));
     assert!(lib_rs.contains("tauri::include_image!(\"icons/icon.png\")"));
-    assert!(lib_rs.contains(".show_menu_on_left_click(true)"));
+    // macOS 必须在创建托盘时就按面板偏好分配左键，创建后才设置会错过原生初始化。
+    let (builder, _) = lib_rs.split_once("tray_builder.build(app)").expect("build tray");
+    assert!(builder.contains("tray_builder.show_menu_on_left_click(!tray_panel::enabled())"));
     assert!(lib_rs.contains(".tooltip(\"Codex++\")"));
 }
 
@@ -177,7 +179,7 @@ fn nearest_cfg_before<'a>(source: &'a str, needle: &str) -> &'a str {
 }
 
 // issue #2676：Windows 左键单击直接唤起主窗口（菜单只留给右键），
-// 非 Windows 平台保持「点击弹出菜单」的原有行为不变。
+// 非 Windows 平台仅在关闭快捷面板时将左键交给菜单。
 #[test]
 fn windows_tray_left_click_restores_the_window_and_keeps_the_menu_for_right_click() {
     let lib_rs = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs"))
@@ -188,7 +190,7 @@ fn windows_tray_left_click_restores_the_window_and_keeps_the_menu_for_right_clic
         "#[cfg(windows)]"
     );
     assert_eq!(
-        nearest_cfg_before(&lib_rs, ".show_menu_on_left_click(true)"),
+        nearest_cfg_before(&lib_rs, ".show_menu_on_left_click(!tray_panel::enabled())"),
         "#[cfg(not(windows))]"
     );
     // 左键单击唤窗走统一的事件判定，不绕过 show_main_window。

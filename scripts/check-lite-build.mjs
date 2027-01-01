@@ -81,6 +81,7 @@ const markers = [
   "scan_gateway_local_logins", "load_agent_mcp", "claude-gw-", "mythos-gw-",
   "桌宠与活动", "codexAppPetRealMouseLook", "codexAppActivityOverlayRight", "__CODEX_PLUS_ACTIVITY_OVERLAY_SYNC__",
   "codexPlusRailExtensionsId", "codexPlusRailTasksId", "renderCodexPlusExtensions", "openCodexPlusTaskBoardPage",
+  "codex-plus.verified-queue", "verifiedQueueOwns", "verifiedQueueRead",
   "codexAppStepwiseEnabled", "/stepwise/", "/task-board", "/script-market/", "/extension-market/",
   "test_stepwise_settings", "refresh_script_market", "install_market_script", "extension_community_request",
   "extension_creator_request", "dsh_plugins_request",

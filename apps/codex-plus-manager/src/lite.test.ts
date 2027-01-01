@@ -184,7 +184,7 @@ test("Lite 注入产物不包含隐藏入口、推荐请求或旧版同步任务
   // 远控分片直接操作桌面会话，不一定经过 /remote-control 路由。
   excludes(renderer, /codexPlusRemoteOperation|codexPlusRemoteSession|codexPlusReleaseRemoteIndex|codexPlusRemoteReadThread|codexPlusRemoteConversation|codexPlusRememberSubmittedFiles|codexPlusWeixinMessageRefresh/, "renderer");
   excludes(renderer, /codexMultiInstance|weixinConnect|weixinDesktopSync|dream[-_]?skin|codexPlusRail(?:Sponsor|Remote|Weixin)Id|\/remote-control|\/weixin-connect/i, "renderer");
-  excludes(renderer, /codexPlusRail(?:Tasks|Extensions)Id|codexPlusExtensionsTab|renderCodexPlusExtensions|openCodexPlusTaskBoardPage|codexAppStepwise|\/stepwise\/|\/task-board|\/script-market\/|\/extension-market\/|discord\.gg|t\.me\//i, "renderer");
+  excludes(renderer, /codexPlusRail(?:Tasks|Extensions)Id|codexPlusExtensionsTab|renderCodexPlusExtensions|openCodexPlusTaskBoardPage|verifiedQueueOwns|verifiedQueueRead|codex-plus\.verified-queue|codexAppStepwise|\/stepwise\/|\/task-board|\/script-market\/|\/extension-market\/|discord\.gg|t\.me\//i, "renderer");
   for (const entry of ["codexPlusRailNavId", "openCodexPlusProviderPage", "installCodexExtensionEventBridge", "syncAnswerOutlinePanel"]) {
     assert.ok(renderer.includes(entry), "丢失了 " + entry);
   }

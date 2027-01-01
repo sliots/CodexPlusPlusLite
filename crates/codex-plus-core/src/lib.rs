@@ -18,6 +18,8 @@ pub mod codex_app_state;
 pub mod codex_cli_version;
 pub mod codex_home;
 pub mod codex_login_proxy;
+#[cfg(windows)]
+pub mod browser_repl_proxy;
 pub mod custom_prompts;
 pub mod codex_local_storage;
 pub mod codex_sqlite;

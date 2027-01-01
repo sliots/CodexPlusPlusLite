@@ -236,7 +236,12 @@ async fn gateway_local_compaction_restores_only_the_same_actual_provider_key_mod
     for index in [1, 6] {
         assert_eq!(calls[index]["tools"][0]["name"], "read_example");
         assert_eq!(calls[index]["tool_choice"], "none");
-        assert_eq!(calls[index]["parallel_tool_calls"], false);
+        assert!(
+            !calls[index]
+                .as_object()
+                .unwrap()
+                .contains_key("parallel_tool_calls")
+        );
         assert_eq!(calls[index]["instructions"], "only this session");
         assert_eq!(calls[index]["model"], "reuse-big");
     }
@@ -651,6 +656,38 @@ async fn upstream_compaction_state_stays_with_its_provider() {
     );
     assert!(received(&cheap).await.is_empty());
     assert_eq!(received(&main).await.len(), 1);
+}
+
+/// 远程 v2 压缩存在指定的 Responses 压缩模型时，跨主模型供应商仍应尝试它，
+/// 并由压缩模型路径把无法读取的历史 checkpoint 降级成明文摘要（#4034）。
+#[tokio::test]
+async fn remote_v2_checkpoint_can_use_a_cross_provider_responses_compaction_model() {
+    let (main, cheap) = (upstream(200).await, upstream(200).await);
+    let gateway = gateway(
+        provider(
+            "id4034-main",
+            &base(&main),
+            "id4034-big",
+            RelayProtocol::Responses,
+        ),
+        provider(
+            "id4034-compaction",
+            &base(&cheap),
+            "id4034-flash",
+            RelayProtocol::Responses,
+        ),
+        "id4034-big",
+        "id4034-flash",
+    );
+    let mut body = remote_v2_compaction("id4034-big");
+    body["input"].as_array_mut().unwrap().insert(
+        0,
+        json!({ "type": "compaction", "encrypted_content": "gAAAAABforeign" }),
+    );
+    let notes = send(&gateway, body).await;
+    assert_eq!(notes, vec!["compaction_model:id4034-flash".to_string()]);
+    assert!(received(&main).await.is_empty());
+    assert_eq!(received(&cheap).await.len(), 1);
 }
 
 #[test]

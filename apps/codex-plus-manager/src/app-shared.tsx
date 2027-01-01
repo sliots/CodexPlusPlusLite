@@ -64,6 +64,7 @@ export const defaultSettings: BackendSettings = {
   codexAppAutoTakeoverWhenActive: "defer",
   codexExtraArgs: [],
   codexLaunchProxy: "",
+  codexBrowserProxyEnabled: false,
   dictation: defaultDictationSettings(),
   webSearch: defaultWebSearchSettings(),
   providerSyncEnabled: false,

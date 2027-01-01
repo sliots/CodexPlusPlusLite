@@ -151,6 +151,47 @@ fn update_restore_ignores_the_exit_switch() {
     assert!(ctx.gateway.load().unwrap().restored_at_exit);
 }
 
+#[test]
+fn update_restore_keeps_live_login_when_official_account_reference_is_missing() {
+    let fixture = fixture(57450);
+    let ctx = &fixture.ctx;
+    seed_codex_direct(ctx);
+    let snapshot_login =
+        r#"{"auth_mode":"chatgpt","tokens":{"access_token":"snapshot-access","refresh_token":"snapshot-refresh","account_id":"snapshot-account"}}"#;
+    let mut settings = ctx.settings.load().unwrap();
+    let profile = settings
+        .relay_profiles
+        .iter_mut()
+        .find(|profile| profile.id == "direct")
+        .unwrap();
+    profile.relay_mode = RelayMode::Official;
+    profile.protocol = RelayProtocol::Responses;
+    profile.base_url.clear();
+    profile.upstream_base_url.clear();
+    profile.api_key.clear();
+    profile.auth_contents = snapshot_login.into();
+    profile.official_account_ref = "missing-update-account".into();
+    ctx.settings.save(&settings).unwrap();
+
+    enable_binding(ctx, &ToolId::Codex, binding()).unwrap();
+    let live_login =
+        r#"{"auth_mode":"chatgpt","tokens":{"access_token":"live-access","refresh_token":"live-refresh","account_id":"live-account"}}"#;
+    std::fs::write(ctx.codex_home.join("auth.json"), live_login).unwrap();
+
+    restore_for_update(ctx).unwrap();
+
+    let restored = ctx.settings.load().unwrap();
+    let profile = restored
+        .relay_profiles
+        .iter()
+        .find(|profile| profile.id == "direct")
+        .unwrap();
+    assert!(profile.official_account_ref.is_empty());
+    assert_eq!(profile.auth_contents, live_login);
+    assert_eq!(restored.active_relay_id, "direct");
+    assert_eq!(read(&ctx.codex_home.join("auth.json")), live_login);
+}
+
 /// 在直连模式里放一个 Responses 供应商并切过去。
 fn seed_codex_direct(ctx: &ApplyContext) {
     let mut direct = codex_plus_core::provider_import::pool_relay_profile(

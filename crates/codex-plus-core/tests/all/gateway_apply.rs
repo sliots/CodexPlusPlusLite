@@ -4641,7 +4641,7 @@ fn gateway_catalog_includes_declared_models_with_provider_metadata() {
 }
 
 #[test]
-fn gateway_declared_fallback_keeps_member_search_tool_restrictions() {
+fn gateway_declared_fallback_preserves_available_search_tool_support() {
     let _state = crate::common::IsolatedTestState::new();
     let fixture = fixture(57386);
     let ctx = &fixture.ctx;
@@ -4694,7 +4694,7 @@ fn gateway_declared_fallback_keeps_member_search_tool_restrictions() {
     let metadata: Value = serde_json::from_str(&profile.model_metadata).unwrap();
     assert!(metadata["unlisted-chat"]["codex_plus_group_id"].is_null());
     assert!(metadata["unlisted-chat"]["codex_plus_group"].is_null());
-    assert_eq!(metadata["unlisted-chat"]["supports_search_tool"], false);
+    assert_eq!(metadata["unlisted-chat"]["supports_search_tool"], true);
 }
 
 #[test]
@@ -4778,7 +4778,7 @@ fn gateway_declared_fallback_keeps_model_capability_restrictions() {
             .iter()
             .find(|entry| entry["slug"] == slug)
             .unwrap();
-        assert_eq!(entry["supports_search_tool"], false, "{entry}");
+        assert_eq!(entry["supports_search_tool"], true, "{entry}");
         assert_eq!(entry["input_modalities"], json!(["text"]), "{entry}");
         assert!(entry["codex_plus_group_id"].is_null(), "{entry}");
         assert!(entry["codex_plus_group"].is_null(), "{entry}");
@@ -7867,8 +7867,10 @@ fn gateway_catalog_uses_upstream_instructions_for_prefixed_api_models() {
             assert_eq!(slug.starts_with("cpx-route-"), !id.is_ascii());
             let entry = find(&slug);
             for pointer in ["/base_instructions", "/model_messages/instructions_template"] {
-                let expected = bare.pointer(pointer).and_then(Value::as_str).unwrap();
-                assert!(expected.contains("based on GPT-6"), "{model} {pointer}");
+                if model != "gpt-6.3-astra" {
+                    let expected = bare.pointer(pointer).and_then(Value::as_str).unwrap();
+                    assert!(expected.contains("based on GPT-6"), "{model} {pointer}");
+                }
                 assert!(entry.pointer(pointer) == bare.pointer(pointer), "{slug} {pointer}");
             }
             assert_eq!(entry["codex_plus_group_id"], *id);

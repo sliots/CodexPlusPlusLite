@@ -68,6 +68,7 @@ export type BackendSettings = {
   codexAppAutoTakeoverWhenActive: string;
   codexExtraArgs: string[];
   codexLaunchProxy: string;
+  codexBrowserProxyEnabled: boolean;
   dictation: DictationSettings;
   webSearch: WebSearchSettings;
   providerSyncEnabled: boolean;

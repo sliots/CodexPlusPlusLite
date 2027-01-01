@@ -437,7 +437,7 @@
         return [next];
       });
       if (!efforts.length) {
-        return ["low", "medium", "high", "xhigh", "max", "ultra"].map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} effort` }));
+        return ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"].map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} effort` }));
       }
       const hasMax = efforts.some((e) => e.reasoningEffort === "max");
       const hasUltra = efforts.some((e) => e.reasoningEffort === "ultra");
@@ -450,7 +450,7 @@
       }
       return efforts;
     }
-    return ["low", "medium", "high", "xhigh", "max", "ultra"].map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} effort` }));
+    return ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"].map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} effort` }));
   }
 
   function applyCodexPlusModelMetadata(descriptor, modelName) {
@@ -1902,7 +1902,7 @@
           throw unloadError;
         }
       }
-      const resumed = await originalSendRequest("thread/resume", resumeParams, recoveryOptions);
+      const resumed = await resumeCodexThreadAfterUnload(originalSendRequest, resumeParams, recoveryOptions, options?.signal);
       needsResubscribe = false;
       if (!["idle", "systemError"].includes(resumed.thread.status.type)) {
         if (!hasOverride) {

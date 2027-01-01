@@ -640,6 +640,16 @@ test("关于页显示已安装的版本，无应用更新入口", () => {
   assert.doesNotMatch(about, /updateAvailable|app-settings-update|下载并安装|检查更新/);
 });
 
+test("用量图整列可悬停高亮", () => {
+  const usage = readSource("./GatewayUsage.tsx");
+  const css = readSource("./GatewayPage.css");
+  assert.match(usage, /className="gw-bar-hit" height=\{height\} width=\{slot\} x=\{index \* slot\} y=\{0\}/);
+  assert.match(usage, /onMouseEnter=\{\(\) => \{ if \(!drag\.current\) setHover\(index\); \}\}/);
+  assert.match(usage, /className="gw-chart-tip"[^\n]*role="status"/);
+  assert.match(css, /\.gw-chart\[data-hovering="true"\] \.gw-bar:not\(\[data-active="true"\]\)[^{]+\{\s*opacity: 0\.35;/);
+  assert.match(css, /\.gw-usage-row:hover:not\(\.gw-usage-row-head\) \{\s*background: var\(--gw-soft\);/);
+});
+
 test("供应商头像在任何列表里都不参与伸缩：挑选弹层、导入弹窗都出过被拉成横条的问题", () => {
   const css = readSource("./GatewayPage.css");
   assert.match(css, /span\.gw-avatar\[data-size\] \{\s*flex: none;/);
