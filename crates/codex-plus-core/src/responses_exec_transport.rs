@@ -283,18 +283,28 @@ mod tests {
         let body = serde_json::json!({"model":"one","tools":[{"type":"custom","name":"exec"}]});
         let client = reqwest::Client::new();
         let request = |turn: &str, originator: &str| {
-            client
+            // #4076：缓存只看到网关过滤后的请求，窗口 ID 和请求 ID 不再透传。
+            let raw = format!(
+                "POST /v1/responses HTTP/1.1\r\n\
+                 originator: {originator}\r\n\
+                 x-codex-turn-metadata: {{\"turn_id\":\"{turn}\"}}\r\n\
+                 x-codex-parent-thread-id: parent-{turn}\r\n\
+                 x-codex-window-id: win:{turn}\r\n\
+                 x-client-request-id: {turn}\r\n\r\n"
+            );
+            let mut builder = client
                 .post("http://localhost/v1/responses")
-                .header("authorization", "Bearer same")
-                .header("originator", originator)
-                .header(
-                    "x-codex-turn-metadata",
-                    format!("{{\"turn_id\":\"{turn}\"}}"),
-                )
-                .header("x-codex-window-id", format!("win:{turn}"))
-                .header("x-client-request-id", turn)
-                .build()
-                .unwrap()
+                .header("authorization", "Bearer same");
+            for (name, value) in crate::protocol_proxy::codex_client_identity_headers(&raw) {
+                builder = builder.header(name, value);
+            }
+            let request = builder.build().unwrap();
+            let headers = request.headers();
+            assert!(headers.contains_key("x-codex-turn-metadata"));
+            assert!(headers.contains_key("x-codex-parent-thread-id"));
+            assert!(!headers.contains_key("x-codex-window-id"));
+            assert!(!headers.contains_key("x-client-request-id"));
+            request
         };
         assert_eq!(
             cache_key("relay", &request("t1", "codex_cli_rs"), &body, "ua"),

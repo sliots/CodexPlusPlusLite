@@ -291,25 +291,10 @@ test("wide chat history and rail use the same registry through late mount, rebui
 });
 
 
-test("Lite 宽栏自定义忽略旧版已移除的入口，仅保存 Codex++", () => {
-  const rows = new Map([["home", { hidden: true, style: { order: "9" } }]]);
-  const wrapper = { querySelector: selector => rows.get(selector.split('"')[1]) };
-  const list = { querySelector: () => null, append(node) { this.group = node; } };
-  const storage = { order: ["sponsor", "tasks", "other", "tasks"], hidden: ["tasks", "sponsor", "other"] };
-  const node = () => ({ children: [], dataset: {}, setAttribute() {}, addEventListener() {}, append(...children) { this.children.push(...children); } });
-  let saved;
-  const sync = vm.runInNewContext(`(${extract(navigation, "syncCodexPlusSidebarCustomization")})`, {
-    codexPlusNavEntrySpecs: () => [{ id: "home", label: "Codex++" }],
-    createCodexPlusSidebarButton: spec => ({ ...node(), ...spec }),
-    localStorage: { getItem: () => JSON.stringify(storage), setItem: (_, value) => { saved = JSON.parse(value); } },
-    document: { querySelector: () => list, createElement: node }, window: { addEventListener() {} },
-  });
-  sync(wrapper, { querySelectorAll: () => [] });
-  assert.equal(rows.get("home").hidden, false);
-  assert.equal(rows.get("home").style.order, "-1");
-  assert.equal(list.group.dataset.codexPlusExt, "sidebar");
-  assert.deepEqual(list.group.children.map(row => row.children[0].id), ["home"]);
-  list.group.children[0].children[0].onActivate();
-  assert.deepEqual(saved.hidden, ["home"]);
-  assert.deepEqual(saved.order, ["home"]);
+test("Lite 宽栏排序忽略已移除的内置入口，不改变原生入口顺序", () => {
+  const order = vm.runInNewContext(`(${extract(navigation, "codexPlusSidebarOrder")})`);
+  const home = "codex-plus-rail-nav";
+  const removed = ["tasks", "extensions", "sponsor"].map(id => "codex-plus-rail-" + id);
+  assert.deepEqual([...order([home, ...removed, home], ["scheduled"], [home])], ["scheduled", home]);
+  assert.deepEqual([...order([home, ...removed, "plugins"], ["plugins"], [home])], [home, "plugins"]);
 });

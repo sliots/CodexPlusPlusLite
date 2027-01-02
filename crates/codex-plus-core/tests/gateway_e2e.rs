@@ -1458,7 +1458,7 @@ fn gateway_end_to_end() {
     Box::pin(concurrent_large_codex_requests(port, &gateway)).await;
     Box::pin(repeated_compaction_roundtrips(port, &gateway)).await;
 
-    // —— 8d2. #2783：Codex 的客户端标识（UA、originator、x-codex-*）经网关原样带给 Responses 上游，
+    // —— 8d2. #2783、#4076：向 Responses 上游透传允许的 Codex 身份头，过滤窗口、安装和请求 ID，
     //         直接访问网关、以 ChatGPT 身份经本地代理转进网关两条路都一样 ——
     let codex_ua = "codex_cli_rs/0.165.0 (Windows 10.0.26100; x86_64) WindowsTerminal";
     let responses_json = json!({
@@ -1497,6 +1497,8 @@ fn gateway_end_to_end() {
             .header("user-agent", codex_ua)
             .header("originator", "codex_cli_rs")
             .header("x-codex-window-id", "win-2783:0")
+            .header("x-codex-installation-id", "installation-4076")
+            .header("x-client-request-id", "request-4076")
             .header("x-codex-turn-metadata", "{\"turn_id\":\"t-2783\"}")
             .header("x-codex-beta-features", "remote_compaction_v2")
             .header("x-codex-turn-state", "sticky-from-elsewhere")
@@ -1515,7 +1517,6 @@ fn gateway_end_to_end() {
         for expected in [
             format!("user-agent: {}", codex_ua.to_ascii_lowercase()),
             "originator: codex_cli_rs".to_string(),
-            "x-codex-window-id: win-2783:0".to_string(),
             "x-codex-turn-metadata: {\"turn_id\":\"t-2783\"}".to_string(),
             "x-codex-beta-features: remote_compaction_v2".to_string(),
             "session-id: codex-session-2783".to_string(),
@@ -1524,6 +1525,9 @@ fn gateway_end_to_end() {
             assert!(head.contains(&expected), "{url} 缺 {expected}：{head}");
         }
         for leaked in [
+            "x-codex-window-id:",
+            "x-codex-installation-id:",
+            "x-client-request-id:",
             "x-codex-turn-state",
             "cookie:",
             "cpx-gw-codex-e2e",

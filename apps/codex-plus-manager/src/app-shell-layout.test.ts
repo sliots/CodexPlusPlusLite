@@ -290,7 +290,9 @@ test("「Codex 连接」页顶部是连接方式（经网关 / 直连）：没�
   const unifiedList = functionSource("CodexProviderList");
   assert.match(unifiedList, /"set_gateway_pool_member", \{ agents: \["codex"\], id: entry\.id, used: !aggOn \}/);
   assert.match(unifiedList, /\{0\} 家仅支持聚合模式/);
-  assert.match(unifiedList, /isChatgptAccount && entry \? \(\s*<button[^>]*onClick=\{\(\) => openPoolDialog\(\{ kind: "edit", id: entry\.id, scope: "full" \}\)\}[^>]*>\s*\{t\("重置券"\)\}/s);
+  assert.match(unifiedList, /separateVoucher=\{isChatgptAccount\}/);
+  assert.match(unifiedList, /isChatgptAccount && entry && providerResetVoucher\(entry, \(\) => openPoolDialog\(\{ kind: "edit", id: entry\.id, scope: "full" \}\)\)/);
+  assert.match(readSource("./ProviderRowReadings.tsx"), /<button[^>]*onClick=\{onClick\}[^>]*>\s*\{t\("重置券"\)\}\s*\{cards !== null && <span[^>]*>\{cards\}/);
   assert.match(readSource("./CodexPoolEditHost.tsx"), /resetCredits=\{entry\.account === "chatgpt" \? <ResetCreditsRow\b/);
   assert.match(readSource("./ProviderFormDialog.tsx"), /<div className="pf-body">\s*\{subscriptionEditing \? <SubscriptionExpiry entry=\{form\.entry\} \/>\s*: null\}\s*\{subscriptionEditing \? resetCredits : null\}/);
   assert.match(unifiedList, /\{0\} 家仅支持直连模式/);
